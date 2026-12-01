@@ -144,11 +144,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => {
+    api.setSessionRecoveryHandler?.(applySession);
     api.setUnauthorizedHandler(() => {
       clearSessionState('登录会话已过期，请重新登录（未保存草稿已按账号保留）。');
     });
-    return () => api.setUnauthorizedHandler(null);
-  }, [api, clearSessionState]);
+    return () => {
+      api.setUnauthorizedHandler(null);
+      api.setSessionRecoveryHandler?.(null);
+    };
+  }, [api, applySession, clearSessionState]);
 
   const refreshSession = useCallback(async () => {
     const generation = ++sessionGeneration.current;

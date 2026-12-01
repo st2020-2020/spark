@@ -62,7 +62,7 @@ import {
   inspectSparkDocumentSupport,
   isValidHttpUrl,
 } from '../lib/document';
-import { captureAuthSession, isSameAuthSession } from '../lib/authSession';
+import { captureAuthSession, isSameAuthSession, type AuthSessionSnapshot } from '../lib/authSession';
 import { confirmLeavingImageDraft, loadDraft, removeDraft, saveDraft, useBeforeUnloadWarning } from '../lib/drafts';
 import { toFollowUpSourceFromCollection } from '../lib/followUp';
 import { formatDateTime, formatRemainingTrashDays } from '../lib/format';
@@ -646,7 +646,11 @@ export function CollectionDetailPage() {
   }, [editDraft]);
 
   const saveEditMutation = useMutation({
-    mutationFn: async (overrideBaseVersion?: number) => {
+    mutationFn: async ({ session, overrideBaseVersion }: { session: AuthSessionSnapshot; overrideBaseVersion?: number }) => {
+      const checkOwner = () => {
+        if (!isSameAuthSession(session)) throw new DOMException('会话已更改', 'AbortError');
+      };
+      checkOwner();
       if (!editDraft || !collection) throw new Error('编辑状态不可用');
       if (editCharCount > MAX_TEXT_AND_INTENT_CHARS) {
         throw new Error(`正文与用途说明合计不能超过 ${MAX_TEXT_AND_INTENT_CHARS} 字`);
@@ -696,6 +700,7 @@ export function CollectionDetailPage() {
         attachment_ids: keptIds,
         upload_ids: editUploader.readyUploadIds,
       });
+      checkOwner();
       if (!additions.length) return saved;
       let remaining = additions;
       let version = editDraft.baseDecisionVersion ?? collection.decision_version;
@@ -705,12 +710,15 @@ export function CollectionDetailPage() {
           if (!operations.length) continue;
           const request = { base_decision_version: version, operations };
           saved = kind === '@' ? await api.updateProjectDecisions(id, request) : await api.updateTagDecisions(id, request);
+          checkOwner();
           version = saved.decision_version;
           remaining = remaining.filter(a => a.kind !== kind);
         }
       } catch (err) {
+        checkOwner();
         queryClient.setQueryData(['collection', id], saved);
         const actual = await collectionQuery.refetch();
+        checkOwner();
         editUploader.clearAll();
         setEditDraft(d => d && ({ ...d, baseContentVersion: saved.content_version,
           document: saved.document,
@@ -720,7 +728,8 @@ export function CollectionDetailPage() {
       }
       return saved;
     },
-    onSuccess: (updated) => {
+    onSuccess: (updated, { session }) => {
+      if (!isSameAuthSession(session)) return;
       editUploader.clearAll();
       queryClient.setQueryData(['collection', id], updated);
       setIsEditing(false);
@@ -736,10 +745,12 @@ export function CollectionDetailPage() {
       void queryClient.invalidateQueries({ queryKey: ['project'] });
       void queryClient.invalidateQueries({ queryKey: ['project-collections'] });
     },
-    onError: async (err) => {
+    onError: async (err, { session }) => {
+      if (!isSameAuthSession(session)) return;
       setEditError(getFriendlyErrorMessage(err));
       if (isApiErrorCode(err, 'content_conflict')) {
         const latest = await collectionQuery.refetch();
+        if (!isSameAuthSession(session)) return;
         if (latest.isSuccess) setConflictServerDoc(latest.data);
         else setEditError('服务器版本读取失败。本地草稿已保留，可重新进入编辑获取最新版本。');
       }
@@ -1645,7 +1656,7 @@ export function CollectionDetailPage() {
                       type="button"
                       className="sp-btn sp-btn--sm sp-btn--primary"
                       disabled={saveEditMutation.isPending || creatingTag || editUploader.hasInFlight || editUploader.hasFailed}
-                      onClick={() => saveEditMutation.mutate(conflictServerDoc.content_version)}
+                      onClick={() => saveEditMutation.mutate({ session: captureAuthSession(), overrideBaseVersion: conflictServerDoc.content_version })}
                     >
                       基于服务器 v{conflictServerDoc.content_version} 覆盖提交
                     </button>
@@ -1830,7 +1841,7 @@ export function CollectionDetailPage() {
                       editUploader.hasInFlight ||
                       editUploader.hasFailed
                     }
-                    onClick={() => saveEditMutation.mutate(undefined)}
+                    onClick={() => saveEditMutation.mutate({ session: captureAuthSession() })}
                   >
                     {saveEditMutation.isPending ? '保存中…' : '保存修改'}
                   </button>

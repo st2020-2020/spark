@@ -1,9 +1,11 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter, useLocation } from 'react-router-dom';
+import { Link, MemoryRouter, useLocation } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
 import { createRealApiClient } from '../api/client';
+import { useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { AppProviders, AppRoutes } from '../App';
+import { saveDraft } from '../lib/drafts';
 import { createDocumentFromPlainText } from '../lib/document';
 import { createTestAdapter, type TestAdapter } from '../test-adapter/mockServer';
 
@@ -125,6 +127,90 @@ describe('search and URL recall', () => {
       await expect(search).rejects.toMatchObject({ name: 'AbortError' });
       expect(fetch).toHaveBeenCalledTimes(1);
     } finally { fetch.mockRestore(); }
+  });
+
+  it('rechecks a temporary session failure once for concurrent retries before sending private requests', async () => {
+    const client = createRealApiClient();
+    client.setCsrfToken('token-A');
+    let release!: (response: Response) => void;
+    const fetch = vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(new Response(null, { status: 503 }))
+      .mockImplementationOnce(() => new Promise(resolve => { release = resolve; }))
+      .mockImplementation(async () => Response.json({ items: [] }));
+    try {
+      await expect(client.currentSession()).rejects.toMatchObject({ status: 503 });
+      const results = Promise.all([client.searchCollections({ q: '原词' }), client.listCollections()]);
+      void results.catch(() => {});
+      expect(fetch.mock.calls.map(([path]) => path)).toEqual(['/api/v1/auth/session', '/api/v1/auth/session']);
+      release(Response.json({ csrf_token: 'token-A', user: { id: 'A' } }));
+      await expect(results).resolves.toEqual([{ items: [] }, { items: [] }]);
+      expect(fetch).toHaveBeenCalledTimes(4);
+    } finally { fetch.mockRestore(); }
+  });
+
+  it('discards a private PATCH response parsed after another session is installed', async () => {
+    const client = createRealApiClient();
+    client.setCsrfToken('token-A');
+    let release!: (value: unknown) => void;
+    const response = new Response();
+    const json = vi.spyOn(response, 'json').mockImplementation(() => new Promise(resolve => { release = resolve; }));
+    const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValue(response);
+    try {
+      const edit = client.updateCollection('saved', { base_content_version: 1, intent: 'A' });
+      await waitFor(() => expect(json).toHaveBeenCalledOnce());
+      client.setCsrfToken('token-B');
+      release({ id: 'saved', plain_text: '只属于 A 的正文' });
+      await expect(edit).rejects.toMatchObject({ name: 'AbortError' });
+    } finally { fetch.mockRestore(); }
+  });
+
+  it.each(['saved body', 'failed association'])('keeps a late %s receipt out of the new account cache and history', async kind => {
+    const api = await admin(), ui = userEvent.setup();
+    const original = await note(api, '仅 A 的收藏', '只属于 A 的正文');
+    if (kind === 'failed association') {
+      const tag = await api.createTag({ name: '校对' }, 'late-tag');
+      saveDraft((await api.currentSession()).user.id, 'edit:' + original.id, {
+        document: original.document, originalUrl: '', manualTitle: '仅 A 的新标题', intent: '',
+        keptAttachmentIds: [], baseContentVersion: original.content_version,
+        baseDecisionVersion: original.decision_version, additions: [{ kind: '#', name: tag.name, id: tag.id }],
+      });
+    }
+    let client!: QueryClient;
+    function HistoryLink() {
+      client = useQueryClient();
+      return <Link to={'/collections/' + original.id}>打开旧详情地址</Link>;
+    }
+    render(<MemoryRouter initialEntries={[{ pathname: '/collections/' + original.id, state: { edit: true } }]}>
+      <AppProviders api={api}><AppRoutes /><HistoryLink /></AppProviders>
+    </MemoryRouter>);
+    const saveButton = await screen.findByRole('button', { name: '保存修改' });
+    let release!: () => void;
+    if (kind === 'saved body') {
+      const update = api.updateCollection.bind(api);
+      vi.spyOn(api, 'updateCollection').mockImplementationOnce(async (...args) => {
+        const saved = await update(...args);
+        await new Promise<void>(resolve => { release = resolve; });
+        return saved;
+      });
+    } else {
+      vi.spyOn(api, 'updateTagDecisions').mockImplementationOnce(() => new Promise((_, reject) => {
+        release = () => reject(new Error('关联暂未保存'));
+      }));
+    }
+    await ui.click(saveButton);
+    await waitFor(() => expect(release).toBeDefined());
+    const email = 'late-edit@example.test';
+    const { challenge_id } = await api.sendVerification({ email, purpose: 'register' });
+    await api.register({ email, password: 'SyntheticB123!', invite_code: 'SPARK-TEST-0002', challenge_id,
+      verification_code: api.getLastVerificationCode(email)! });
+    await act(async () => document.dispatchEvent(new Event('visibilitychange')));
+    await screen.findByRole('heading', { name: '收件箱' });
+    await act(async () => release());
+    expect(client.getQueryData(['collection', original.id])).toBeUndefined();
+    await ui.click(screen.getByRole('link', { name: '打开旧详情地址' }));
+    await screen.findByRole('alert');
+    expect(screen.queryByText('只属于 A 的正文')).toBeNull();
+    expect(client.getQueryData(['collection', original.id])).toBeUndefined();
   });
 
   it('preserves the open draft on same-account resume and restores only the new account’s draft on switch', async () => {
