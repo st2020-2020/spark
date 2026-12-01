@@ -102,6 +102,7 @@ type pageCursor struct {
 	ID      string    `json:"i"`
 	Expires int64     `json:"e"`
 	Binding string    `json:"b"`
+	Score   *int      `json:"s,omitempty"`
 }
 
 func (s *Server) cursorBinding(c *gin.Context) string {
@@ -145,7 +146,11 @@ func (s *Server) pagination(c *gin.Context) (int, *pageCursor, error) {
 	return limit, &cur, nil
 }
 func (s *Server) nextCursor(c *gin.Context, t time.Time, id string) string {
-	p := pageCursor{Time: t, ID: id, Expires: time.Now().Add(24 * time.Hour).Unix(), Binding: s.cursorBinding(c)}
+	return s.signPageCursor(c, pageCursor{Time: t, ID: id})
+}
+func (s *Server) signPageCursor(c *gin.Context, p pageCursor) string {
+	p.Expires = time.Now().Add(24 * time.Hour).Unix()
+	p.Binding = s.cursorBinding(c)
 	b := base64.RawURLEncoding.EncodeToString(jsonBytes(p))
 	return b + "." + base64.RawURLEncoding.EncodeToString(s.mac("cursor", b))
 }

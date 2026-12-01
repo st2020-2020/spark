@@ -11,6 +11,18 @@ import (
 	"spark/server/internal/contract"
 )
 
+const maxSearchTerms = 10
+
+// Derive the same title sources as collectionDisplayTitle. Search can filter,
+// rank and resume with this projection without loading unbounded documents.
+const searchDisplayTitle = `COALESCE(NULLIF(c.manual_title,''), NULLIF(` + collectionGeneratedTitle + `,''),
+	NULLIF(left(split_part(btrim(c.plain_text,
+		U&' \0009\000A\000B\000C\000D\0085\00A0\1680\2000\2001\2002\2003\2004\2005\2006\2007\2008\2009\200A\2028\2029\202F\205F\3000'), E'\n', 1), 200),''),
+	CASE WHEN c.original_url LIKE 'http%://[%' THEN
+		replace(substring(c.original_url FROM '^https?://\[([^]]+)\]'), '%25', '%')
+		ELSE substring(c.original_url FROM '^https?://([^:/?#]+)') END,
+	` + collectionCoverFilename + `, '收藏')`
+
 func (s *Server) listCollections(c *gin.Context) (any, error) {
 	ctx := c.Request.Context()
 	var q querier = s.Pool
@@ -36,7 +48,7 @@ func (s *Server) listCollections(c *gin.Context) (any, error) {
 }
 func (s *Server) search(c *gin.Context) (any, error) {
 	terms := strings.Fields(strings.TrimSpace(c.Query("q")))
-	if len(terms) == 0 || len(terms) > 10 {
+	if len(terms) == 0 || len(terms) > maxSearchTerms {
 		return nil, problem(422, "validation_failed", "请输入 1 至 10 个关键词。")
 	}
 	for i := range terms {
@@ -146,11 +158,13 @@ func (s *Server) findCollections(c *gin.Context, q querier, terms []string, tota
 		add("c.created_at < $%d::timestamptz", roundUpToMicrosecond(toTime))
 	}
 
-	title := `COALESCE(NULLIF(c.manual_title,''),(SELECT NULLIF(generated_title,'') FROM organization_current oc WHERE oc.user_id=c.user_id AND oc.collection_id=c.id AND oc.content_version=c.content_version),NULLIF(c.plain_text,''),c.original_url)`
-	selectCollections := collectionSelect
+	title := `COALESCE(NULLIF(c.manual_title,''),NULLIF(` + collectionGeneratedTitle + `,''),NULLIF(c.plain_text,''),c.original_url)`
+	projection, source := collectionJSON, " FROM collections c "
+	relevance := len(terms) != 0 && c.Query("sort") == "relevance"
+	order := "c.created_at DESC,c.id DESC"
 	if len(terms) > 0 {
-		selectCollections = `SELECT ` + collectionJSON + `||jsonb_build_object('url_search_text',page.source_text,'image_search_text',images.image_text,'image_search_description',notes.description)
-			FROM collections c LEFT JOIN LATERAL (
+		projection += `||jsonb_build_object('url_search_text',page.source_text,'image_search_text',images.image_text,'image_search_description',notes.description)`
+		source += `LEFT JOIN LATERAL (
 			 SELECT concat_ws(E'\n',e.source_title,e.evidence_meta->>'site_name',e.evidence_meta->>'summary',e.text) AS source_text
 			 FROM extractions e
 			 WHERE (e.user_id,e.collection_id,e.content_version,e.source_id)=(c.user_id,c.id,c.content_version,c.original_url)
@@ -167,13 +181,32 @@ func (s *Server) findCollections(c *gin.Context, q querier, terms []string, tota
 			 WHERE (n.user_id,n.collection_id)=(c.user_id,c.id) AND n.state<>'removed'
 			   AND a.removed_at IS NULL AND c.deleted_at IS NULL
 			) notes ON true `
+		if relevance {
+			source += "CROSS JOIN LATERAL (SELECT " + searchDisplayTitle + " AS title) display "
+			title = "display.title"
+		}
+		var scores []string
 		for _, term := range terms {
 			args = append(args, term, tagKey(term))
 			n := len(args) - 1
-			where = append(where, fmt.Sprintf(`(strpos(lower(%s),$%d)>0 OR strpos(lower(c.plain_text),$%d)>0 OR strpos(lower(c.intent),$%d)>0 OR strpos(lower(c.original_url),$%d)>0 OR strpos(lower(page.source_text),$%d)>0 OR strpos(lower(images.image_text),$%d)>0 OR strpos(lower(notes.description),$%d)>0
-				OR EXISTS(SELECT FROM collection_tags ct JOIN tags t ON (t.user_id,t.id)=(ct.user_id,ct.tag_id)
-					WHERE (ct.user_id,ct.collection_id)=(c.user_id,c.id) AND ct.decision<>'rejected'
-					  AND strpos(t.normalized_name,$%d)>0))`, title, n, n, n, n, n, n, n, n+1))
+			titleHit := fmt.Sprintf("strpos(lower(%s),$%d)>0", title, n)
+			tagHit := fmt.Sprintf(`EXISTS(SELECT FROM collection_tags ct JOIN tags t ON (t.user_id,t.id)=(ct.user_id,ct.tag_id)
+				WHERE (ct.user_id,ct.collection_id)=(c.user_id,c.id) AND ct.decision<>'rejected'
+				  AND strpos(t.normalized_name,$%d)>0)`, n+1)
+			where = append(where, fmt.Sprintf(`(%s OR %s OR strpos(lower(c.plain_text),$%d)>0 OR strpos(lower(c.intent),$%d)>0 OR strpos(lower(c.original_url),$%d)>0 OR strpos(lower(page.source_text),$%d)>0 OR strpos(lower(images.image_text),$%d)>0 OR strpos(lower(notes.description),$%d)>0)`,
+				titleHit, tagHit, n, n, n, n, n, n))
+			if relevance {
+				scores = append(scores, fmt.Sprintf("CASE WHEN %s THEN %d WHEN %s THEN 1 ELSE 0 END", titleHit, maxSearchTerms+1, tagHit))
+			}
+		}
+		if relevance {
+			args = append(args, strings.Join(terms, " "))
+			exactScore := maxSearchTerms*(maxSearchTerms+1) + 1
+			source += fmt.Sprintf(`CROSS JOIN LATERAL (SELECT CASE WHEN
+				btrim(regexp_replace(lower(display.title),'[[:space:]]+',' ','g'))=$%d
+				THEN %d ELSE %s END AS score) ranking `, len(args), exactScore, strings.Join(scores, " + "))
+			projection += ",ranking.score"
+			order = "ranking.score DESC," + order
 		}
 	}
 	if filter := c.Query("has_suggestion"); filter != "" {
@@ -190,22 +223,39 @@ func (s *Server) findCollections(c *gin.Context, q querier, terms []string, tota
 	}
 	if cur != nil {
 		args = append(args, cur.Time, cur.ID)
-		where = append(where, fmt.Sprintf("(c.created_at,c.id)<($%d::timestamptz,$%d::uuid)", len(args)-1, len(args)))
+		if relevance {
+			if cur.Score == nil || *cur.Score < 0 {
+				return nil, nil, problem(400, "invalid_cursor", "分页游标无效或已过期，请重新加载。")
+			}
+			args = append(args, *cur.Score)
+			where = append(where, fmt.Sprintf("(ranking.score,c.created_at,c.id)<($%d::integer,$%d::timestamptz,$%d::uuid)", len(args), len(args)-2, len(args)-1))
+		} else {
+			where = append(where, fmt.Sprintf("(c.created_at,c.id)<($%d::timestamptz,$%d::uuid)", len(args)-1, len(args)))
+		}
 	}
 	args = append(args, limit+1)
-	query := selectCollections + "WHERE " + strings.Join(where, " AND ") + fmt.Sprintf(" ORDER BY c.created_at DESC,c.id DESC LIMIT $%d", len(args))
+	query := "SELECT " + projection + source + "WHERE " + strings.Join(where, " AND ") + " ORDER BY " + order + fmt.Sprintf(" LIMIT $%d", len(args))
 	rows, err := q.Query(c.Request.Context(), query, args...)
 	if err != nil {
 		return nil, nil, err
 	}
 	defer rows.Close()
 	items := []collectionRow{}
+	scores := make([]int, 0, limit+1)
 	for rows.Next() {
-		row, e := scanCollection(rows)
+		var fields []any
+		var score int
+		if relevance {
+			fields = []any{&score}
+		}
+		row, e := scanCollection(rows, fields...)
 		if e != nil {
 			return nil, nil, e
 		}
 		items = append(items, s.collectionView(row))
+		if relevance {
+			scores = append(scores, score)
+		}
 	}
 	if err = rows.Err(); err != nil {
 		return nil, nil, err
@@ -214,7 +264,11 @@ func (s *Server) findCollections(c *gin.Context, q querier, terms []string, tota
 	if len(items) > limit {
 		items = items[:limit]
 		last := items[len(items)-1]
-		v := s.nextCursor(c, last.CreatedAt, last.Id.String())
+		token := pageCursor{Time: last.CreatedAt, ID: last.Id.String()}
+		if relevance {
+			token.Score = &scores[len(items)-1]
+		}
+		v := s.signPageCursor(c, token)
 		next = &v
 	}
 	return items, next, nil
