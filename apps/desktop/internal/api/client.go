@@ -124,7 +124,7 @@ func (c *Client) doJSON(
 		return 0, nil, err
 	}
 	req.Header.Set("Accept", "application/json")
-	req.Header.Set("User-Agent", "SparkDesktop/0.8 (macOS)")
+	req.Header.Set("User-Agent", "SparkDesktop/0.12 (macOS)")
 	if reqBody != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
@@ -269,6 +269,25 @@ func (c *Client) ListCollections(ctx context.Context, session auth.StoredSession
 func (c *Client) GetCollection(ctx context.Context, session auth.StoredSession, id string) (Collection, error) {
 	var out Collection
 	_, _, err := c.doJSON(ctx, http.MethodGet, "/collections/"+url.PathEscape(id), &session, "", nil, &out)
+	return out, err
+}
+
+// GetSyncChanges calls GET /api/v1/sync/changes for incremental desktop synchronization.
+// Omitting cursor returns the current high-watermark cursor with empty changes.
+func (c *Client) GetSyncChanges(ctx context.Context, session auth.StoredSession, cursor string, limit int) (SyncChangesPage, error) {
+	q := url.Values{}
+	if cursor != "" {
+		q.Set("cursor", cursor)
+	}
+	if limit > 0 {
+		q.Set("limit", strconv.Itoa(limit))
+	}
+	path := "/sync/changes"
+	if enc := q.Encode(); enc != "" {
+		path += "?" + enc
+	}
+	var out SyncChangesPage
+	_, _, err := c.doJSON(ctx, http.MethodGet, path, &session, "", nil, &out)
 	return out, err
 }
 

@@ -21,7 +21,13 @@ export function useSearch(
   const [local, setLocal] = useState<Hit[]>([]),
     [remote, setRemote] = useState<Hit[]>([]),
     [offline, off] = useState(false),
-    [error, bad] = useState('');
+    [error, bad] = useState(''),
+    [rev, setRev] = useState(0);
+  useEffect(() => {
+    const onChange = () => setRev((r) => r + 1);
+    window.addEventListener('spark-state', onChange);
+    return () => window.removeEventListener('spark-state', onChange);
+  }, []);
   useEffect(() => {
     const c = new AbortController();
     setLocal([]);
@@ -69,7 +75,7 @@ export function useSearch(
       clearTimeout(timer);
       c.abort();
     };
-  }, [q, req, enabled, localOnly]);
+  }, [q, req, enabled, localOnly, rev]);
   return {
     hits: [
       ...local,
