@@ -139,16 +139,25 @@ func (r *CollectionRead) Delete(id string) (bool, error) {
 func (r *CollectionRead) DeleteVersion(id string, deletedVersion int64) (bool, error) {
 	r.store.cacheMu.Lock()
 	defer r.store.cacheMu.Unlock()
-	if r.seq < r.store.rebuildSeq[r.account] || r.seq < r.deleted[id] || r.seq < r.written[id] {
+	if r.seq < r.store.rebuildSeq[r.account] {
+		return false, nil
+	}
+	// Versionless deletes (HTTP 404) rely on the in-flight fence so a slow 404 cannot
+	// evict a concurrent restore. Positive server versions arbitrate directly against
+	// persisted active/tombstone versions within the same rebuild generation (v3 delete
+	// removes v2 while active v4 is preserved).
+	if deletedVersion <= 0 && (r.seq < r.deleted[id] || r.seq < r.written[id]) {
 		return false, nil
 	}
 	origin := r.store.resolveOrigin("")
-	removed, err := r.store.deleteCachedCollectionLocked(origin, r.account, id, deletedVersion, time.Now().UTC())
+	removed, applied, err := r.store.deleteCachedCollectionLocked(origin, r.account, id, deletedVersion, time.Now().UTC())
 	if err != nil {
 		return false, err
 	}
-	r.store.recordDeletionLocked(r.account, id, r)
-	r.store.foregroundGen[r.account]++
+	if applied {
+		r.store.recordDeletionLocked(r.account, id, r)
+		r.store.foregroundGen[r.account]++
+	}
 	return removed, nil
 }
 
@@ -275,14 +284,16 @@ func (s *Store) ApplySyncChangesPageWithRead(
 			if ch.ID == "" {
 				return false, errors.New("sync delete change missing id")
 			}
-			delChanged, err := deleteCachedCollectionTx(tx, origin, accountID, ch.ID, ch.ResourceVersion, nowStr)
+			delChanged, delApplied, err := deleteCachedCollectionTx(tx, origin, accountID, ch.ID, ch.ResourceVersion, nowStr)
 			if err != nil {
 				return false, err
 			}
 			if delChanged {
 				changed = true
 			}
-			deletedIDs = append(deletedIDs, ch.ID)
+			if delApplied {
+				deletedIDs = append(deletedIDs, ch.ID)
+			}
 		case "upsert":
 			if ch.Collection == nil {
 				return false, fmt.Errorf("sync upsert change %s missing collection", ch.ID)
@@ -301,14 +312,16 @@ func (s *Store) ApplySyncChangesPageWithRead(
 				return false, fmt.Errorf("sync upsert version mismatch for %s: change=%d collection=%d", item.ID, ch.ResourceVersion, item.ResourceVersion)
 			}
 			if item.DeletedAt != nil {
-				delChanged, err := deleteCachedCollectionTx(tx, origin, accountID, item.ID, item.ResourceVersion, nowStr)
+				delChanged, delApplied, err := deleteCachedCollectionTx(tx, origin, accountID, item.ID, item.ResourceVersion, nowStr)
 				if err != nil {
 					return false, err
 				}
 				if delChanged {
 					changed = true
 				}
-				deletedIDs = append(deletedIDs, item.ID)
+				if delApplied {
+					deletedIDs = append(deletedIDs, item.ID)
+				}
 				continue
 			}
 			upChanged, accepted, err := upsertSummaryTx(tx, origin, accountID, item)
@@ -748,11 +761,14 @@ func (s *Store) applyPageLocked(origin, accountID string, items []api.Collection
 
 	for _, c := range items {
 		if c.DeletedAt != nil {
-			if _, err := deleteCachedCollectionTx(tx, origin, accountID, c.ID, c.ResourceVersion, nowStr); err != nil {
+			_, delApplied, err := deleteCachedCollectionTx(tx, origin, accountID, c.ID, c.ResourceVersion, nowStr)
+			if err != nil {
 				return nil, nil, nil, false, err
 			}
-			deletedIDs = append(deletedIDs, c.ID)
-			mutated = true
+			if delApplied {
+				deletedIDs = append(deletedIDs, c.ID)
+				mutated = true
+			}
 			continue
 		}
 		changed, accepted, err := upsertSummaryTx(tx, origin, accountID, c)
@@ -888,18 +904,18 @@ func upsertSummaryTx(tx *sql.Tx, origin, accountID string, c api.CollectionSumma
 	return true, true, nil
 }
 
-func deleteCachedCollectionTx(tx *sql.Tx, origin, accountID, id string, deletedVersion int64, nowStr string) (bool, error) {
+func deleteCachedCollectionTx(tx *sql.Tx, origin, accountID, id string, deletedVersion int64, nowStr string) (removed bool, applied bool, err error) {
 	if accountID == "" || id == "" {
-		return false, nil
+		return false, false, nil
 	}
 	var existingResVer int64
-	err := tx.QueryRow(`SELECT resource_version FROM cached_collections WHERE account_id=? AND id=?`, accountID, id).Scan(&existingResVer)
+	err = tx.QueryRow(`SELECT resource_version FROM cached_collections WHERE account_id=? AND id=?`, accountID, id).Scan(&existingResVer)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return false, err
+		return false, false, err
 	}
 	// If a newer live version is already cached than this delete event, ignore the stale delete.
 	if err == nil && deletedVersion > 0 && existingResVer > deletedVersion {
-		return false, nil
+		return false, false, nil
 	}
 	tombVer := deletedVersion
 	if tombVer == 0 && existingResVer > 0 {
@@ -907,7 +923,7 @@ func deleteCachedCollectionTx(tx *sql.Tx, origin, accountID, id string, deletedV
 	}
 	result, err := tx.Exec(`DELETE FROM cached_collections WHERE account_id=? AND id=?`, accountID, id)
 	if err != nil {
-		return false, err
+		return false, false, err
 	}
 	if tombVer > 0 {
 		if _, err := tx.Exec(`
@@ -917,24 +933,24 @@ func deleteCachedCollectionTx(tx *sql.Tx, origin, accountID, id string, deletedV
 				deleted_version=MAX(sync_tombstones.deleted_version, excluded.deleted_version),
 				deleted_at=excluded.deleted_at`,
 			origin, accountID, id, tombVer, nowStr); err != nil {
-			return false, err
+			return false, false, err
 		}
 	}
 	n, err := result.RowsAffected()
-	return n > 0, err
+	return n > 0, true, err
 }
 
-func (s *Store) deleteCachedCollectionLocked(origin, accountID, id string, deletedVersion int64, now time.Time) (bool, error) {
+func (s *Store) deleteCachedCollectionLocked(origin, accountID, id string, deletedVersion int64, now time.Time) (bool, bool, error) {
 	tx, err := s.db.Begin()
 	if err != nil {
-		return false, err
+		return false, false, err
 	}
 	defer tx.Rollback()
-	removed, err := deleteCachedCollectionTx(tx, origin, accountID, id, deletedVersion, now.UTC().Format(time.RFC3339Nano))
+	removed, applied, err := deleteCachedCollectionTx(tx, origin, accountID, id, deletedVersion, now.UTC().Format(time.RFC3339Nano))
 	if err != nil {
-		return false, err
+		return false, false, err
 	}
-	return removed, tx.Commit()
+	return removed, applied, tx.Commit()
 }
 
 // upsertCachedCollectionDetailLocked caches a full Collection detail and updates its summary projection,

@@ -397,3 +397,158 @@ func TestRemoteDetailDeletedAtRecordsResourceVersionTombstone(t *testing.T) {
 		t.Fatal("stale v2 upsert resurrected item after remoteDetail received deleted_at at v3")
 	}
 }
+
+func TestRemoteDetailDeletedAtV3ArbitratesBothArrivalOrdersAcrossReopen(t *testing.T) {
+	t.Run("incremental v2 lands before detail deleted_at v3 removes v2 and persists across reopen", func(t *testing.T) {
+		id := uuid.NewString()
+		now := time.Now().UTC().Format(time.RFC3339)
+		dir := t.TempDir()
+		detailStarted := make(chan struct{})
+		releaseDetail := make(chan struct{})
+
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/api/v1/collections/"+id {
+				close(detailStarted)
+				<-releaseDetail
+				del := now
+				_ = json.NewEncoder(w).Encode(api.Collection{
+					ID:              id,
+					ResourceVersion: 3,
+					DeletedAt:       &del,
+					CreatedAt:       now,
+					UpdatedAt:       now,
+				})
+				return
+			}
+			http.NotFound(w, r)
+		}))
+		defer server.Close()
+
+		st, err := store.OpenWithOrigin(dir, server.URL)
+		if err != nil {
+			t.Fatal(err)
+		}
+		owner := uuid.NewString()
+		sessions, err := auth.OpenSessions(auth.NewMemoryStore(), server.URL)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = sessions.Save(auth.StoredSession{Origin: server.URL, AccountID: owner, Token: "tok", ExpiresAt: time.Now().Add(time.Hour)})
+		client, err := api.NewClient(server.URL, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		host := &Host{Store: st, API: client, Engine: syncer.New(st, sessions, client), Sessions: sessions, Change: func() {}}
+		h := host.Handler()
+
+		// Start foreground GET /local/collections/{id} which will return deleted_at at v3.
+		detailDone := make(chan *httptest.ResponseRecorder, 1)
+		go func() { detailDone <- localRequest(h, owner, "GET", "collections/"+id, nil) }()
+		<-detailStarted
+
+		// BEFORE detail v3 returns, incremental sync lands active v2 in SQLite!
+		v2 := api.CollectionSummary{ID: id, DisplayTitle: "增量活跃v2", PlainText: "v2正文", ResourceVersion: 2, CreatedAt: now, UpdatedAt: now}
+		if _, err := st.ApplySyncChangesPage(server.URL, owner, "", api.SyncChangesPage{
+			Cursor:  "cur-v2",
+			Changes: []api.SyncChange{{ID: id, ResourceVersion: 2, Action: "upsert", Collection: &v2}},
+		}, time.Now().UTC()); err != nil {
+			t.Fatal(err)
+		}
+
+		// Now release detail deleted_at v3!
+		close(releaseDetail)
+		res := <-detailDone
+		if res.Code != 404 {
+			t.Fatalf("expected 404 from remoteDetail, got %d", res.Code)
+		}
+		if err := st.Close(); err != nil {
+			t.Fatal(err)
+		}
+
+		// Reopen SQLite offline: v2 MUST be gone and unsearchable!
+		st2, err := store.OpenWithOrigin(dir, server.URL)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer st2.Close()
+		if _, ok, _ := st2.GetCachedCollectionSummary(owner, id); ok {
+			t.Fatal("v2 remained cached after detail deleted_at v3 arrived second")
+		}
+		if hits, _ := st2.SearchLocal(owner, "增量活跃v2", 10); len(hits) != 0 {
+			t.Fatalf("offline search still found v2 after reopen: %+v", hits)
+		}
+	})
+
+	t.Run("incremental active v4 lands before stale detail deleted_at v3 keeps active v4", func(t *testing.T) {
+		id := uuid.NewString()
+		now := time.Now().UTC().Format(time.RFC3339)
+		dir := t.TempDir()
+		detailStarted := make(chan struct{})
+		releaseDetail := make(chan struct{})
+
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/api/v1/collections/"+id {
+				close(detailStarted)
+				<-releaseDetail
+				del := now
+				_ = json.NewEncoder(w).Encode(api.Collection{
+					ID:              id,
+					ResourceVersion: 3,
+					DeletedAt:       &del,
+					CreatedAt:       now,
+					UpdatedAt:       now,
+				})
+				return
+			}
+			http.NotFound(w, r)
+		}))
+		defer server.Close()
+
+		st, err := store.OpenWithOrigin(dir, server.URL)
+		if err != nil {
+			t.Fatal(err)
+		}
+		owner := uuid.NewString()
+		sessions, err := auth.OpenSessions(auth.NewMemoryStore(), server.URL)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = sessions.Save(auth.StoredSession{Origin: server.URL, AccountID: owner, Token: "tok", ExpiresAt: time.Now().Add(time.Hour)})
+		client, err := api.NewClient(server.URL, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		host := &Host{Store: st, API: client, Engine: syncer.New(st, sessions, client), Sessions: sessions, Change: func() {}}
+		h := host.Handler()
+
+		detailDone := make(chan *httptest.ResponseRecorder, 1)
+		go func() { detailDone <- localRequest(h, owner, "GET", "collections/"+id, nil) }()
+		<-detailStarted
+
+		// Newer restored active v4 lands BEFORE stale detail deleted_at v3 returns.
+		v4 := api.CollectionSummary{ID: id, DisplayTitle: "恢复活跃v4", PlainText: "v4正文", ResourceVersion: 4, CreatedAt: now, UpdatedAt: now}
+		if _, err := st.ApplySyncChangesPage(server.URL, owner, "", api.SyncChangesPage{
+			Cursor:  "cur-v4",
+			Changes: []api.SyncChange{{ID: id, ResourceVersion: 4, Action: "upsert", Collection: &v4}},
+		}, time.Now().UTC()); err != nil {
+			t.Fatal(err)
+		}
+
+		close(releaseDetail)
+		<-detailDone
+		if err := st.Close(); err != nil {
+			t.Fatal(err)
+		}
+
+		// Reopen SQLite offline: active v4 MUST be preserved!
+		st2, err := store.OpenWithOrigin(dir, server.URL)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer st2.Close()
+		sum, ok, _ := st2.GetCachedCollectionSummary(owner, id)
+		if !ok || sum.ResourceVersion != 4 || sum.DisplayTitle != "恢复活跃v4" {
+			t.Fatalf("stale detail deleted_at v3 evicted active v4: ok=%v sum=%+v", ok, sum)
+		}
+	})
+}
