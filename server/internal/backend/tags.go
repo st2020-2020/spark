@@ -143,6 +143,10 @@ func (s *Server) renameTag(c *gin.Context) (any, error) {
 			uid, id, name, tagKey(name)); err != nil {
 			return nil, err
 		}
+		if err := recordCollectionSummaryUpdates(ctx, tx, uid, `SELECT collection_id FROM collection_tags
+			WHERE user_id=$1 AND tag_id=$2 AND decision<>'rejected'`, id); err != nil {
+			return nil, err
+		}
 	}
 	tag, err := loadTag(ctx, tx, uid, id)
 	if err != nil {

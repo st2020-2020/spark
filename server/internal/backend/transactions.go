@@ -1,6 +1,7 @@
 package backend
 
 import (
+	"context"
 	"crypto/hmac"
 	"encoding/base64"
 	"encoding/json"
@@ -95,6 +96,27 @@ func (s *Server) idempotentWithReplay(c *gin.Context, request any, status int, w
 	}
 	c.Set("status", status)
 	return result, nil
+}
+
+// Project/tag edits can change the displayed associations of active
+// collections without changing their stored decisions. The caller holds the
+// account write lock. linkedCollections is a SQL fragment from the caller.
+func recordCollectionSummaryUpdates(ctx context.Context, tx pgx.Tx, uid, linkedCollections string, args ...any) error {
+	_, err := tx.Exec(ctx, `WITH affected AS (
+		UPDATE collections c SET resource_version=c.resource_version+1,updated_at=now()
+		WHERE c.user_id=$1 AND c.deleted_at IS NULL AND c.purge_requested_at IS NULL
+		  AND c.id IN (`+linkedCollections+`)
+		RETURNING c.id,c.resource_version
+	), sequence AS (
+		UPDATE user_change_counters SET last_seq=last_seq+(SELECT count(*) FROM affected)
+		WHERE user_id=$1 AND EXISTS (SELECT FROM affected)
+		RETURNING last_seq-(SELECT count(*) FROM affected) AS previous
+	)
+	INSERT INTO change_events(user_id,seq,resource_type,resource_id,resource_version,action)
+	SELECT $1,sequence.previous+row_number() OVER(ORDER BY affected.id),
+		'collection',affected.id,affected.resource_version,'upsert' FROM sequence CROSS JOIN affected`,
+		append([]any{uid}, args...)...)
+	return err
 }
 
 type pageCursor struct {

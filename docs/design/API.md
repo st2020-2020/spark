@@ -90,6 +90,14 @@ SessionResult 的可选 `purge_enabled` 字段表示是否开放登记新的永�
 
 成功认证的桌面请求按上表通过，Web 请求继续校验 Cookie、来源和 CSRF。混用 Cookie 与 Authorization 返回 `400 mixed_credentials`，无效或已撤销的桌面令牌返回 `401 desktop_session_expired`。桌面令牌访问其他私有业务操作返回 `403 desktop_scope_forbidden`。桌面直登和配对兑换只从请求体读取凭据，附带单独的 Cookie 或 Authorization 返回 `400 unexpected_credentials`。签名对象 URL 承载独立的短时对象授权，桌面向对象地址发送字节时仅附上传响应规定的头。
 
+### macOS 收藏增量同步
+
+`GET /sync/changes` 仅接受当前账号有效的桌面 Bearer。请求省略 `cursor` 时，返回当前高水位 `cursor`、`changes: []` 和 `has_more: false`。首次同步或重建先保存这条水位，再分页读取 `GET /collections` 的活跃摘要，最后从水位追增量。重建成功后替换旧摘要缓存，未同步的本地稿件独立保留。
+
+携带游标时，每页最多扫描 `limit` 条账号变更（默认 30，范围 1–100）。响应包含 `changes`、新 `cursor` 和 `has_more`。未涉及收藏的页可能为空但仍推进游标，`has_more=true` 时需继续。页内同一收藏只返回一次，跨页可以重复。每条变更包含 `id`、`resource_version` 和 `action`。当前活跃收藏使用 `upsert`，附带同版本的 `collection` 摘要。移出活跃列表使用 `delete`，只返回标识和版本。客户端按资源版本应用同一收藏的变更，在同一事务保存整页及游标，删除版本也参与比较。
+
+游标绑定账号，签发后有效 90 天。非法或跨账号游标返回 `400 invalid_cursor`，过期、历史断层或恢复旧备份后序列基点不符返回 `410 sync_cursor_expired`，需要重新取水位并重建。账号不可用、会话撤销或到期返回 `401 desktop_session_expired`，客户端暂停该账号同步。项目和标签目录仍由各自的读取接口刷新。线索计数 `follow_up_count` 与来源 `source_collection_id` 随对应收藏下次读取或自身变更的摘要刷新。
+
 ## 幂等与版本
 
 OpenAPI 中必填的 Idempotency-Key 使用 16 至 128 字符的随机键。项目决定 PATCH 的键为可选，整理模式会提供。相同用户、操作和键只代表同一次意图。请求正文按规范 JSON 序列化计算摘要，相同请求重放返回原成功状态与结果，并加 `Idempotent-Replayed: true`。尚在执行返回 409 operation_in_progress 和 Retry-After。幂等结果与业务修改同事务完成。

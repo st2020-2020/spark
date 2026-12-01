@@ -123,7 +123,7 @@ AI 处理状态见 ORGANIZATION，River 自有表由其官方迁移单独管理�
 | --- | --- | --- |
 | idempotency_keys | user_id, operation, key, request_digest, resource_id?, status enum(running,completed), response_status?, response_json?, expires_at, created_at | 主键(user_id,operation,key)，完成结果建议保留 7 天 |
 | user_change_counters | user_id, last_seq bigint | 每用户唯一，所有用户资源变更事务首先锁定 |
-| change_events | user_id, seq, resource_type, resource_id, resource_version, action enum(upsert,delete), created_at | 主键(user_id,seq)；首期保留 90 天用于未来同步和追踪 |
+| change_events | user_id, seq, resource_type, resource_id, resource_version, action enum(upsert,delete), created_at | 主键(user_id,seq)；提供桌面收藏增量和变更追踪，建议至少保留 90 天 |
 | deletion_ledger | id, user_id, collection_id, object_keys jsonb, object_cursor int, requested_at, replicated_at?, completed_at? | UNIQUE(user_id,collection_id)；记录包含已移除附件的暂存键与最终键；作为墓碑独立于收藏生命周期，复制到独立受限存储供恢复后重放 |
 | admin_audit | id, actor_id, action, target_type, target_id?, safe_metadata jsonb, created_at | 记录导入、禁用、用户状态和配置修改，保留 180 天作为建议值 |
 
@@ -146,6 +146,10 @@ AI 处理状态见 ORGANIZATION，River 自有表由其官方迁移单独管理�
 内容编辑携带 base_content_version，人工决定携带 base_decision_version，删除与恢复携带 base_resource_version。版本过期返回 409及当前对应版本。无变化的幂等操作不增加版本。
 
 同一用户业务变更先锁 user_change_counters，再锁收藏或项目，再按 ID 顺序锁关联和附件。收藏删除、修改、AI 结果写回共用这条顺序。AI 网络请求在数据库事务之外执行，写回事务再次检查输入版本、策略版本和人工决定。
+
+桌面收藏同步在同一个可重复读快照中取得账号水位、检查连续变更序列和读取当前摘要。游标由服务端签名并绑定账号，保存最后处理的序号与该序号的事件基点，用于识别断层和恢复旧备份后的序列复用。项目等非收藏事件也占用序号。返回当前活跃摘要的版本可能新于该页扫描到的历史事件，同一收藏后续页允许重放。不存在活跃行时只能返回墓碑，永久清除后旧 upsert 不读取历史正文。
+
+收藏创建、内容编辑、读状态、项目和标签决定、已应用的整理结果、移入回收站、恢复和永久清除登记均与变更事件同事务。删除项目或标签时，关联变更增加收藏决定版本和资源版本。重命名项目或标签会为受影响的活跃收藏发布新资源版本，保留已有决定。项目版本变动造成建议失效的收藏也会更新。暂态处理进度与跨收藏的投影字段在读取对应收藏时取当前值。`follow_up_count` 与 `source_collection_id` 随该收藏下次读取或自身变更的摘要刷新，线索成员变化只登记实际写入的收藏。
 
 开启或关闭 AI 增加用户的 ai_policy_version，使运行中的旧策略结果失效。收藏 ai_excluded 变化增加收藏的 ai_policy_version。写回同时比较两个版本及当前偏好，即使用户快速关闭再打开，也无法应用关闭前的任务结果。
 

@@ -492,7 +492,14 @@ func (s *Server) setTrash(c *gin.Context, trash bool) (any, error) {
 		if _, err = tx.Exec(ctx, `UPDATE collections SET deleted_at=CASE WHEN $3 THEN now() ELSE NULL END,purge_after=CASE WHEN $3 THEN now()+interval '30 days' ELSE NULL END,ai_policy_version=ai_policy_version+1,resource_version=resource_version+1,updated_at=now() WHERE user_id=$1 AND id=$2`, uid, id, trash); err != nil {
 			return nil, err
 		}
-		if err = record(ctx, tx, uid, "collection", id, int64(row.ResourceVersion+1)); err != nil {
+		action := "upsert"
+		if trash {
+			action = "delete"
+		}
+		if err := store.New(tx).RecordChange(ctx, store.RecordChangeParams{
+			UserID: idPG(uid), ResourceType: "collection", ResourceID: idPG(id),
+			ResourceVersion: int64(row.ResourceVersion + 1), Action: action,
+		}); err != nil {
 			return nil, err
 		}
 		if trash {

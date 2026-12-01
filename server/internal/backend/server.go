@@ -126,6 +126,7 @@ func (s *Server) Router() *gin.Engine {
 	desktop.Use(s.authenticateDesktop)
 	desktop.GET("/session", s.handle(s.getDeviceSession))
 	desktop.DELETE("/session", s.handle(s.revokeDeviceSession))
+	api.GET("/sync/changes", s.authenticateDesktop, s.handle(s.listSyncChanges))
 	secured := api.Group("")
 	secured.Use(s.authenticateBusiness, s.cookieOrigin, s.cookieCSRF)
 	secured.PATCH("/me/preferences", s.handle(s.updatePreferences))
@@ -334,6 +335,9 @@ func (s *Server) validateQuery(c *gin.Context) error {
 			continue
 		}
 		if len(vs) != 1 {
+			if p.Name == "cursor" && strings.EqualFold(op.OperationID, "listSyncChanges") {
+				return invalidSyncCursor
+			}
 			return problem(400, "invalid_request", "重复的查询参数。")
 		}
 		var val any = vs[0]
