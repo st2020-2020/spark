@@ -378,6 +378,37 @@ describe('v0.3-T04 multi-image upload & presentation', () => {
     expect(put).toHaveBeenCalledTimes(1);
   });
 
+  it('keeps the cloud image when an edit succeeded but its reply was lost', async () => {
+    const ui = userEvent.setup();
+    const api = createTestAdapter();
+    await api.login({ email: 'admin@spark.local', password: 'SparkAdmin1234!' });
+    const note = await api.createCollection({ id: crypto.randomUUID(), document: EMPTY_DOCUMENT,
+      original_url: 'https://example.test/sketch', intent: '', upload_ids: [], project_ids: [], tag_ids: [] }, 'seed');
+    const save = api.updateCollection.bind(api);
+    const write = vi.spyOn(api, 'updateCollection').mockImplementationOnce(async (id, patch) => {
+      await save(id, patch);
+      throw new TypeError('NetworkError');
+    });
+    const put = vi.spyOn(api, 'uploadFileBytes');
+    renderWithAdapter(['/collections/' + note.id], api);
+    await ui.click(await screen.findByRole('button', { name: '编辑' }));
+    await ui.upload(screen.getByLabelText('选择新增图片'), makeImageFile('草图.png'));
+    await waitForUploadReady('草图.png');
+    await ui.click(screen.getByRole('button', { name: '保存修改' }));
+    await screen.findByRole('alert');
+    await ui.click(screen.getByRole('button', { name: '保存修改' }));
+    const confirm = await screen.findByRole('button', { name: /按以上选择保存（云端 v2/ });
+    expect(await screen.findByText(/这张图片已经绑定/)).toBeVisible();
+    expect(confirm).toBeDisabled();
+    expect(screen.getByRole('region', { name: '云端已有图片和顺序' })).toHaveTextContent('草图.png');
+    await ui.click(screen.getByRole('radio', { name: '舍弃新增图片' }));
+    await ui.click(confirm);
+    await screen.findByRole('button', { name: '编辑' });
+    expect(write.mock.calls.at(-1)?.[1]).toEqual({ base_content_version: 2 });
+    expect((await api.getCollection(note.id)).attachments.map(a => a.filename)).toEqual(['草图.png']);
+    expect(put).toHaveBeenCalledTimes(1);
+  });
+
   it('isolates pending uploads and upload/attachment ownership across accounts', async () => {
     const user = userEvent.setup();
     const { adapter } = await loginAsAdmin(user);

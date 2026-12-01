@@ -739,8 +739,11 @@ export function CollectionDetailPage() {
       if (isApiErrorCode(err, 'content_conflict')) {
         const latest = await collectionQuery.refetch();
         if (!mountedRef.current || !isSameAuthSession(session)) return;
-        if (latest.isSuccess) { setEditChoices({}); setConflictServerDoc(latest.data); }
-        else setEditError('服务器版本读取失败。本地草稿已保留，可重新进入编辑获取最新版本。');
+        if (latest.isSuccess) {
+          editUploader.recheckReadyUploads();
+          setEditChoices({});
+          setConflictServerDoc(latest.data);
+        } else setEditError('服务器版本读取失败。本地草稿已保留，可重新进入编辑获取最新版本。');
       }
     },
   });
