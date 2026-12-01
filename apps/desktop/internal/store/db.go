@@ -16,14 +16,22 @@ type Store struct {
 	db         *sql.DB
 	dataDir    string
 	stagingDir string
+	origin     string
 
 	cacheMu       sync.Mutex
 	cacheSequence uint64
 	activeReads   map[*CollectionRead]struct{}
+	foregroundGen map[string]uint64
+	rebuildSeq    map[string]uint64
 }
 
 // Open initializes spark-desktop.sqlite inside dataDir and prepares the staging directory.
 func Open(dataDir string) (*Store, error) {
+	return OpenWithOrigin(dataDir, "")
+}
+
+// OpenWithOrigin initializes spark-desktop.sqlite scoped to normalized origin (for sync cursor/tombstone isolation).
+func OpenWithOrigin(dataDir, origin string) (*Store, error) {
 	if dataDir == "" {
 		return nil, fmt.Errorf("desktop data dir is empty")
 	}
@@ -47,13 +55,116 @@ func Open(dataDir string) (*Store, error) {
 		_ = conn.Close()
 		return nil, fmt.Errorf("init desktop sqlite schema: %w", err)
 	}
+	if err := migrateSchema(conn); err != nil {
+		_ = conn.Close()
+		return nil, fmt.Errorf("migrate desktop sqlite schema: %w", err)
+	}
 
 	return &Store{
-		db:          conn,
-		activeReads: make(map[*CollectionRead]struct{}),
-		dataDir:     absDir,
-		stagingDir:  stagingDir,
+		db:            conn,
+		activeReads:   make(map[*CollectionRead]struct{}),
+		foregroundGen: make(map[string]uint64),
+		rebuildSeq:    make(map[string]uint64),
+		dataDir:       absDir,
+		stagingDir:    stagingDir,
+		origin:        origin,
 	}, nil
+}
+
+func (s *Store) Origin() string { return s.origin }
+
+func (s *Store) resolveOrigin(origin string) string {
+	if origin != "" {
+		return origin
+	}
+	return s.origin
+}
+
+func migrateSchema(conn *sql.DB) error {
+	var userVersion int
+	if err := conn.QueryRow(`PRAGMA user_version`).Scan(&userVersion); err != nil {
+		return err
+	}
+	if userVersion >= 2 {
+		return nil
+	}
+	tx, err := conn.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	hasResVer, err := hasColumn(tx, "cached_collections", "resource_version")
+	if err != nil {
+		return err
+	}
+	if !hasResVer {
+		if _, err := tx.Exec(`ALTER TABLE cached_collections ADD COLUMN resource_version INTEGER NOT NULL DEFAULT 0`); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(`
+			UPDATE cached_collections
+			SET resource_version = COALESCE(
+				CASE
+					WHEN NULLIF(detail_json, '') IS NOT NULL AND json_valid(detail_json)
+					THEN CAST(json_extract(detail_json, '$.resource_version') AS INTEGER)
+				END,
+				CASE
+					WHEN NULLIF(summary_json, '') IS NOT NULL AND json_valid(summary_json)
+					THEN CAST(json_extract(summary_json, '$.resource_version') AS INTEGER)
+				END,
+				0
+			)
+			WHERE resource_version = 0`); err != nil {
+			return err
+		}
+	}
+	if _, err := tx.Exec(`
+		CREATE TABLE IF NOT EXISTS sync_state (
+			origin TEXT NOT NULL,
+			account_id TEXT NOT NULL,
+			cursor TEXT NOT NULL DEFAULT '',
+			initialized INTEGER NOT NULL DEFAULT 0,
+			updated_at TEXT NOT NULL DEFAULT '',
+			PRIMARY KEY (origin, account_id)
+		);
+		CREATE TABLE IF NOT EXISTS sync_tombstones (
+			origin TEXT NOT NULL,
+			account_id TEXT NOT NULL,
+			id TEXT NOT NULL,
+			deleted_version INTEGER NOT NULL DEFAULT 0,
+			deleted_at TEXT NOT NULL DEFAULT '',
+			PRIMARY KEY (origin, account_id, id)
+		);
+	`); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`PRAGMA user_version = 2`); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func hasColumn(tx *sql.Tx, table, column string) (bool, error) {
+	rows, err := tx.Query(`PRAGMA table_info(` + table + `)`)
+	if err != nil {
+		return false, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var cid int
+		var name, colType string
+		var notNull int
+		var dflt sql.NullString
+		var pk int
+		if err := rows.Scan(&cid, &name, &colType, &notNull, &dflt, &pk); err != nil {
+			return false, err
+		}
+		if name == column {
+			return true, nil
+		}
+	}
+	return false, rows.Err()
 }
 
 func (s *Store) Close() error {
@@ -212,5 +323,31 @@ CREATE TABLE IF NOT EXISTS local_prefs (
 	value TEXT NOT NULL
 );
 
-PRAGMA user_version = 1;
+CREATE TABLE IF NOT EXISTS sync_rebuild_collections (
+	origin TEXT NOT NULL,
+	account_id TEXT NOT NULL,
+	id TEXT NOT NULL,
+	display_title TEXT NOT NULL DEFAULT '',
+	plain_text TEXT NOT NULL DEFAULT '',
+	intent TEXT NOT NULL DEFAULT '',
+	original_url TEXT NOT NULL DEFAULT '',
+	primary_type TEXT NOT NULL DEFAULT 'text',
+	read_at TEXT NOT NULL DEFAULT '',
+	created_at TEXT NOT NULL,
+	updated_at TEXT NOT NULL,
+	resource_version INTEGER NOT NULL DEFAULT 0,
+	searchable_text TEXT NOT NULL DEFAULT '',
+	summary_json TEXT NOT NULL,
+	detail_json TEXT NOT NULL DEFAULT '',
+	PRIMARY KEY (origin, account_id, id)
+);
+
+CREATE TABLE IF NOT EXISTS sync_rebuild_tombstones (
+	origin TEXT NOT NULL,
+	account_id TEXT NOT NULL,
+	id TEXT NOT NULL,
+	deleted_version INTEGER NOT NULL DEFAULT 0,
+	deleted_at TEXT NOT NULL DEFAULT '',
+	PRIMARY KEY (origin, account_id, id)
+);
 `

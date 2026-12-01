@@ -1,11 +1,12 @@
 import { MoreProjectChoices, useProjectChoices } from '../components/ProjectChoices';
 import { contentTypeLabels } from '../lib/format';
 import { useEffect, useRef, useState } from 'react';
-import { useFlipList } from '../lib/motion';
+import { useFlipList, useSegmentIndicator } from '../lib/motion';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
-import { useInfiniteQuery } from '@tanstack/react-query';
+import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
 import { SlidersHorizontal, X } from 'lucide-react';
-import type { CollectionType } from '../api/types';
+import { collectionFilters } from '../lib/collectionFilters';
+import { useAuth } from '../context/AuthContext';
 import { CollectionCard } from '../components/CollectionCard';
 import { PageHeader } from '../components/PageHeader';
 import { EmptyState, ErrorBanner, LoadMore, LoadingState } from '../components/StateBlocks';
@@ -17,10 +18,12 @@ export function CollectionsPage() {
 
   const urlQ = searchParams.get('q') ?? '';
   const location = useLocation();
-  const tagId = searchParams.get('tag_id') ?? '';
-  const projectId = searchParams.get('project_id') ?? '';
-  const typeFilter = (searchParams.get('type') as CollectionType | null) ?? '';
-  const readFilter = searchParams.get('read') ?? '';
+  const filters = collectionFilters(searchParams);
+  const tagId = filters.tag_id ?? '', projectId = filters.project_id ?? '';
+  const typeFilter = filters.type ?? '', readFilter = filters.read?.toString() ?? '';
+  const sort = searchParams.get('sort') === 'recent' ? 'recent' : 'relevance';
+  const { user } = useAuth();
+  const client = useQueryClient();
   const shouldAutoFocusSearch = searchParams.get('focus') === 'search';
 
   const [inputQ, setInputQ] = useState(urlQ);
@@ -48,18 +51,21 @@ export function CollectionsPage() {
   }, [inputQ, searchParams, setSearchParams, location.state]);
 
   const projectsQuery = useProjectChoices();
+  const sortButtons = useRef<HTMLDivElement>(null);
+  useSegmentIndicator(sortButtons, debouncedQ ? sort : undefined);
 
+  const queryKey = (order: string) => ['collections', 'all', {
+    q: debouncedQ, tagId, projectId, typeFilter, readFilter, sort: debouncedQ ? order : undefined, userId: user?.id,
+  }];
   const listOrSearchQuery = useInfiniteQuery({
-    queryKey: ['collections', 'all', { q: debouncedQ, tagId, projectId, typeFilter, readFilter }],
+    queryKey: queryKey(sort),
     queryFn: async ({ pageParam, signal }) => {
-      const readVal = readFilter === 'false' ? false : readFilter === 'true' ? true : undefined;
       if (debouncedQ) {
         const res = await api.searchCollections(
           {
             q: debouncedQ,
-            project_id: projectId || undefined, tag_id: tagId || undefined,
-            type: typeFilter || undefined,
-            read: readVal,
+            sort,
+            ...filters,
             scope: 'active',
             cursor: pageParam,
             limit: 30,
@@ -73,9 +79,7 @@ export function CollectionsPage() {
       }
       const res = await api.listCollections(
         {
-          project_id: projectId || undefined, tag_id: tagId || undefined,
-          type: typeFilter || undefined,
-          read: readVal,
+          ...filters,
           scope: 'active',
           cursor: pageParam,
           limit: 30,
@@ -237,13 +241,25 @@ export function CollectionsPage() {
         </div>
       )}
 
-      {debouncedQ && !listOrSearchQuery.isLoading && !listOrSearchQuery.isError && (
+      {debouncedQ && <div className="sp-search-summary-row">
         <div className="sp-result-summary" role="status">
-          {listOrSearchQuery.hasNextPage
+          {!listOrSearchQuery.isLoading && !listOrSearchQuery.isError && (listOrSearchQuery.hasNextPage
             ? `搜索「${debouncedQ}」结果：${hits.length} 条以上`
-            : `搜索「${debouncedQ}」结果：共 ${hits.length} 条`}
+            : `搜索「${debouncedQ}」结果：共 ${hits.length} 条`)}
         </div>
-      )}
+        <div className="sp-filter-tabs" role="group" aria-label="搜索结果排序" ref={sortButtons}>
+          {(['relevance', 'recent'] as const).map(order => (
+            <button key={order} type="button" className={`sp-filter-tab ${order === sort ? 'active' : ''}`}
+              aria-pressed={order === sort} onClick={() => {
+                if (order === sort) return;
+                client.removeQueries({ queryKey: queryKey(order), exact: true, type: 'inactive' });
+                setFilterParam('sort', order === 'recent' ? order : '');
+              }}>
+              {order === 'recent' ? '最近收藏' : '按相关性'}
+            </button>
+          ))}
+        </div>
+      </div>}
 
       {listOrSearchQuery.isLoading && <LoadingState message="正在检索收藏…" />}
       {listOrSearchQuery.isError && (

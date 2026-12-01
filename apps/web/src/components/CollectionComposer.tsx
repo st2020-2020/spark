@@ -36,6 +36,7 @@ import { AIConsentModal } from './AIConsentModal';
 import { projectToneClass } from '../lib/projectTone';
 import { MentionPicker } from './MentionPicker';
 import { RichTextEditor } from './RichTextEditor';
+import { SavedUrlHint } from './SavedUrlHint';
 import { UploadQueueTray } from './UploadQueueTray';
 
 export interface ComposerDraftSnapshot {
@@ -811,6 +812,7 @@ export function CollectionComposer({
                 </button>
               </div>
             )}
+            <SavedUrlHint url={originalUrl.trim() || inferredUrl} />
             <UploadQueueTray
               pendingItems={uploader.items}
               validationError={uploader.validationError}

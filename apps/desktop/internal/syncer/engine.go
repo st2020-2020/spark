@@ -19,12 +19,17 @@ const (
 	UploadRetention    = 24 * time.Hour
 	UploadResignCutoff = 15 * time.Minute
 	IdempotencyWindow  = 7 * 24 * time.Hour
+	syncPageLimit      = 100
+	maxSyncPages       = 500
+	syncMinInterval    = 3 * time.Second
+	syncBackgroundTick = 30 * time.Second
 )
 
 // BackendClient is the minimal strict whitelist interface needed by Engine.
 type BackendClient interface {
 	CreateCollectionRaw(ctx context.Context, session auth.StoredSession, idempotencyKey string, frozenJSON []byte) (api.Collection, bool, error)
 	GetCollection(ctx context.Context, session auth.StoredSession, id string) (api.Collection, error)
+	GetSyncChanges(ctx context.Context, session auth.StoredSession, cursor string, limit int) (api.SyncChangesPage, error)
 	ListCollections(ctx context.Context, session auth.StoredSession, scope, projectID, tagID, cursor string, limit int) (api.CollectionPage, error)
 	ListProjects(ctx context.Context, session auth.StoredSession, state, query, cursor string, limit int) (api.ProjectPage, error)
 	ListTags(ctx context.Context, session auth.StoredSession, query, cursor string, limit int) (api.TagPage, error)
@@ -46,9 +51,13 @@ type Engine struct {
 	onChange     func()
 	wakeCh       chan struct{}
 	catalogCh    chan struct{}
+	syncCh       chan struct{}
 	catalogMu    sync.Mutex
 	catalogToken string
 	catalogNext  time.Time
+	syncMu       sync.Mutex
+	syncToken    string
+	syncNext     time.Time
 }
 
 func New(st *store.Store, creds *auth.Sessions, client BackendClient) *Engine {
@@ -59,6 +68,7 @@ func New(st *store.Store, creds *auth.Sessions, client BackendClient) *Engine {
 		nowFn:     time.Now,
 		wakeCh:    make(chan struct{}, 1),
 		catalogCh: make(chan struct{}, 1),
+		syncCh:    make(chan struct{}, 1),
 	}
 }
 
@@ -135,6 +145,14 @@ func (e *Engine) RequestCatalog() {
 	}
 }
 
+// RequestSync coalesces startup, login, foreground, and reconnect incremental sync triggers.
+func (e *Engine) RequestSync() {
+	select {
+	case e.syncCh <- struct{}{}:
+	default:
+	}
+}
+
 // Run starts the background outbox + cache refresh loop until ctx is cancelled.
 func (e *Engine) Run(ctx context.Context) {
 	if sess, err := e.creds.Load(); err == nil && sess.AccountID != "" {
@@ -160,10 +178,37 @@ func (e *Engine) Run(ctx context.Context) {
 		}
 	}()
 	defer func() { <-catalogDone }()
+
+	// Incremental collection sync runs on its own serialized worker so network latency
+	// never blocks offline capture or outbox delivery.
+	syncDone := make(chan struct{})
+	go func() {
+		defer close(syncDone)
+		syncTicker := time.NewTicker(syncBackgroundTick)
+		defer syncTicker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-e.syncCh:
+				if _, err := e.SyncChanges(ctx, false); err != nil && ctx.Err() == nil && !isUnauthorized(err) {
+					slog.Warn("桌面增量同步失败，保留本机缓存", "error", err)
+				}
+			case <-syncTicker.C:
+				if _, err := e.SyncChanges(ctx, false); err != nil && ctx.Err() == nil && !isUnauthorized(err) {
+					slog.Warn("桌面定时增量同步失败，保留本机缓存", "error", err)
+				}
+			}
+		}
+	}()
+	defer func() { <-syncDone }()
+
 	e.RequestCatalog()
+	e.RequestSync()
 	var lastToken string
 	for {
 		now := e.now()
+		var switched bool
 		err := e.creds.WithCurrent(func(s auth.StoredSession) error {
 			if s.Token == lastToken || !s.Public(now).Connected {
 				return nil
@@ -172,10 +217,15 @@ func (e *Engine) Run(ctx context.Context) {
 				return err
 			}
 			lastToken = s.Token
+			switched = true
 			return nil
 		})
 		if err != nil {
 			slog.Warn("无法恢复当前账号的发件箱", "error", err)
+		}
+		if switched {
+			e.RequestSync()
+			e.RequestCatalog()
 		}
 		e.SyncOnce(ctx)
 		select {
@@ -231,7 +281,8 @@ func (e *Engine) SyncOnce(ctx context.Context) {
 	}
 }
 
-// RefreshRemoteCache pulls the latest active collections, projects, and tags into local SQLite.
+// RefreshRemoteCache pulls incremental collection changes (with legacy fallback)
+// and refreshes active projects and tags into local SQLite.
 func (e *Engine) RefreshRemoteCache(ctx context.Context) error {
 	if e.client == nil {
 		return nil
@@ -245,10 +296,335 @@ func (e *Engine) RefreshRemoteCache(ctx context.Context) error {
 		return &api.APIError{Status: http.StatusUnauthorized, Code: "desktop_session_expired", Message: "桌面会话已到期，请重新登录。"}
 	}
 
-	if _, err := e.CollectionPage(ctx, sess, "", "", "", 50); err != nil {
+	if _, err := e.SyncChanges(ctx, true); err != nil {
 		return err
 	}
 	return e.refreshCatalog(ctx, sess, true)
+}
+
+// SyncChanges synchronizes the currently connected account's collection cache via
+// GET /api/v1/sync/changes. On first sync or cursor expiration (410/400 invalid_cursor),
+// it performs a full high-watermark + pagination + catch-up rebuild and atomically
+// replaces the old cache only after the rebuild completes. When connected to an older
+// server that does not expose /sync/changes (404/405/501), it falls back to the legacy
+// latest-50 active collection refresh.
+func (e *Engine) SyncChanges(ctx context.Context, force bool) (bool, error) {
+	if e.client == nil {
+		return false, nil
+	}
+	e.syncMu.Lock()
+	defer e.syncMu.Unlock()
+
+	sess, err := e.creds.Load()
+	if err != nil || sess.Token == "" || sess.AccountID == "" {
+		return false, nil
+	}
+	now := e.now()
+	if !sess.Public(now).Connected {
+		if force {
+			return false, &api.APIError{Status: http.StatusUnauthorized, Code: "desktop_session_expired", Message: "桌面会话已到期，请重新登录。"}
+		}
+		return false, nil
+	}
+	if !force && e.syncToken == sess.Token && now.Before(e.syncNext) {
+		return false, nil
+	}
+	e.syncToken = sess.Token
+	e.syncNext = now.Add(syncMinInterval)
+
+	state, err := e.store.GetSyncState(sess.Origin, sess.AccountID)
+	if err != nil {
+		return false, err
+	}
+	if !state.Initialized || state.Cursor == "" {
+		changed, supported, err := e.rebuildSyncCache(ctx, sess)
+		if !supported {
+			return e.legacyRefreshCollections(ctx, sess)
+		}
+		return changed, err
+	}
+
+	cur := state.Cursor
+	var anyChanged bool
+	var notifiedByRebuild bool
+	defer func() {
+		if anyChanged && !notifiedByRebuild {
+			e.notifyChange()
+		}
+	}()
+
+	conflictRetries := 0
+	for range maxSyncPages {
+		if ctx.Err() != nil {
+			return anyChanged, ctx.Err()
+		}
+		if !e.isSessionStillActive(sess) {
+			return anyChanged, nil
+		}
+		syncRead := e.store.BeginCollectionRead(sess.AccountID)
+		page, err := e.client.GetSyncChanges(ctx, sess, cur, syncPageLimit)
+		if err != nil {
+			syncRead.Close()
+			if isUnauthorized(err) {
+				_ = e.HandleUnauthorized(sess.Token)
+				return anyChanged, err
+			}
+			if isSyncUnsupported(err) {
+				return e.legacyRefreshCollections(ctx, sess)
+			}
+			if isSyncRebuildError(err) {
+				rebuilt, supported, rerr := e.rebuildSyncCache(ctx, sess)
+				if !supported {
+					return e.legacyRefreshCollections(ctx, sess)
+				}
+				if rebuilt {
+					notifiedByRebuild = true
+				}
+				return anyChanged || rebuilt, rerr
+			}
+			return anyChanged, err
+		}
+		if page.Cursor == "" {
+			syncRead.Close()
+			return anyChanged, errors.New("增量同步响应缺少游标")
+		}
+		if page.HasMore && page.Cursor == cur {
+			syncRead.Close()
+			return anyChanged, errors.New("增量同步游标未前进")
+		}
+		var pageChanged bool
+		err = e.withActiveSession(sess, e.now(), func() error {
+			var aerr error
+			pageChanged, aerr = e.store.ApplySyncChangesPageWithRead(sess.Origin, sess.AccountID, cur, syncRead, page, e.now())
+			return aerr
+		})
+		syncRead.Close()
+		if err != nil {
+			if errors.Is(err, store.ErrSyncForegroundConflict) {
+				conflictRetries++
+				if conflictRetries > 5 {
+					return anyChanged, err
+				}
+				// Re-read from cur without advancing the cursor so foreground delete/write takes precedence.
+				continue
+			}
+			if errors.Is(err, errSessionReplaced) || errors.Is(err, store.ErrSyncCursorConflict) {
+				return anyChanged, nil
+			}
+			return anyChanged, err
+		}
+		conflictRetries = 0
+		if pageChanged {
+			anyChanged = true
+		}
+		cur = page.Cursor
+		if !page.HasMore {
+			break
+		}
+	}
+	return anyChanged, nil
+}
+
+func (e *Engine) legacyRefreshCollections(ctx context.Context, sess auth.StoredSession) (bool, error) {
+	if !e.isSessionStillActive(sess) {
+		return false, nil
+	}
+	page, err := e.CollectionPage(ctx, sess, "", "", "", 50)
+	if err != nil {
+		return false, err
+	}
+	if len(page.Items) > 0 {
+		e.notifyChange()
+	}
+	return len(page.Items) > 0, nil
+}
+
+var errSessionReplaced = errors.New("desktop session replaced")
+
+func (e *Engine) isSessionStillActive(sess auth.StoredSession) bool {
+	current, err := e.creds.Load()
+	return err == nil &&
+		current.Token == sess.Token &&
+		current.AccountID == sess.AccountID &&
+		current.Origin == sess.Origin &&
+		current.Public(e.now()).Connected
+}
+
+// withActiveSession verifies credential ownership under Sessions' read lock before
+// executing a local SQLite sync mutation, preventing writes across account/session swaps.
+func (e *Engine) withActiveSession(sess auth.StoredSession, now time.Time, fn func() error) error {
+	return e.creds.WithCurrent(func(current auth.StoredSession) error {
+		if current.Token != sess.Token ||
+			current.AccountID != sess.AccountID ||
+			current.Origin != sess.Origin ||
+			!current.Public(now).Connected {
+			return errSessionReplaced
+		}
+		return fn()
+	})
+}
+
+// rebuildSyncCache obtains the current high-watermark cursor, streams all active
+// summaries page-by-page into SQLite staging tables via GET /api/v1/collections,
+// catches up deltas from the high-watermark into staging, and atomically swaps
+// cached_collections + sync_tombstones + sync_state inside SQLite only after success.
+// Any failure, cancellation, or foreground-write conflict preserves the existing cache
+// and outbox; foreground-write conflicts trigger a bounded restart so newer foreground
+// versions or deletions are never clobbered or resurrected.
+func (e *Engine) rebuildSyncCache(ctx context.Context, sess auth.StoredSession) (changed bool, supported bool, err error) {
+	defer e.store.AbortSyncRebuild(sess.Origin, sess.AccountID)
+
+	for range 3 {
+		if ctx.Err() != nil {
+			return false, true, ctx.Err()
+		}
+		var fgGen uint64
+		if err := e.withActiveSession(sess, e.now(), func() error {
+			var berr error
+			fgGen, berr = e.store.BeginSyncRebuild(sess.Origin, sess.AccountID)
+			return berr
+		}); err != nil {
+			if errors.Is(err, errSessionReplaced) {
+				return false, true, nil
+			}
+			return false, true, err
+		}
+
+		wmPage, err := e.client.GetSyncChanges(ctx, sess, "", 0)
+		if err != nil {
+			if isUnauthorized(err) {
+				_ = e.HandleUnauthorized(sess.Token)
+				return false, true, err
+			}
+			if isSyncUnsupported(err) {
+				return false, false, nil
+			}
+			return false, true, err
+		}
+		if wmPage.Cursor == "" {
+			return false, true, errors.New("同步高水位游标为空")
+		}
+
+		// Stream all active summaries page-by-page directly into SQLite staging tables
+		// so full rebuilds never buffer the entire collection library in Go memory.
+		for listCursor := ""; ; {
+			if ctx.Err() != nil {
+				return false, true, ctx.Err()
+			}
+			if !e.isSessionStillActive(sess) {
+				return false, true, nil
+			}
+			page, err := e.client.ListCollections(ctx, sess, "active", "", "", listCursor, syncPageLimit)
+			if err != nil {
+				if isUnauthorized(err) {
+					_ = e.HandleUnauthorized(sess.Token)
+				}
+				return false, true, err
+			}
+			if err := e.withActiveSession(sess, e.now(), func() error {
+				return e.store.StageRebuildCollectionsPage(sess.Origin, sess.AccountID, page.Items)
+			}); err != nil {
+				if errors.Is(err, errSessionReplaced) {
+					return false, true, nil
+				}
+				return false, true, err
+			}
+			if page.NextCursor == "" {
+				break
+			}
+			if page.NextCursor == listCursor {
+				return false, true, errors.New("收藏重建分页游标未前进")
+			}
+			listCursor = page.NextCursor
+		}
+
+		// Catch up every change that happened during enumeration starting from the high-watermark.
+		cur := wmPage.Cursor
+		expiredDuringCatchUp := false
+		caughtUp := false
+		for range maxSyncPages {
+			if ctx.Err() != nil {
+				return false, true, ctx.Err()
+			}
+			if !e.isSessionStillActive(sess) {
+				return false, true, nil
+			}
+			page, err := e.client.GetSyncChanges(ctx, sess, cur, syncPageLimit)
+			if err != nil {
+				if isUnauthorized(err) {
+					_ = e.HandleUnauthorized(sess.Token)
+					return false, true, err
+				}
+				if isSyncUnsupported(err) {
+					return false, false, nil
+				}
+				if isSyncRebuildError(err) {
+					expiredDuringCatchUp = true
+					break
+				}
+				return false, true, err
+			}
+			if page.Cursor == "" {
+				return false, true, errors.New("增量追赶响应缺少游标")
+			}
+			if page.HasMore && page.Cursor == cur {
+				return false, true, errors.New("增量追赶游标未前进")
+			}
+			if len(page.Changes) > 0 {
+				if err := e.withActiveSession(sess, e.now(), func() error {
+					return e.store.StageRebuildChangesPage(sess.Origin, sess.AccountID, page.Changes, e.now())
+				}); err != nil {
+					if errors.Is(err, errSessionReplaced) {
+						return false, true, nil
+					}
+					return false, true, err
+				}
+			}
+			cur = page.Cursor
+			if !page.HasMore {
+				caughtUp = true
+				break
+			}
+		}
+		if expiredDuringCatchUp {
+			continue
+		}
+		if !caughtUp {
+			return false, true, errors.New("增量追赶页数超出上限")
+		}
+
+		if err := e.withActiveSession(sess, e.now(), func() error {
+			return e.store.CommitSyncRebuild(sess.Origin, sess.AccountID, cur, fgGen, e.now())
+		}); err != nil {
+			if errors.Is(err, errSessionReplaced) {
+				return false, true, nil
+			}
+			if errors.Is(err, store.ErrRebuildStale) {
+				// A foreground read/write/delete landed during this rebuild; restart with a fresh watermark.
+				continue
+			}
+			return false, true, err
+		}
+		e.notifyChange()
+		return true, true, nil
+	}
+	return false, true, errors.New("同步重建期间发生并发变更或游标连续过期，保留现有缓存稍后重试")
+}
+
+func isSyncUnsupported(err error) bool {
+	ae, ok := api.AsAPIError(err)
+	return ok && (ae.Status == http.StatusNotFound || ae.Status == http.StatusMethodNotAllowed || ae.Status == http.StatusNotImplemented)
+}
+
+func isSyncRebuildError(err error) bool {
+	ae, ok := api.AsAPIError(err)
+	if !ok {
+		return false
+	}
+	if ae.Status == http.StatusGone {
+		return true
+	}
+	return ae.Status == http.StatusBadRequest && ae.Code == "invalid_cursor"
 }
 
 // CollectionPage applies the same deletion ordering to foreground and background reads.
@@ -306,10 +682,15 @@ func (e *Engine) refreshCatalog(ctx context.Context, sess auth.StoredSession, fo
 		}
 		cursor = page.NextCursor
 	}
-	if err := e.store.ReplaceCachedProjects(sess.AccountID, projects); err != nil {
-		return err
-	}
-	if err := e.store.ReplaceCachedTags(sess.AccountID, tags); err != nil {
+	if err := e.withActiveSession(sess, e.now(), func() error {
+		if err := e.store.ReplaceCachedProjects(sess.AccountID, projects); err != nil {
+			return err
+		}
+		return e.store.ReplaceCachedTags(sess.AccountID, tags)
+	}); err != nil {
+		if errors.Is(err, errSessionReplaced) {
+			return nil
+		}
 		return err
 	}
 	e.catalogNext = e.now().Add(5 * time.Minute)
@@ -423,8 +804,11 @@ func (e *Engine) processItem(ctx context.Context, sess auth.StoredSession, item 
 
 	read := e.store.BeginCollectionRead(sess.AccountID)
 	defer read.Close()
-	col, _, err := e.client.CreateCollectionRaw(ctx, sess, item.IdempotencyKey, []byte(item.FrozenRequestJSON))
+	col, replayed, err := e.client.CreateCollectionRaw(ctx, sess, item.IdempotencyKey, []byte(item.FrozenRequestJSON))
 	if err == nil {
+		if replayed {
+			return e.verifyReplayedReceipt(ctx, sess, item)
+		}
 		e.acceptReceipt(read, item, col)
 		return false
 	}
@@ -470,6 +854,44 @@ func (e *Engine) processItem(ctx context.Context, sess auth.StoredSession, item 
 	return false
 }
 
+// verifyReplayedReceipt verifies the current cloud state via GET /collections/{id}
+// whenever POST /collections returns Idempotent-Replayed: true, because the replayed
+// v1 creation receipt may no longer reflect edits, trash, or purge on the server.
+func (e *Engine) verifyReplayedReceipt(ctx context.Context, sess auth.StoredSession, item store.OutboxItem) (stop bool) {
+	verifyRead := e.store.BeginCollectionRead(sess.AccountID)
+	defer verifyRead.Close()
+	curCol, err := e.client.GetCollection(ctx, sess, item.ID)
+	if err == nil {
+		e.acceptReceipt(verifyRead, item, curCol)
+		return false
+	}
+	if isUnauthorized(err) {
+		_ = e.HandleUnauthorized(sess.Token)
+		return true
+	}
+	if ae, ok := api.AsAPIError(err); ok {
+		if ae.Status == http.StatusNotFound || ae.Status == http.StatusConflict || ae.Status == http.StatusForbidden {
+			if ae.Status == http.StatusNotFound {
+				if _, derr := verifyRead.Delete(item.ID); derr != nil {
+					_ = e.store.MarkOutboxRetry(sess.AccountID, item.ID, "local_db_error", "无法更新本机缓存，稍后重新核对。", e.now().Add(backoffDuration(item.AttemptCount)), e.now())
+					return false
+				}
+			}
+			_ = e.store.MarkOutboxNeedsReview(
+				sess.AccountID,
+				item.ID,
+				"replayed_receipt_missing",
+				"云端重放了旧创建回执，但按原编号未查到当前活跃记录（可能已删除或清除），已保留本机原稿供核对。",
+				e.now(),
+			)
+			return false
+		}
+	}
+	// Transient network error while verifying replayed receipt: keep UUID, frozen JSON, and staged images for retry.
+	_ = e.store.MarkOutboxRetry(sess.AccountID, item.ID, "verify_retry", err.Error(), e.now().Add(backoffDuration(item.AttemptCount)), e.now())
+	return false
+}
+
 // Keep the original and its staged files until the matching live receipt has been cached.
 func (e *Engine) acceptReceipt(read *store.CollectionRead, item store.OutboxItem, col api.Collection) {
 	now := e.now()
@@ -479,7 +901,11 @@ func (e *Engine) acceptReceipt(read *store.CollectionRead, item store.OutboxItem
 	}
 	live, err := read.ApplyDetail(col)
 	if err == nil && !live {
-		_ = e.store.MarkOutboxNeedsReview(item.AccountID, item.ID, "receipt_mismatch", "云端记录已删除，原稿留在本机供核对。", now)
+		msg := "云端记录已更新或状态已变化，原稿留在本机供核对。"
+		if col.DeletedAt != nil {
+			msg = "云端记录已删除，原稿留在本机供核对。"
+		}
+		_ = e.store.MarkOutboxNeedsReview(item.AccountID, item.ID, "receipt_mismatch", msg, now)
 		return
 	}
 	if err == nil {

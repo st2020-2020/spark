@@ -45,7 +45,7 @@ function AuthenticatedShell() {
   }
   const wide = location.pathname.startsWith('/admin');
   return (
-    <OrganizationEventsProvider>
+    <OrganizationEventsProvider key={user.id}>
       <FollowUpProvider key={user.id}>
         <AppShell key={user.id} wide={wide}>
           <Outlet />
@@ -141,6 +141,7 @@ export function createAppQueryClient() {
     defaultOptions: {
       queries: {
         retry: (failureCount, error) => {
+          if (error instanceof DOMException && error.name === 'AbortError') return false;
           if (
             error instanceof ApiError &&
             (error.status === 401 || error.status === 403 || error.status === 404)
@@ -150,6 +151,7 @@ export function createAppQueryClient() {
           return failureCount < 1;
         },
         refetchOnWindowFocus: false,
+        refetchOnReconnect: false,
       },
     },
   });

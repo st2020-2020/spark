@@ -54,7 +54,7 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	db, err := store.Open(cfg.DataDir)
+	db, err := store.OpenWithOrigin(cfg.DataDir, cfg.APIBaseURL)
 	if err != nil {
 		return err
 	}
@@ -118,6 +118,7 @@ func run() error {
 			return
 		}
 		engine.RequestCatalog()
+		engine.RequestSync()
 		if !panel.IsVisible() {
 			native.RememberFrontApp()
 		}
@@ -137,6 +138,8 @@ func run() error {
 	openBook = func(id string) {
 		panel.Hide()
 		native.SetDockVisible(true)
+		engine.RequestSync()
+		engine.RequestCatalog()
 		if book == nil {
 			path := "/?mode=main&id=" + url.QueryEscape(id)
 			// CSS marks the two title-bar drag regions and excludes their controls.

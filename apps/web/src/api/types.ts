@@ -72,6 +72,7 @@ export type Collection = components['schemas']['Collection'];
 export type CollectionSummary = components['schemas']['CollectionSummary'];
 export type CollectionPage = components['schemas']['CollectionPage'];
 export type SearchHit = components['schemas']['SearchHit'];
+export type LookupUrlResult = components['schemas']['CollectionURLLookupResult'];
 export type SearchPage = components['schemas']['SearchPage'];
 export type Extraction = components['schemas']['Extraction'];
 export type ImageNote = components['schemas']['ImageNote'];

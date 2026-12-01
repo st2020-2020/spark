@@ -8,4 +8,4 @@ id = "generic-api-key"
 condition = "AND"
 paths = ['''^server/internal/contract/api\.gen\.go$''']
 regexTarget = "match"
-regexes = ['''AMvDDps9We3vrYvz5ldbc12MBPMadWmL2pVvYaHhBiNPWCqTKEY",\n\t"qHAAcAu/QmBH/zCTkvMZEpdEFfmZPMw9Iw3AyIGU5XFDgxlcdY//mJ6R1zblfIa824BycncO0BtESxn5"''', '''4MIjWVW8T4kEY",\n\t"xBE7QvZ7LxtJ8pbpkSAR5QZxFF4IcRaVXLauhxjappUXOcFzA2wY0FPNeBChuyhcV/JYVuJUvRraDnQ7"''']
+regexes = ['''AMvDDps9We3vrYvz5ldbc12MBPMadWmL2pVvYaHhBiNPWCqTKEY",\n\t"qHAAcAu/QmBH/zCTkvMZEpdEFfmZPMw9Iw3AyIGU5XFDgxlcdY//mJ6R1zblfIa824BycncO0BtESxn5"''', '''4MIjWVW8T4kEY",\n\t"xBE7QvZ7LxtJ8pbpkSAR5QZxFF4IcRaVXLauhxjappUXOcFzA2wY0FPNeBChuyhcV/JYVuJUvRraDnQ7"''', '''^55vhoKEyC2FLI2iNbLMSh",\n\t"V1E\+xQtZcxBjU4YeQS975tJCDR3CdZodh7/B0h3XyaM/sLq0u6wpcz96jmliXRlb/Rjr7\+w85yrNLbCr"$''']

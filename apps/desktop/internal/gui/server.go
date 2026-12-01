@@ -84,7 +84,7 @@ func (h *Host) Handler() http.Handler {
 			switch r.URL.Path {
 			case "/local/capture":
 				w.WriteHeader(201)
-			case "/local/sync/now":
+			case "/local/sync/now", "/local/sync/pull":
 				w.WriteHeader(202)
 			}
 			_ = json.NewEncoder(w).Encode(v)
@@ -179,7 +179,8 @@ func (h *Host) Handler() http.Handler {
 		return h.API.SearchCollections(r.Context(), s, r.URL.Query().Get("q"), "", "", "", 30)
 	})
 	accountRoute("GET /local/collections", func(s auth.StoredSession, r *http.Request) (any, error) {
-		return h.Store.ListCachedCollections(s.AccountID, r.URL.Query().Get("project_id"), 100)
+		q := r.URL.Query()
+		return h.Store.ListCachedCollectionsFiltered(s.AccountID, q.Get("project_id"), q.Get("tag_id"), 200)
 	})
 	accountRoute("GET /local/collections/page", func(s auth.StoredSession, r *http.Request) (any, error) {
 		if s.Public(time.Now()).Expired {
@@ -243,6 +244,11 @@ func (h *Host) Handler() http.Handler {
 	accountRoute("POST /local/sync/now", func(s auth.StoredSession, r *http.Request) (any, error) {
 		h.Engine.Trigger()
 		return response{}, h.Engine.RefreshRemoteCache(r.Context())
+	})
+	accountRoute("POST /local/sync/pull", func(s auth.StoredSession, r *http.Request) (any, error) {
+		h.Engine.RequestSync()
+		h.Engine.RequestCatalog()
+		return response{}, nil
 	})
 	route("POST /local/window/{action}", func(_ http.ResponseWriter, r *http.Request) (any, error) {
 		id := r.URL.Query().Get("id")
@@ -367,10 +373,32 @@ func (h *Host) cachedDetail(account, id string) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	if ok {
+		return response{"collection": c, "offline": true}, nil
+	}
+	s, ok, err := h.Store.GetCachedCollectionSummary(account, id)
+	if err != nil {
+		return nil, err
+	}
 	if !ok {
 		return nil, problem{404, "本机尚未缓存这条收藏的详情"}
 	}
-	return response{"collection": c, "offline": true}, nil
+	fallback := api.Collection{
+		ID:              s.ID,
+		DisplayTitle:    s.DisplayTitle,
+		ManualTitle:     s.ManualTitle,
+		PlainText:       s.PlainText,
+		Intent:          s.Intent,
+		OriginalURL:     s.OriginalURL,
+		PrimaryType:     s.PrimaryType,
+		ReadAt:          s.ReadAt,
+		ResourceVersion: s.ResourceVersion,
+		CreatedAt:       s.CreatedAt,
+		UpdatedAt:       s.UpdatedAt,
+		Projects:        s.Projects,
+		Tags:            s.Tags,
+	}
+	return response{"collection": fallback, "offline": true}, nil
 }
 
 func (h *Host) remoteDetail(r *http.Request, s auth.StoredSession, id string) (api.Collection, error) {
@@ -382,7 +410,11 @@ func (h *Host) remoteDetail(r *http.Request, s auth.StoredSession, id string) (a
 	}
 	ae, apiErr := api.AsAPIError(err)
 	if (apiErr && ae.Status == 404) || (err == nil && c.DeletedAt != nil) {
-		changed, e := read.Delete(id)
+		deletedVersion := int64(0)
+		if err == nil && c.DeletedAt != nil {
+			deletedVersion = c.ResourceVersion
+		}
+		changed, e := read.DeleteVersion(id, deletedVersion)
 		if e != nil {
 			return api.Collection{}, problem{500, "无法清除已删除收藏的缓存"}
 		}
@@ -457,6 +489,7 @@ func (h *Host) login(w http.ResponseWriter, r *http.Request) (any, error) {
 	h.Clipboard.Observe(native.ClipboardCount(), time.Now())
 	h.Clipboard.Dismiss()
 	h.Engine.RequestCatalog()
+	h.Engine.RequestSync()
 	h.Engine.Trigger()
 	h.Change()
 	return nil, nil

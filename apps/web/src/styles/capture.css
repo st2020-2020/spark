@@ -577,3 +577,16 @@
   gap: 10px;
   flex-wrap: wrap;
 }
+
+.sp-command-hit { display: grid; min-width: 0; gap: 2px; }
+.sp-search-summary-row {
+  display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap;
+  gap: 8px; margin-bottom: 14px;
+}
+.sp-search-summary-row .sp-filter-tabs { margin: 0; }
+.sp-search-summary-row .sp-result-summary { margin: 0; overflow-wrap: anywhere; }
+.sp-saved-url-hint {
+  display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 12px;
+  color: var(--sp-muted); font-size: var(--sp-text-sm);
+}
+.sp-saved-url-hint a { color: var(--sp-primary); }

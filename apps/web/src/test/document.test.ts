@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   countUnicodeChars,
+  createDocumentFromPlainText,
   derivePlainText,
   extractFirstHttpUrl,
   inspectSparkDocumentSupport,
@@ -35,6 +36,13 @@ describe('document protocol v1', () => {
     const support = inspectSparkDocumentSupport(exampleDoc);
     expect(support.supported).toBe(true);
     expect(derivePlainText(exampleDoc as Parameters<typeof derivePlainText>[0])).toBe('收藏离线同步方案');
+  });
+
+  it('uses the saved primary URL from plain prose for duplicate lookup', () => {
+    const url = 'https://example.test/(a)/post?b=2&a=1#ref';
+    const doc = createDocumentFromPlainText('网址 https://user:pass@example.test/ 或 ' + url + '。');
+    expect(extractFirstHttpUrl(doc)).toBe(url);
+    expect(extractFirstHttpUrl(createDocumentFromPlainText(url + '\u3000续正文'))).toBe(url);
   });
 
   it('strips extra TipTap attributes from highlight and link marks', () => {

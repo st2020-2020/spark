@@ -128,6 +128,10 @@ func (s *Server) updateProject(c *gin.Context) (any, error) {
 		if err = record(ctx, tx, uid, "project", p.Id.String(), int64(p.Version)); err != nil {
 			return nil, err
 		}
+		if err = recordCollectionSummaryUpdates(ctx, tx, uid, `SELECT collection_id FROM collection_projects
+			WHERE user_id=$1 AND project_id=$2 AND ($3::boolean OR decision='suggested')`, p.Id, p.Name != before.Name); err != nil {
+			return nil, err
+		}
 	}
 	p, err = loadProject(ctx, tx, uid, p.Id.String())
 	if err != nil {

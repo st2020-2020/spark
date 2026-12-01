@@ -1,6 +1,6 @@
 # Spark macOS 桌面端文档
 
-更新于 2026-11-24。桌面客户端基于主线 `549151ce`，该版本已包含 v0.8 设备会话、账号直登和网页配对。版本范围见[版本规划](../releases/README.md)。
+更新于 2026-12-01。Apple Silicon 桌面内测版为 `0.12.0`（内部构建号 `CFBundleVersion=3`，默认对接 `https://spark.stwqy.cloud`），包含设备会话、账号直登、网页配对与只读增量同步（`GET /api/v1/sync/changes`）。版本范围见[版本规划](../releases/README.md)。
 
 ## 1. 当前状态（事实与目标区分）
 
@@ -9,6 +9,7 @@
 | 服务端桌面会话与业务白名单（v0.8-T01） | 已合入主线，已完成隔离后端验证 | 固定候选 `f979ac1e3164a5845cf086e975848e10455f2144`（分支 `feat/v0.8.0-desktop-device-session`），显式迁移 `v18 → v19`，覆盖 5 分钟配对、30 天 `desktop` Bearer、白名单路由、双账号隔离、撤权与合成 OSS 三步上传 |
 | 桌面账号登录 | 客户端与服务端已在同一隔离环境验证 | 服务端 `d2686d8f` 增加 `POST /api/v1/desktop/login`，沿用 v19 和原有设备会话。在线首次登录依赖此接口。 |
 | Web `/desktop/pair` 授权页与设备管理（v0.8-T02） | 已合入主线，已完成前端测试与类型生成 | 同上固定候选 `f979ac1e3164a5845cf086e975848e10455f2144`，页面支持 `#challenge=` 片段解析、4+4 比对码展示、固定设备名「Spark macOS 桌面端」与设置页单独撤销 |
+| 桌面增量同步与版本化缓存（v0.12-T03 / T05） | 已在 Apple Silicon 和隔离服务上完成联验 | 固定提交 `703bc8f8`，对接服务端 `37b95b72`（schema v20）与 Web `50657364`。支持按 `origin + account_id` 持久化游标与墓碑、SQLite `user_version 1 → 2` 原地升级、SQLite 暂存表分批原子重建、老服务端 `404/405/501` 兼容降级。详见下方 2026-12-01 验证记录 |
 | 新版 macOS 客户端（v0.8-T03 / T04） | 本地 Apple Silicon 客户端，首批收集链路通过真机联调 | 独立 Go/Wails 模块位于 `apps/desktop/`。菜单栏随手记、离线发件箱、账号登录与钥匙串会话、手帐浏览与快搜已接通。真机证据和待验项目见下文 |
 | 旧版单机 MyGo 桌面端 | **过渡保留，不作为新版基础** | 根目录 `main.go`、`mygo.json`、`internal/` 暂保留给现有用户与回退；新版桌面端不得读取、改写或自动迁移根目录真实 `data/` 目录 |
 
@@ -59,7 +60,29 @@ export SPARK_DESKTOP_API_URL="${SPARK_TEST_ORIGIN:?请指定当轮隔离栈地�
 
 如有正在使用的旧包，使用 `make BUILD_DIR=build/account-login app-bundle` 将新包构建到独立目录。
 
+### 3.1 v0.12 升级、增量同步与离线使用说明
+
+- **升级**。退出 Spark，用新版 `Spark.app` 替换旧应用，再打开。应用会升级已有的本机数据库，保留待发原稿和暂存图片。若 macOS 提示钥匙串授权，按系统提示操作。如果看到登录页，登录原账号即可继续使用原发件箱。
+- **查看云端修改**。启动应用、唤出手帐或重新联网，Mac 会同步收藏的标题、项目、回收和恢复状态。打开手帐或按 `⌘K` 即可找回更新后的资料。首次升级需要分页载入已有收藏。连接旧版服务器时沿用最近 50 条的刷新方式。
+- **离线记一条**。用随手记输入文字或加入图片，按 `⌘↵` 保存。联网后应用自动补传。从网页撤销这台设备的会话会暂停上传。再次登录原账号，原稿和图片会从原发件箱继续同步。
+
 ## 4. 验证结果
+
+### 2026-12-01 v0.12 桌面增量同步、旧库升级与兼容回退
+
+Apple Silicon 桌面候选提交 `703bc8f8`（版本 `0.12.0`、`CFBundleVersion=3`，默认生产源 `https://spark.stwqy.cloud`）与服务端 `37b95b72`、Web `50657364` 在隔离回环栈完成端到端联验，并使用 `0b4a44bb` 基线做旧库原地升级与老服务端降级回读对照。候选打包产物位于 `apps/desktop/build/v0.12.0/Spark.app` 与 `apps/desktop/build/v0.12.0/Spark-v0.12.0-macOS-arm64.zip`（解压后 `codesign --verify --deep --strict` 通过；正式合并打标签后由发布流程从干净标签检出生成最终分发包）。
+
+| 情景 | 观察到的结果 |
+| --- | --- |
+| v1 旧库原地升级与两次重开 | 生产 `Spark.app` 直接打开由 `0b4a44bb` 留存的 v1 SQLite（`user_version=1`、30 条、仅摘要缓存 `detail_json=''`、旧标题「橘树同步票」）并连续重开两次，平滑迁移至 `user_version=2` 不降版；同提交 `703bc8f8` 真实 `gui.Host` + `syncer.Engine` + 隔离 Keychain 同步后拉全 84 条活跃收藏（暂存表归零），超 50 条窗口的旧目标自动更新为「橘树同步票·基线改名」（`v2`），随后两次进程重开自动从 Keychain 恢复。 |
+| 跨端编辑、归属变更与详情失效 | 真实 Chromium Web 将同一目标改名为「橘树同步票·跨端改名」并关联项目「橘树同步验收项目」与标签「橘树同步标签」（`v6`）。增量同步推进游标后立即失效旧 `v2` 详情缓存，手帐项目筛选、快搜按标题/项目/标签名均命中 1 条，重开详情 `HTTP 200` 刷新 `v6` 缓存。 |
+| 软删、恢复、永久清除与防复活 | Web 移入回收站（`v7`）后手帐降至 83 条、快搜 0 条并写 `v7` 墓碑；Web 恢复（`v8`）后手帐回到 84 条、项目标签保留且墓碑移除；Web 永久清除（`v10`）后写 `v10` 墓碑，进程重开后注入迟到普通列表/详情读回均被拦下（0 复活）。 |
+| 含图原稿、401 暂停、双账号隔离与重放 | 离线落盘含 73 字节合成 PNG 的原稿后，在 Web 撤销账号 A 会话（DELETE 204）；同步返回 `401 desktop_session_expired`，原稿停在 `auth_paused`。切换账号 B 零串号且 A 原稿保持暂停；切回 A 完成三步受控附件上传并注入丢弃首次 `201` 回执，冷重启后以原 UUID 与 `Idempotency-Key` 触发 `Idempotent-Replayed: true` + `GET /collections/{id}` 核对最终 `synced`。部署侧确认 PG 与对象存储均为 A 恰 1 条收藏 + 1 份 73 字节 PNG、B 为 0 条。 |
+| 旧版 0b4a44bb 服务端降级回读 | 将回环栈切回不含 `/api/v1/sync/changes` 的 `0b4a44bb`（返回 `HTTP 404`），`703bc8f8` 自动无错降级走旧 `/collections`，已补传原稿保持 1 条且已永久清除目标仍不复活。 |
+| 原生 WKWebView 中文组合输入与快捷键 | 在 macOS 27.2.1 独立 Wails/WKWebView 测试窗（加载生产 `frontend/dist`、内存会话、临时 SQLite 与不可达回环源，不改动系统输入法配置）通过 `ExecJS` 注入 DOM `CompositionEvent` 与 `KeyboardEvent`：组合输入态（`isComposing=true`）按 `⌘↵` 未提前提交；提交中文「中文输入法与快捷键实测保存」后 `⌘↵` 经 `POST /local/capture` 写入本机发件箱（`local_saved`）；编辑器内 `⌘K` 打开快搜并搜到中文原稿，连按两次 `Esc` 逐层返回编辑器。 |
+| 自动化测试 | `apps/desktop`：`go vet ./...`、`go test -race -count=1 ./...`（8 个包全绿，覆盖 v1 仅摘要/有详情+原稿升级重开、按页写入 SQLite 暂存表并在提交时替换旧缓存、并发前台写/删与 `410` 备份回退、迟到增量页与 `404`/`deleted_at` 双向到达顺序、`Idempotent-Replayed` 核对、>200 字长笔记离线全文与尾部检索、部分页提交通知）；`apps/desktop/frontend`：`npm run typecheck`、`npm run test`（28/28 通过，含窗口聚焦/联网拉取、`tag_id` 透传与快搜响应 `spark-state` 刷新）、`npm run build` 全部通过。 |
+
+**客观限制**：本轮联验使用 ad hoc 签名与合成回环环境；同步生命周期由同提交 `gui.Host`/`syncer.Engine` 宿主驱动与生产 `Spark.app` 启停组合验证，WKWebView 中文输入与快捷键采用 `ExecJS` 注入 `CompositionEvent`/`KeyboardEvent`；真实系统中文输入法候选窗、物理全局快捷键、屏幕录制 TCC 授权弹窗、多 Space 焦点归还以及 Developer ID 签名/公证仍属人工真机验收项。隔离 Keychain 项与临时测试副本已清理。
 
 ### 2026-11-24 v0.9 手帐侧栏与收藏卡片
 

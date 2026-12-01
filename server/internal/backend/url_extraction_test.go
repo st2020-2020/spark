@@ -12,6 +12,7 @@ import (
 	"net/netip"
 	"net/url"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -60,21 +61,29 @@ func TestURLExtractionWithIsolatedRiver(t *testing.T) {
 	app, addr := testBackend(t)
 	ctx := t.Context()
 	app.Config.URLExtractEnabled = true
-	oldStarted, releaseOld := make(chan struct{}, 1), make(chan struct{})
+	oldStarted, oldReady, latestReady := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	releaseOld := sync.OnceFunc(func() { close(oldReady) })
+	releaseLatest := sync.OnceFunc(func() { close(latestReady) })
+	defer releaseOld()
+	defer releaseLatest()
 	var recoveryRequests, slowRequests atomic.Int32
 	fixture := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		if r.URL.Path == "/slow" && slowRequests.Add(1) == 1 {
-			select {
-			case oldStarted <- struct{}{}:
-			default:
+		if r.URL.Path == "/slow" {
+			if slowRequests.Add(1) == 1 {
+				close(oldStarted)
+				select {
+				case <-oldReady:
+					_, _ = io.WriteString(w, `<title>旧网页</title><main><p>过期提取片段</p></main>`)
+				case <-r.Context().Done():
+				}
+				return
 			}
 			select {
-			case <-releaseOld:
-				_, _ = io.WriteString(w, `<title>旧网页</title><main><p>过期提取片段</p></main>`)
+			case <-latestReady:
 			case <-r.Context().Done():
+				return
 			}
-			return
 		}
 		switch r.URL.Path {
 		case "/restricted":
@@ -122,6 +131,9 @@ func TestURLExtractionWithIsolatedRiver(t *testing.T) {
 	}
 	client := newClient(t, app, addr)
 	client.signIn(email)
+	uid := client.do("GET", "/auth/session", nil, "").want(t, 200)["user"].(map[string]any)["id"].(string)
+	device := newClient(t, app, addr)
+	auth := extensionHeaders(t, exchangeTestDesktop(device, approveTestDesktop(t, exportAccount{client, uid})))
 	client.invite("INVITE-PREVIEW-02")
 	other := newClient(t, app, addr)
 	other.csrf = other.do("POST", "/auth/register", other.registration("other-preview@example.test", "INVITE-PREVIEW-02"), "").want(t, 201)["csrf_token"].(string)
@@ -175,14 +187,34 @@ func TestURLExtractionWithIsolatedRiver(t *testing.T) {
 
 	edit := map[string]any{"base_content_version": 1, "manual_title": "人工更新",
 		"intent": "手工用途更新"}
-	client.do("PATCH", path, edit, "").want(t, 200)
+	edited := client.do("PATCH", path, edit, "").want(t, 200)
+	waitFor(cid, "running", 2)
+	cached := device.withHeaders("GET", "/collections", nil, "", auth).want(t, 200)["items"].([]any)[0].(map[string]any)
+	if cached["link_preview"].(map[string]any)["status"] != "running" {
+		t.Fatal("fixture did not cache the in-progress link preview")
+	}
+	cursor := desktopSyncPage(t, device, auth, "", 30)["cursor"].(string)
+	releaseLatest()
 	latest := waitFor(cid, "succeeded", 2)
 	if latest["source_id"] != site+"/slow" || latest["source_title"] != "合成网页" ||
 		latest["site_name"] != "合成站点" || latest["summary"] != "来自网页描述" {
 		t.Fatalf("unexpected current preview metadata: %+v", latest)
 	}
+	page := desktopSyncPage(t, device, auth, cursor, 30)
+	changes := page["changes"].([]any)
+	if len(changes) != 1 {
+		t.Fatalf("expected one desktop update for the finished link preview: %v", changes)
+	}
+	change := changes[0].(map[string]any)
+	current := change["collection"].(map[string]any)
+	preview := current["link_preview"].(map[string]any)
+	if change["id"] != cid || change["action"] != "upsert" || change["resource_version"] != current["resource_version"] ||
+		change["resource_version"].(float64) != edited["resource_version"].(float64)+1 ||
+		preview["status"] != "succeeded" || preview["source_title"] != "合成网页" || current["display_title"] != "人工更新" {
+		t.Fatalf("desktop did not receive the current terminal preview: %v", change)
+	}
 
-	close(releaseOld)
+	releaseOld()
 	deadline := time.Now().Add(5 * time.Second)
 	for {
 		var completed bool
@@ -203,6 +235,10 @@ func TestURLExtractionWithIsolatedRiver(t *testing.T) {
 	if err := app.Pool.QueryRow(ctx, `SELECT EXISTS(SELECT FROM extractions
 		WHERE collection_id=$1 AND content_version=1 AND (text IS NOT NULL OR source_title IS NOT NULL))`, cid).Scan(&leaked); err != nil || leaked {
 		t.Fatalf("superseded fetch was written to storage: %v", err)
+	}
+	afterStale := desktopSyncPage(t, device, auth, page["cursor"].(string), 30)
+	if len(afterStale["changes"].([]any)) != 0 {
+		t.Fatal("superseded fetch published a desktop change")
 	}
 	waitFor(cid, "succeeded", 2)
 	saved := client.do("GET", path, nil, "").want(t, 200)

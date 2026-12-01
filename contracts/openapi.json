@@ -2247,6 +2247,94 @@
         ]
       }
     },
+    "/collections/lookup-url": {
+      "post": {
+        "operationId": "lookupCollectionURL",
+        "summary": "查询本人最近收藏的同一网址",
+        "description": "只读查询。移除输入首尾空白后精确比较原始网址，保留路径、查询参数和片段。仅查本人活跃收藏，无匹配时 collection 为 null。",
+        "tags": [
+          "collections"
+        ],
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "查询成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CollectionURLLookupResult"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "需要有效的 Web 会话。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "请求未通过同源或 CSRF 校验。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "输入不是受支持的 HTTP(S) 网址。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "错误码和对应 HTTP 状态见 docs/design/API.md",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": true,
+            "description": "会话 CSRF 令牌",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CollectionURLLookupRequest"
+              }
+            }
+          }
+        }
+      }
+    },
     "/collections/{id}": {
       "get": {
         "operationId": "getCollection",
@@ -3795,6 +3883,20 @@
               "minLength": 1,
               "maxLength": 200
             }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "description": "relevance 按完整标题、标题和标签、其他文本命中排序，同分按创建时间与 ID 倒序。recent 按创建时间与 ID 倒序。省略等同 recent。",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "relevance",
+                "recent"
+              ],
+              "default": "recent"
+            }
           }
         ]
       }
@@ -5293,6 +5395,96 @@
             }
           }
         }
+      }
+    },
+    "/sync/changes": {
+      "get": {
+        "operationId": "listSyncChanges",
+        "summary": "读取当前桌面账号的收藏变更",
+        "description": "省略游标时取得当前高水位，changes 为空，has_more 为 false。携带游标时按账号变更序列推进。只有当前活跃收藏携带摘要；删除只返回标识和资源版本。页面可以没有收藏变更但仍推进游标。同一收藏可跨页出现。",
+        "tags": [
+          "desktop"
+        ],
+        "security": [
+          {
+            "desktopBearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "带后续游标的变更页",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SyncChangesPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "invalid_cursor：无效或不属于此账号的游标。mixed_credentials：Cookie 与 Authorization 混用。无效分页参数返回 invalid_request。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "desktop_session_expired：桌面未连接、已到期、已撤销或账号不可用。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "sync_cursor_expired：游标已过期或历史不再连续，需要重建本地摘要。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "错误码和对应 HTTP 状态见 docs/design/API.md",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "description": "账号绑定的不透明游标。首次同步或重建时省略。",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "本页检查的变更序列条数上限，包含其他资源的变更。",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 30
+            }
+          }
+        ]
       }
     }
   },
@@ -7734,6 +7926,107 @@
         "required": [
           "items"
         ]
+      },
+      "CollectionURLLookupRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "original_url"
+        ],
+        "properties": {
+          "original_url": {
+            "type": "string",
+            "minLength": 1,
+            "description": "原始 HTTP(S) 网址，去除首尾空白后为 1 至 4096 个字符。"
+          }
+        }
+      },
+      "CollectionURLLookupResult": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "collection"
+        ],
+        "properties": {
+          "collection": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "title"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "nullable": true
+          }
+        }
+      },
+      "SyncChange": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "resource_version",
+          "action"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "resource_version": {
+            "type": "integer",
+            "minimum": 1,
+            "format": "int64"
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "upsert",
+              "delete"
+            ]
+          },
+          "collection": {
+            "description": "仅 upsert 提供当前 CollectionSummary。其 ID 和资源版本与本条一致。",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/CollectionSummary"
+              }
+            ]
+          }
+        }
+      },
+      "SyncChangesPage": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "changes",
+          "cursor",
+          "has_more"
+        ],
+        "properties": {
+          "changes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SyncChange"
+            }
+          },
+          "cursor": {
+            "type": "string",
+            "description": "本页处理后的账号游标；应与本页变更一起保存。"
+          },
+          "has_more": {
+            "type": "boolean",
+            "description": "还有当前快照中的后续变更序列需要继续读取。"
+          }
+        }
       },
       "TagPage": {
         "type": "object",

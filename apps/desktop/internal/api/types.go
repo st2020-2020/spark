@@ -161,12 +161,14 @@ type CollectionSummary struct {
 	DisplayTitle       string               `json:"display_title,omitempty"`
 	ManualTitle        string               `json:"manual_title,omitempty"`
 	PlainText          string               `json:"excerpt,omitempty"`
+	ContentTypes       []string             `json:"content_types,omitempty"`
 	CoverAttachmentID  string               `json:"cover_attachment_id,omitempty"`
 	Intent             string               `json:"intent,omitempty"`
 	OriginalURL        string               `json:"original_url,omitempty"`
 	PrimaryType        string               `json:"primary_type,omitempty"`
 	ReadAt             *string              `json:"read_at,omitempty"`
 	DeletedAt          *string              `json:"deleted_at,omitempty"`
+	ResourceVersion    int64                `json:"resource_version,omitempty"`
 	CreatedAt          string               `json:"created_at"`
 	UpdatedAt          string               `json:"updated_at"`
 	AttachmentCount    int                  `json:"attachment_count,omitempty"`
@@ -189,7 +191,7 @@ type Collection struct {
 	DeletedAt       *string              `json:"deleted_at,omitempty"`
 	ContentVersion  int                  `json:"content_version,omitempty"`
 	DecisionVersion int                  `json:"decision_version,omitempty"`
-	ResourceVersion int                  `json:"resource_version,omitempty"`
+	ResourceVersion int64                `json:"resource_version,omitempty"`
 	CreatedAt       string               `json:"created_at"`
 	UpdatedAt       string               `json:"updated_at"`
 	Attachments     []Attachment         `json:"attachments,omitempty"`
@@ -202,6 +204,21 @@ type Collection struct {
 type CollectionPage struct {
 	Items      []CollectionSummary `json:"items"`
 	NextCursor string              `json:"next_cursor,omitempty"`
+}
+
+// SyncChange matches GET /api/v1/sync/changes item schema.
+type SyncChange struct {
+	ID              string             `json:"id"`
+	ResourceVersion int64              `json:"resource_version"`
+	Action          string             `json:"action"` // "upsert" | "delete"
+	Collection      *CollectionSummary `json:"collection,omitempty"`
+}
+
+// SyncChangesPage matches GET /api/v1/sync/changes 200 response.
+type SyncChangesPage struct {
+	Changes []SyncChange `json:"changes"`
+	Cursor  string       `json:"cursor"`
+	HasMore bool         `json:"has_more"`
 }
 
 type SearchHit struct {

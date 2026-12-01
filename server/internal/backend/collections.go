@@ -51,6 +51,13 @@ const organizationRunJSON = `jsonb_strip_nulls(jsonb_build_object('run_id',r.id,
   WHEN r.status IN ('succeeded','partial') AND EXISTS(SELECT 1 FROM organization_current_image_runs ir
     WHERE (ir.user_id,ir.run_id)=(r.user_id,r.id)) THEN 'included' END))`
 
+// These expressions use the same current title and first attachment as the
+// collection display projection.
+const collectionGeneratedTitle = `(SELECT generated_title FROM organization_current oc
+	WHERE (oc.user_id,oc.collection_id,oc.content_version)=(c.user_id,c.id,c.content_version))`
+const collectionCoverFilename = `(SELECT a.filename FROM attachments a
+	WHERE (a.user_id,a.collection_id)=(c.user_id,c.id) AND a.removed_at IS NULL ORDER BY a.position LIMIT 1)`
+
 const collectionJSON = `to_jsonb(c)||jsonb_build_object(
  'follow_up_count',(SELECT tc.active_count-(c.deleted_at IS NULL)::int FROM collection_thread_counts tc
   WHERE (tc.user_id,tc.thread_id)=(c.user_id,c.thread_id)),
@@ -60,7 +67,7 @@ const collectionJSON = `to_jsonb(c)||jsonb_build_object(
  'image_notes',` + imageNotesJSON + `,
  'has_image_material',EXISTS(SELECT 1 FROM organization_image_materials m WHERE (m.user_id,m.collection_id)=(c.user_id,c.id)),
  'stored_organization',(SELECT ` + organizationRunJSON + ` FROM organization_runs r WHERE r.user_id=c.user_id AND r.collection_id=c.id AND r.content_version=c.content_version ORDER BY r.created_at DESC,r.id DESC LIMIT 1),
- 'generated_title',(SELECT generated_title FROM organization_current oc WHERE oc.user_id=c.user_id AND oc.collection_id=c.id AND oc.content_version=c.content_version),
+ 'generated_title',` + collectionGeneratedTitle + `,
  'generated_summary',(SELECT summary FROM organization_current oc WHERE oc.user_id=c.user_id AND oc.collection_id=c.id AND oc.content_version=c.content_version),
  'attachments',COALESCE((SELECT jsonb_agg(jsonb_build_object('id',a.id,'filename',a.filename,'mime_type',a.mime_type,
  'position',a.position,'size_bytes',a.size_bytes) ORDER BY a.position) FROM attachments a
@@ -485,7 +492,14 @@ func (s *Server) setTrash(c *gin.Context, trash bool) (any, error) {
 		if _, err = tx.Exec(ctx, `UPDATE collections SET deleted_at=CASE WHEN $3 THEN now() ELSE NULL END,purge_after=CASE WHEN $3 THEN now()+interval '30 days' ELSE NULL END,ai_policy_version=ai_policy_version+1,resource_version=resource_version+1,updated_at=now() WHERE user_id=$1 AND id=$2`, uid, id, trash); err != nil {
 			return nil, err
 		}
-		if err = record(ctx, tx, uid, "collection", id, int64(row.ResourceVersion+1)); err != nil {
+		action := "upsert"
+		if trash {
+			action = "delete"
+		}
+		if err := store.New(tx).RecordChange(ctx, store.RecordChangeParams{
+			UserID: idPG(uid), ResourceType: "collection", ResourceID: idPG(id),
+			ResourceVersion: int64(row.ResourceVersion + 1), Action: action,
+		}); err != nil {
 			return nil, err
 		}
 		if trash {

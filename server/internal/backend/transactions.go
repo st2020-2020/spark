@@ -1,6 +1,7 @@
 package backend
 
 import (
+	"context"
 	"crypto/hmac"
 	"encoding/base64"
 	"encoding/json"
@@ -97,11 +98,42 @@ func (s *Server) idempotentWithReplay(c *gin.Context, request any, status int, w
 	return result, nil
 }
 
+// Publish a change in derived collection data while holding the account lock.
+func recordCollectionUpdate(ctx context.Context, tx pgx.Tx, uid, id string) error {
+	var version int64
+	if err := tx.QueryRow(ctx, `UPDATE collections SET resource_version=resource_version+1,updated_at=now()
+		WHERE user_id=$1 AND id=$2 RETURNING resource_version`, uid, id).Scan(&version); err != nil {
+		return err
+	}
+	return record(ctx, tx, uid, "collection", id, version)
+}
+
+// Displayed associations can change independently of stored decisions. The
+// caller holds the account write lock and supplies the linkedCollections SQL.
+func recordCollectionSummaryUpdates(ctx context.Context, tx pgx.Tx, uid, linkedCollections string, args ...any) error {
+	_, err := tx.Exec(ctx, `WITH affected AS (
+		UPDATE collections c SET resource_version=c.resource_version+1,updated_at=now()
+		WHERE c.user_id=$1 AND c.deleted_at IS NULL AND c.purge_requested_at IS NULL
+		  AND c.id IN (`+linkedCollections+`)
+		RETURNING c.id,c.resource_version
+	), sequence AS (
+		UPDATE user_change_counters SET last_seq=last_seq+(SELECT count(*) FROM affected)
+		WHERE user_id=$1 AND EXISTS (SELECT FROM affected)
+		RETURNING last_seq-(SELECT count(*) FROM affected) AS previous
+	)
+	INSERT INTO change_events(user_id,seq,resource_type,resource_id,resource_version,action)
+	SELECT $1,sequence.previous+row_number() OVER(ORDER BY affected.id),
+		'collection',affected.id,affected.resource_version,'upsert' FROM sequence CROSS JOIN affected`,
+		append([]any{uid}, args...)...)
+	return err
+}
+
 type pageCursor struct {
 	Time    time.Time `json:"t"`
 	ID      string    `json:"i"`
 	Expires int64     `json:"e"`
 	Binding string    `json:"b"`
+	Score   *int      `json:"s,omitempty"`
 }
 
 func (s *Server) cursorBinding(c *gin.Context) string {
@@ -145,7 +177,11 @@ func (s *Server) pagination(c *gin.Context) (int, *pageCursor, error) {
 	return limit, &cur, nil
 }
 func (s *Server) nextCursor(c *gin.Context, t time.Time, id string) string {
-	p := pageCursor{Time: t, ID: id, Expires: time.Now().Add(24 * time.Hour).Unix(), Binding: s.cursorBinding(c)}
+	return s.signPageCursor(c, pageCursor{Time: t, ID: id})
+}
+func (s *Server) signPageCursor(c *gin.Context, p pageCursor) string {
+	p.Expires = time.Now().Add(24 * time.Hour).Unix()
+	p.Binding = s.cursorBinding(c)
 	b := base64.RawURLEncoding.EncodeToString(jsonBytes(p))
 	return b + "." + base64.RawURLEncoding.EncodeToString(s.mac("cursor", b))
 }

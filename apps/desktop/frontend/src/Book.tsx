@@ -173,13 +173,24 @@ function Journal({
   const [now, setNow] = useState(() => new Date());
   useEffect(() => {
     const tick = () => setNow(new Date());
+    const pull = () => {
+      if (!state.session.expired) {
+        void req('sync/pull', 'POST').catch(() => {});
+      }
+    };
+    const onFocus = () => {
+      tick();
+      pull();
+    };
     const timer = setInterval(tick, 60000);
-    window.addEventListener('focus', tick);
+    window.addEventListener('focus', onFocus);
+    window.addEventListener('online', pull);
     return () => {
       clearInterval(timer);
-      window.removeEventListener('focus', tick);
+      window.removeEventListener('focus', onFocus);
+      window.removeEventListener('online', pull);
     };
-  }, []);
+  }, [req, state.session.expired]);
   const dayGroups = useMemo(
     () => groupByDay(entries, (entry) => entry.created_at, now),
     [entries, now],
@@ -308,22 +319,22 @@ function Journal({
     cards([]);
     async function load() {
       const cached = await req<Summary[]>(
-        'collections?project_id=' + pid,
+        'collections?project_id=' +
+          encodeURIComponent(pid) +
+          '&tag_id=' +
+          encodeURIComponent(tid),
         'GET',
         undefined,
         c.signal,
       );
       if (seq !== serial.current) return;
-      cards(
-        tid
-          ? cached.filter((s) =>
-              s.tags?.some((t) => t.tag_id === tid && active(t.decision)),
-            )
-          : cached,
-      );
+      cards(cached);
       if (state.session.expired) return;
       const page = await req<{ items: Summary[]; next_cursor?: string }>(
-        'collections/page?project_id=' + pid + '&tag_id=' + tid,
+        'collections/page?project_id=' +
+          encodeURIComponent(pid) +
+          '&tag_id=' +
+          encodeURIComponent(tid),
         'GET',
         undefined,
         c.signal,

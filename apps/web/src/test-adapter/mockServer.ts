@@ -3133,12 +3133,21 @@ export function createTestAdapter(): TestAdapter {
       return { items: col.revisions };
     },
 
+    async lookupCollectionUrl(originalUrl) {
+      const user = requireUser(true);
+      const url = originalUrl.trim();
+      if (!isValidHttpUrl(url)) throw new ApiError({ status: 422, code: 'validation_failed', message: '网址格式无效' });
+      const match = collections.filter(c => c.user_id === user.id && !c.deleted_at && c.original_url === url)
+        .sort((a, b) => b.created_at.localeCompare(a.created_at) || b.id.localeCompare(a.id))[0];
+      return { collection: match ? { id: match.id, title: match.display_title } : null };
+    },
+
     async searchCollections(query) {
       const user = requireUser(false);
       const terms = parseSearchTerms(query.q);
       const scope = query.scope ?? 'active';
 
-      const hits: SearchHit[] = [];
+      const hits: { hit: SearchHit; rank: number }[] = [];
       const sorted = [...collections]
         .filter((c) => c.user_id === user.id)
         .filter((c) => {
@@ -3223,12 +3232,18 @@ export function createTestAdapter(): TestAdapter {
           if (!f.value) continue;
           const lower = f.value.toLowerCase();
           if (terms.some((t) => lower.includes(t.toLowerCase()))) {
-            snippets.push({ field: f.field, text: f.value.slice(0, 160) });
+            const start = Math.max(0, Math.min(...terms.map(t => lower.indexOf(t.toLowerCase())).filter(i => i >= 0)) - 40);
+            snippets.push({ field: f.field, text: f.value.slice(start, start + 160) });
           }
         }
-        hits.push({ collection: toSummary(c), snippets });
+        const rank = c.display_title.toLowerCase() === query.q.trim().toLowerCase() ? 2
+          : snippets.some(s => s.field === 'title' || s.field === 'tag') ? 1 : 0;
+        hits.push({ hit: { collection: toSummary(c), snippets }, rank });
       }
-      return { items: hits };
+      if (query.sort === 'relevance') hits.sort((a, b) => b.rank - a.rank);
+      const start = Number(query.cursor ?? 0);
+      const end = start + (query.limit ?? 30);
+      return { items: hits.slice(start, end).map(item => item.hit), next_cursor: end < hits.length ? String(end) : undefined };
     },
 
     async previewInviteImport(body) {

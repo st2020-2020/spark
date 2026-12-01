@@ -72,6 +72,8 @@ func (s *Server) setImagePreferences(c *gin.Context) (any, error) {
 			return nil, problem(403, "image_analysis_unavailable", "当前账号暂未开放图片理解。")
 		}
 		consent = imageConsentVersion
+	} else if err := recordImageSuggestionInvalidations(ctx, tx, uid); err != nil {
+		return nil, err
 	}
 	if _, err := tx.Exec(ctx, `UPDATE users SET image_consent_version=$2::text,
 		image_consented_at=CASE WHEN $2::text IS NULL THEN NULL ELSE now() END,
@@ -84,6 +86,14 @@ func (s *Server) setImagePreferences(c *gin.Context) (any, error) {
 		return nil, err
 	}
 	return out, tx.Commit(ctx)
+}
+
+// Capture suggestions while the existing policy still makes them visible.
+func recordImageSuggestionInvalidations(ctx context.Context, tx pgx.Tx, uid string) error {
+	return recordCollectionSummaryUpdates(ctx, tx, uid, `SELECT sp.collection_id FROM organization_pending_suggestions sp
+		JOIN collection_projects cp ON (cp.user_id,cp.collection_id,cp.project_id)=(sp.user_id,sp.collection_id,sp.project_id)
+		JOIN organization_runs r ON (r.user_id,r.id)=(cp.user_id,cp.run_id)
+		WHERE sp.user_id=$1 AND r.image_user_policy_version IS NOT NULL`)
 }
 
 func (s *Server) enqueueImageAnalysis(ctx context.Context, tx pgx.Tx, uid, id string, attachments []uuid.UUID) error {

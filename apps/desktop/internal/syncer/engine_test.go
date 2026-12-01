@@ -551,6 +551,12 @@ type catalogBackend struct {
 	offline  bool
 }
 
+func (c *catalogBackend) GetSyncChanges(context.Context, auth.StoredSession, string, int) (api.SyncChangesPage, error) {
+	return api.SyncChangesPage{}, &api.APIError{Status: http.StatusNotFound, Code: "not_found"}
+}
+func (c *catalogBackend) ListCollections(context.Context, auth.StoredSession, string, string, string, string, int) (api.CollectionPage, error) {
+	return api.CollectionPage{}, nil
+}
 func (c *catalogBackend) ListProjects(context.Context, auth.StoredSession, string, string, string, int) (api.ProjectPage, error) {
 	c.requests++
 	return api.ProjectPage{Items: []api.Project{{ID: "p", Name: "参考"}}}, nil

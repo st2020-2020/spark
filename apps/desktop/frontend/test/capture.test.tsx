@@ -810,3 +810,60 @@ it.each([
   for (let i = 0; i < 4; i++) fireEvent.keyDown(grip, { key: 'ArrowRight' });
   expect(screen.getByRole('button', { name: '随手记 ' + label })).toBe(compose);
 });
+
+it('手帐切回前台与网络恢复触发增量拉取，且按标签筛选透传 tag_id', async () => {
+  const req = host();
+  render(<Book state={state} req={req as Request} refresh={() => {}} />);
+  await screen.findByRole('button', { name: '#纸张' });
+  fireEvent.click(screen.getByRole('button', { name: '#纸张' }));
+  await waitFor(() =>
+    expect(
+      req.mock.calls.some(([p]) => p === 'collections?project_id=&tag_id=tags'),
+    ).toBe(true),
+  );
+  fireEvent(window, new Event('focus'));
+  fireEvent(window, new Event('online'));
+  await waitFor(() => {
+    const pulls = req.mock.calls.filter(
+      ([p, m]) => p === 'sync/pull' && m === 'POST',
+    );
+    expect(pulls.length).toBeGreaterThanOrEqual(2);
+  });
+});
+
+it('后台增量同步触发 spark-state 时，打开的快搜自动刷新结果并移除已删条目', async () => {
+  let version = 1;
+  const searchHost: Request = async (path) => {
+    if (path.startsWith('search/local')) {
+      return (
+        version === 1
+          ? [
+              {
+                id: 'old-note',
+                display_title: '橘树同步票',
+                snippet: '旧正文',
+                sync_state: 'synced',
+              },
+            ]
+          : [
+              {
+                id: 'old-note',
+                display_title: '橘树同步票·已更新',
+                snippet: '新正文',
+                sync_state: 'synced',
+              },
+            ]
+      ) as never;
+    }
+    if (path.startsWith('search/remote')) return { items: [] } as never;
+    return [] as never;
+  };
+  render(<Search req={searchHost} back={() => {}} localOnly={true} />);
+  await screen.findByText('橘树同步票');
+  version = 2;
+  act(() => {
+    window.dispatchEvent(new Event('spark-state'));
+  });
+  await screen.findByText('橘树同步票·已更新');
+  expect(screen.queryByText('橘树同步票')).toBeNull();
+});

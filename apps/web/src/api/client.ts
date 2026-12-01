@@ -56,6 +56,7 @@ import type {
   ResourceCondition,
   RevisionPage,
   SearchCollectionsQuery,
+  LookupUrlResult,
   SearchPage,
   SessionList,
   SessionResult,
@@ -86,6 +87,7 @@ export interface OrganizationEventsHandlers {
 export interface SparkApi {
   readonly isTestAdapter: boolean;
   setCsrfToken(token: string | null): void;
+  setSessionRecoveryHandler?(handler: ((session: SessionResult) => void) | null): void;
   setUnauthorizedHandler(handler: (() => void) | null): void;
   subscribeOrganizationEvents(handlers: OrganizationEventsHandlers): () => void;
 
@@ -179,6 +181,7 @@ export interface SparkApi {
   getExtractions(id: string): Promise<ExtractionList>;
   refreshUrlExtraction(id: string, idempotencyKey: string): Promise<Extraction>;
   listRevisions(id: string, query?: { cursor?: string; limit?: number }): Promise<RevisionPage>;
+  lookupCollectionUrl(originalUrl: string, signal?: AbortSignal): Promise<LookupUrlResult>;
   searchCollections(query: SearchCollectionsQuery, signal?: AbortSignal): Promise<SearchPage>;
 
   previewInviteImport(body: InvitePreviewRequest, idempotencyKey: string): Promise<InvitePreview>;
@@ -222,9 +225,57 @@ interface RequestOptions {
   notifyUnauthorized?: boolean;
 }
 
+function waitForVisible(signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const finish = () => {
+      if (!signal?.aborted && document.visibilityState === 'hidden') return;
+      document.removeEventListener('visibilitychange', finish);
+      signal?.removeEventListener('abort', finish);
+      if (signal?.aborted) reject(new DOMException('请求已取消', 'AbortError'));
+      else resolve();
+    };
+    document.addEventListener('visibilitychange', finish);
+    signal?.addEventListener('abort', finish, { once: true });
+    finish();
+  });
+}
+
 export function createRealApiClient(): SparkApi {
   let csrfToken: string | null = null;
+  let sessionCheck: Promise<SessionResult> | null = null;
   let unauthorizedHandler: (() => void) | null = null;
+
+  let recoveryHandler: ((session: SessionResult) => void) | null = null;
+  let verificationRequired = false;
+  let sessionGeneration = 0;
+
+  function setToken(token: string | null) {
+    if (csrfToken !== token) sessionGeneration++;
+    csrfToken = token;
+    sessionCheck = null;
+    verificationRequired = false;
+  }
+
+  function verifySession(recover = false): Promise<SessionResult> {
+    verificationRequired = true;
+    const check = request<SessionResult>('GET', '/auth/session', { notifyUnauthorized: false }).then(session => {
+      if (recover && sessionCheck === check) recoveryHandler?.(session);
+      return session;
+    }, err => {
+      if (sessionCheck === check) {
+        // Keep verification mandatory. The next business request can start one fresh check.
+        sessionCheck = null;
+        if (recover && err instanceof ApiError && err.status === 401) unauthorizedHandler?.();
+      }
+      throw err;
+    });
+    sessionCheck = check;
+    return check;
+  }
+
+  function isPrivatePath(path: string) {
+    return !path.startsWith('/auth/') && !path.startsWith('/health/');
+  }
 
   async function fetchResponse(
     method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE',
@@ -232,6 +283,21 @@ export function createRealApiClient(): SparkApi {
     options?: RequestOptions,
   ): Promise<Response> {
     const requestSession = csrfToken;
+    // A debounced search or paused query can wake up during cookie verification.
+    const privateRequest = requestSession && isPrivatePath(path);
+    if (privateRequest && (method === 'GET' || path === '/collections/lookup-url') &&
+        document.visibilityState === 'hidden') {
+      await waitForVisible(options?.signal);
+      if (requestSession !== csrfToken) throw new DOMException('会话已更改', 'AbortError');
+    }
+    if (privateRequest && verificationRequired) {
+      const check = sessionCheck ?? verifySession(true);
+      const verified = await check;
+      if (requestSession !== verified.csrf_token || csrfToken !== requestSession ||
+          (sessionCheck && sessionCheck !== check) || options?.signal?.aborted) {
+        throw new DOMException('会话已更改', 'AbortError');
+      }
+    }
     const headers: Record<string, string> = {};
     if (options?.body !== undefined) {
       headers['Content-Type'] = 'application/json';
@@ -274,7 +340,7 @@ export function createRealApiClient(): SparkApi {
     if (!response.ok) {
       const apiErr = await parseApiErrorResponse(response);
       if (apiErr.status === 401 && options?.notifyUnauthorized !== false && csrfToken === requestSession) {
-        csrfToken = null;
+        setToken(null);
         unauthorizedHandler?.();
       }
       throw apiErr;
@@ -283,34 +349,51 @@ export function createRealApiClient(): SparkApi {
     return response;
   }
 
-  async function request<T>(
+  async function readResponse<T>(
+    method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE',
+    path: string,
+    options: RequestOptions | undefined,
+    read: (response: Response) => Promise<T>,
+  ): Promise<T> {
+    const generation = sessionGeneration;
+    const response = await fetchResponse(method, path, options);
+    const checkOwner = () => {
+      if (isPrivatePath(path) && generation !== sessionGeneration) {
+        throw new DOMException('会话已更改', 'AbortError');
+      }
+    };
+    checkOwner();
+    try {
+      return await read(response);
+    } finally {
+      // JSON parsing, downloads and image decoding may finish after logout or a switch.
+      checkOwner();
+    }
+  }
+
+  function request<T>(
     method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE',
     path: string,
     options?: RequestOptions,
   ): Promise<T> {
-    const response = await fetchResponse(method, path, options);
-
-    if (response.status === 204) {
-      return undefined as T;
-    }
-
-    try {
-      return (await response.json()) as T;
-    } catch (cause) {
-      if (cause instanceof DOMException && cause.name === 'AbortError') throw cause;
-      throw new ApiError({
-        status: 0,
-        code: 'invalid_response',
-        message: '未收到完整响应，请重试。',
-      });
-    }
+    return readResponse(method, path, options, async response => {
+      if (response.status === 204) return undefined as T;
+      try {
+        return (await response.json()) as T;
+      } catch (cause) {
+        if (cause instanceof DOMException && cause.name === 'AbortError') throw cause;
+        throw new ApiError({ status: 0, code: 'invalid_response', message: '未收到完整响应，请重试。' });
+      }
+    });
   }
 
   return {
     isTestAdapter: false,
 
-    setCsrfToken(token) {
-      csrfToken = token;
+    setCsrfToken: setToken,
+
+    setSessionRecoveryHandler(handler) {
+      recoveryHandler = handler;
     },
 
     setUnauthorizedHandler(handler) {
@@ -376,7 +459,7 @@ export function createRealApiClient(): SparkApi {
         body,
         notifyUnauthorized: false,
       });
-      csrfToken = session.csrf_token;
+      setToken(session.csrf_token);
       return session;
     },
 
@@ -385,7 +468,7 @@ export function createRealApiClient(): SparkApi {
         body,
         notifyUnauthorized: false,
       });
-      csrfToken = session.csrf_token;
+      setToken(session.csrf_token);
       return session;
     },
 
@@ -398,17 +481,10 @@ export function createRealApiClient(): SparkApi {
     logout: async () => {
       const requestSession = csrfToken;
       await request<void>('POST', '/auth/logout', { requiresCsrf: true, notifyUnauthorized: false });
-      if (csrfToken === requestSession) csrfToken = null;
+      if (csrfToken === requestSession) setToken(null);
     },
 
-    currentSession: async () => {
-      const requestSession = csrfToken;
-      const session = await request<SessionResult>('GET', '/auth/session', {
-        notifyUnauthorized: false,
-      });
-      if (csrfToken === requestSession) csrfToken = session.csrf_token;
-      return session;
-    },
+    currentSession: () => verifySession(),
 
     getActivity: (query, signal) => request<ActivityResult>('GET', `/me/activity${buildQuery(query)}`, { signal }),
     getResurface: (tz, signal) => request<ResurfaceResult>('GET', `/me/resurface${buildQuery({ tz })}`, { signal }),
@@ -423,15 +499,14 @@ export function createRealApiClient(): SparkApi {
     setImageAnalysisPreferences: (body) =>
       request<ImageAnalysisPreferences>('PUT', '/me/image-analysis', { body, requiresCsrf: true }),
     getUsage: () => request<Usage>('GET', '/me/usage'),
-    exportMyData: async (format, signal) => {
-      const response = await fetchResponse('GET', `/me/export${buildQuery({ format })}`, { signal, requiresCsrf: true });
+    exportMyData: (format, signal) => readResponse('GET', `/me/export${buildQuery({ format })}`, { signal, requiresCsrf: true }, async response => {
       if (response.headers.get('Content-Type')?.split(';')[0].trim() !== 'application/zip') {
         throw new Error('导出服务返回了意外的文件格式，请稍后重试。');
       }
       const filename = response.headers.get('Content-Disposition')?.match(/filename="(spark-export-\d{8}\.zip)"/i)?.[1] ?? 'spark-export.zip';
       const blob = await response.blob();
       return { blob, filename };
-    },
+    }),
     listSessions: () => request<SessionList>('GET', '/sessions'),
     revokeSession: (id) =>
       request<void>('DELETE', `/sessions/${encodeURIComponent(id)}`, { requiresCsrf: true }),
@@ -549,12 +624,11 @@ export function createRealApiClient(): SparkApi {
         requiresCsrf: true,
       }),
     getUpload: (id) => request<Upload>('GET', `/uploads/${encodeURIComponent(id)}`),
-    getThumbnail: async (attachmentId, signal) => {
-      const response = await fetchResponse('GET', `/attachments/${encodeURIComponent(attachmentId)}/thumbnail`, { signal });
+    getThumbnail: (attachmentId, signal) => readResponse('GET', `/attachments/${encodeURIComponent(attachmentId)}/thumbnail`, { signal }, async response => {
       const thumbnail = await response.blob();
       if (thumbnail.type !== 'image/jpeg' || !thumbnail.size) throw new Error('未取得图片缩略图。');
       return thumbnail;
-    },
+    }),
     getDownload: (attachmentId) =>
       request<DownloadGrant>('GET', `/attachments/${encodeURIComponent(attachmentId)}/download`),
 
@@ -674,6 +748,9 @@ export function createRealApiClient(): SparkApi {
         'GET',
         `/collections/${encodeURIComponent(id)}/revisions${buildQuery(query)}`,
       ),
+    lookupCollectionUrl: (originalUrl, signal) => request<LookupUrlResult>('POST', '/collections/lookup-url', {
+      body: { original_url: originalUrl }, requiresCsrf: true, notifyUnauthorized: false, signal,
+    }),
     searchCollections: (query, signal) =>
       request<SearchPage>('GET', `/search${buildQuery(query)}`, { signal }),
 
