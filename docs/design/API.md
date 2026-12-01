@@ -1,6 +1,6 @@
 # 接口契约与联调说明
 
-接口版本 v1，机器契约见 [openapi.json](../../contracts/openapi.json)。当前契约覆盖账号、项目、收藏、附件、整理、搜索、回访和管理后台。未来桌面同步接口在 M6 扩展。
+接口版本 v1，机器契约见 [openapi.json](../../contracts/openapi.json)。当前契约覆盖账号、项目、收藏、附件、整理、搜索、回访和管理后台。桌面客户端通过 `GET /sync/changes` 增量同步收藏。
 
 ## 请求与响应
 
