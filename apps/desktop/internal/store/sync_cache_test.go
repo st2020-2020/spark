@@ -448,3 +448,74 @@ func TestStagedRebuildPreservesMatchingDetailAndGuardsForegroundWrites(t *testin
 		t.Fatalf("foreground write clobbered: ok=%v det=%+v", okA2, detA2)
 	}
 }
+
+func TestLongNoteSummaryPreservesOfflineDetailAndTailSearch(t *testing.T) {
+	st, err := OpenWithOrigin(t.TempDir(), "https://spark.test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	now := time.Now().UTC()
+	ts := now.Format(time.RFC3339)
+
+	// Build a long note (>200 chars) whose tail contains a distinct keyword beyond 200 chars.
+	prefix := "这是一段超过两百字的长灵感笔记用于测试增量同步摘要截断不会覆盖离线全文与尾部可检索内容"
+	for len([]rune(prefix)) < 210 {
+		prefix += "继续补充正文内容确保超过两百字符阈值"
+	}
+	tailToken := "尾部专属检索词9981"
+	fullText := prefix + " " + tailToken
+	excerpt200 := string([]rune(fullText)[:200])
+
+	r := st.BeginCollectionRead("acc-A")
+	_, err = r.ApplyDetail(api.Collection{
+		ID: "long-1", DisplayTitle: "长笔记", PlainText: fullText,
+		PrimaryType: "text", ResourceVersion: 2, CreatedAt: ts, UpdatedAt: ts,
+	})
+	r.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Incremental sync arrives with same resource_version=2 & updated_at, truncated 200-char excerpt + content_types.
+	shortSummary := api.CollectionSummary{
+		ID: "long-1", DisplayTitle: "长笔记", PlainText: excerpt200,
+		PrimaryType: "text", ContentTypes: []string{"text"},
+		ResourceVersion: 2, CreatedAt: ts, UpdatedAt: ts,
+	}
+	if _, err := st.ApplySyncChangesPage("https://spark.test", "acc-A", "", api.SyncChangesPage{
+		Cursor:  "cur-long-1",
+		Changes: []api.SyncChange{{ID: "long-1", ResourceVersion: 2, Action: "upsert", Collection: &shortSummary}},
+	}, now); err != nil {
+		t.Fatal(err)
+	}
+
+	det, ok, err := st.GetCachedCollectionDetail("acc-A", "long-1")
+	if err != nil || !ok || det.PlainText != fullText {
+		t.Fatalf("upsertSummary wiped offline detail for same-version long note: ok=%v err=%v len=%d", ok, err, len(det.PlainText))
+	}
+	hits, err := st.SearchLocal("acc-A", tailToken, 10)
+	if err != nil || len(hits) != 1 || hits[0].ID != "long-1" {
+		t.Fatalf("tail (>200 chars) search lost after upsertSummary: hits=%+v err=%v", hits, err)
+	}
+
+	// Same check across full staged rebuild (CommitSyncRebuild).
+	fgGen, err := st.BeginSyncRebuild("https://spark.test", "acc-A")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.StageRebuildCollectionsPage("https://spark.test", "acc-A", []api.CollectionSummary{shortSummary}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.CommitSyncRebuild("https://spark.test", "acc-A", "cur-long-rebuilt", fgGen, now); err != nil {
+		t.Fatal(err)
+	}
+	det2, ok2, err := st.GetCachedCollectionDetail("acc-A", "long-1")
+	if err != nil || !ok2 || det2.PlainText != fullText {
+		t.Fatalf("CommitSyncRebuild wiped offline detail for same-version long note: ok=%v err=%v", ok2, err)
+	}
+	hits2, err := st.SearchLocal("acc-A", tailToken, 10)
+	if err != nil || len(hits2) != 1 || hits2[0].ID != "long-1" {
+		t.Fatalf("tail (>200 chars) search lost after CommitSyncRebuild: hits=%+v err=%v", hits2, err)
+	}
+}

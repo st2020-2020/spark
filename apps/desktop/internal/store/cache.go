@@ -107,7 +107,7 @@ func (r *CollectionRead) ApplyPage(items []api.CollectionSummary) ([]api.Collect
 
 func (r *CollectionRead) ApplyDetail(c api.Collection) (bool, error) {
 	if c.DeletedAt != nil {
-		_, err := r.Delete(c.ID)
+		_, err := r.DeleteVersion(c.ID, c.ResourceVersion)
 		return false, err
 	}
 	r.store.cacheMu.Lock()
@@ -128,13 +128,22 @@ func (r *CollectionRead) ApplyDetail(c api.Collection) (bool, error) {
 }
 
 func (r *CollectionRead) Delete(id string) (bool, error) {
+	return r.DeleteVersion(id, 0)
+}
+
+// DeleteVersion removes id from the cache and records a deletion fence for any older
+// in-flight reads (including incremental sync reads). When deletedVersion > 0 (e.g., from
+// a detail payload with deleted_at), sync_tombstones records that authoritative version;
+// when deletedVersion == 0 (e.g., 404), the versionless in-flight fence prevents older
+// concurrent responses carrying an intermediate version from resurrecting the item.
+func (r *CollectionRead) DeleteVersion(id string, deletedVersion int64) (bool, error) {
 	r.store.cacheMu.Lock()
 	defer r.store.cacheMu.Unlock()
 	if r.seq < r.store.rebuildSeq[r.account] || r.seq < r.deleted[id] || r.seq < r.written[id] {
 		return false, nil
 	}
 	origin := r.store.resolveOrigin("")
-	removed, err := r.store.deleteCachedCollectionLocked(origin, r.account, id, 0, time.Now().UTC())
+	removed, err := r.store.deleteCachedCollectionLocked(origin, r.account, id, deletedVersion, time.Now().UTC())
 	if err != nil {
 		return false, err
 	}
@@ -180,10 +189,27 @@ func (s *Store) ResetSyncState(origin, accountID string) error {
 // ErrSyncCursorConflict indicates the stored cursor changed concurrently while fetching a delta page.
 var ErrSyncCursorConflict = errors.New("sync cursor changed concurrently")
 
+// ErrSyncForegroundConflict indicates a foreground delete/404 or write landed after this
+// incremental GET /sync/changes request began, so committing the page could resurrect a
+// deleted collection or clobber a newer foreground state. The caller must not advance the
+// cursor and should re-read from the previous cursor.
+var ErrSyncForegroundConflict = errors.New("sync page conflicted with foreground read or delete")
+
 // ApplySyncChangesPage applies one GET /api/v1/sync/changes page and advances the
 // account cursor inside a single SQLite transaction.
 func (s *Store) ApplySyncChangesPage(
 	origin, accountID, expectedCursor string,
+	page api.SyncChangesPage,
+	now time.Time,
+) (bool, error) {
+	return s.ApplySyncChangesPageWithRead(origin, accountID, expectedCursor, nil, page, now)
+}
+
+// ApplySyncChangesPageWithRead applies one GET /api/v1/sync/changes page guarded by a
+// CollectionRead started before the HTTP request was issued.
+func (s *Store) ApplySyncChangesPageWithRead(
+	origin, accountID, expectedCursor string,
+	read *CollectionRead,
 	page api.SyncChangesPage,
 	now time.Time,
 ) (bool, error) {
@@ -197,6 +223,31 @@ func (s *Store) ApplySyncChangesPage(
 
 	s.cacheMu.Lock()
 	defer s.cacheMu.Unlock()
+
+	if read != nil {
+		if read.seq < s.rebuildSeq[accountID] {
+			return false, ErrSyncForegroundConflict
+		}
+		for _, ch := range page.Changes {
+			id := ch.ID
+			if id == "" && ch.Collection != nil {
+				id = ch.Collection.ID
+			}
+			if id == "" {
+				continue
+			}
+			isDelete := ch.Action == "delete" || (ch.Action == "upsert" && ch.Collection != nil && ch.Collection.DeletedAt != nil)
+			if isDelete {
+				if read.seq < read.written[id] {
+					return false, ErrSyncForegroundConflict
+				}
+			} else if ch.Action == "upsert" {
+				if read.seq < read.deleted[id] {
+					return false, ErrSyncForegroundConflict
+				}
+			}
+		}
+	}
 
 	tx, err := s.db.Begin()
 	if err != nil {
@@ -290,10 +341,10 @@ func (s *Store) ApplySyncChangesPage(
 		return false, err
 	}
 	for _, id := range deletedIDs {
-		s.recordDeletionLocked(accountID, id, nil)
+		s.recordDeletionLocked(accountID, id, read)
 	}
 	for _, id := range writtenIDs {
-		s.recordWriteLocked(accountID, id, nil)
+		s.recordWriteLocked(accountID, id, read)
 	}
 	return changed, nil
 }
@@ -782,19 +833,36 @@ func upsertSummaryTx(tx *sql.Tx, origin, accountID string, c api.CollectionSumma
 	if existingResVer > 0 && (c.ResourceVersion == 0 || c.ResourceVersion < existingResVer) {
 		return false, false, nil
 	}
-	// If same version and detail is already cached and metadata matches, keep detail_json and full-text searchable_text intact.
+	// If same version and metadata matches, keep detail_json and full-text searchable_text intact.
 	sameVersion := existingResVer == c.ResourceVersion && existingUpdatedAt == c.UpdatedAt && existingSummaryJSON == raw
 	if sameVersion {
 		return false, true, nil
 	}
 	if existingDetailJSON != "" && existingResVer == c.ResourceVersion && existingUpdatedAt == c.UpdatedAt {
-		// Same version + same updated_at while summary fields changed (e.g. legacy server without resource_version):
-		// fall through only when summary differs; preserve detail_json only when nothing changed (handled above).
-		if c.ResourceVersion == 0 && existingResVer == 0 {
-			// Preserve full-text cached detail when summary comes from a legacy list page with the same updated_at
-			// (e.g., list excerpt is shorter than cached full detail plain_text).
-			return false, true, nil
+		if c.ResourceVersion > 0 {
+			// Same positive resource_version + updated_at: list/sync summary may carry a
+			// truncated 200-char excerpt and content_types that differ from the detail-derived
+			// summary_json. Update summary metadata while preserving offline detail_json and
+			// full-text searchable_text (including text beyond 200 chars).
+			if _, err := tx.Exec(`
+				UPDATE cached_collections SET
+					display_title=?,
+					intent=?,
+					original_url=?,
+					primary_type=?,
+					read_at=?,
+					created_at=?,
+					summary_json=?
+				WHERE account_id=? AND id=?`,
+				c.DisplayTitle, c.Intent, c.OriginalURL,
+				c.PrimaryType, readAt, c.CreatedAt,
+				raw, accountID, c.ID); err != nil {
+				return false, false, err
+			}
+			return true, true, nil
 		}
+		// Legacy server without resource_version: preserve cached detail/full-text when updated_at matches.
+		return false, true, nil
 	}
 
 	if _, err := tx.Exec(`

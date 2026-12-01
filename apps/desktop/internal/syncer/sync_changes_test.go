@@ -546,3 +546,314 @@ func TestSync401PausesAccountAOnlyAndSessionSwapCancelsStaleWrite(t *testing.T) 
 		t.Fatalf("stale Account A cache committed after session swap: %+v", itemsA)
 	}
 }
+
+func TestLateSyncPageAfterForegroundDelete404OrDeletedAtNeverResurrects(t *testing.T) {
+	t.Run("404 versionless fence aborts stale v2 page and re-reads cursor", func(t *testing.T) {
+		dir := t.TempDir()
+		origin := "https://sync.example"
+		st, err := store.OpenWithOrigin(dir, origin)
+		if err != nil {
+			t.Fatal(err)
+		}
+		now := time.Now().UTC()
+		ts := now.Format(time.RFC3339)
+		creds := testSessions(t, origin)
+		_ = creds.Save(auth.StoredSession{Token: "tok-A", AccountID: "acc-A", Origin: origin, ExpiresAt: now.Add(time.Hour)})
+
+		// Seed local cache at v1 and cursor cur-1.
+		v1 := api.CollectionSummary{ID: "col-1", DisplayTitle: "旧v1", PlainText: "v1", ResourceVersion: 1, CreatedAt: ts, UpdatedAt: ts}
+		if _, err := st.ApplySyncChangesPage(origin, "acc-A", "", api.SyncChangesPage{
+			Cursor:  "cur-1",
+			Changes: []api.SyncChange{{ID: "col-1", ResourceVersion: 1, Action: "upsert", Collection: &v1}},
+		}, now); err != nil {
+			t.Fatal(err)
+		}
+
+		calls := 0
+		backend := &scriptedSyncBackend{
+			onSyncChanges: func(_ context.Context, _ auth.StoredSession, cursor string, _ int) (api.SyncChangesPage, error) {
+				calls++
+				if calls == 1 {
+					// While this late GET (carrying v2) is in flight, foreground confirms 404 (no version).
+					fg := st.BeginCollectionRead("acc-A")
+					_, _ = fg.Delete("col-1")
+					fg.Close()
+					v2 := v1
+					v2.ResourceVersion = 2
+					v2.DisplayTitle = "迟到v2"
+					return api.SyncChangesPage{
+						Cursor:  "cur-2-stale",
+						HasMore: false,
+						Changes: []api.SyncChange{{ID: "col-1", ResourceVersion: 2, Action: "upsert", Collection: &v2}},
+					}, nil
+				}
+				// Re-read from cur-1 MUST see the same cursor cur-1 (not cur-2-stale!) and return delete v3.
+				if cursor != "cur-1" {
+					t.Errorf("expected conflict re-read from cur-1, got %q", cursor)
+				}
+				return api.SyncChangesPage{
+					Cursor:  "cur-3-clean",
+					HasMore: false,
+					Changes: []api.SyncChange{{ID: "col-1", ResourceVersion: 3, Action: "delete"}},
+				}, nil
+			},
+		}
+
+		eng := New(st, creds, backend)
+		eng.SetClock(func() time.Time { return now })
+		if _, err := eng.SyncChanges(context.Background(), true); err != nil {
+			t.Fatalf("SyncChanges failed: %v", err)
+		}
+		if calls != 2 {
+			t.Fatalf("expected 2 GetSyncChanges calls (conflict + re-read), got %d", calls)
+		}
+		if err := st.Close(); err != nil {
+			t.Fatal(err)
+		}
+
+		// Reopen store (offline restart): col-1 MUST remain deleted and cursor at cur-3-clean.
+		st2, err := store.OpenWithOrigin(dir, origin)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer st2.Close()
+		if _, ok, _ := st2.GetCachedCollectionSummary("acc-A", "col-1"); ok {
+			t.Fatal("stale v2 sync page resurrected 404-deleted item across restart")
+		}
+		if ss, _ := st2.GetSyncState(origin, "acc-A"); ss.Cursor != "cur-3-clean" {
+			t.Fatalf("expected cursor cur-3-clean, got %q", ss.Cursor)
+		}
+	})
+
+	t.Run("detail deleted_at records real resource_version tombstone", func(t *testing.T) {
+		dir := t.TempDir()
+		origin := "https://sync.example"
+		st, err := store.OpenWithOrigin(dir, origin)
+		if err != nil {
+			t.Fatal(err)
+		}
+		now := time.Now().UTC()
+		ts := now.Format(time.RFC3339)
+
+		// Seed v1.
+		r := st.BeginCollectionRead("acc-A")
+		_, _ = r.ApplyDetail(api.Collection{ID: "col-1", DisplayTitle: "v1", ResourceVersion: 1, CreatedAt: ts, UpdatedAt: ts})
+		// Foreground detail returns deleted_at at real v3.
+		deletedAt := ts
+		_, _ = r.ApplyDetail(api.Collection{ID: "col-1", ResourceVersion: 3, DeletedAt: &deletedAt})
+		r.Close()
+		if err := st.Close(); err != nil {
+			t.Fatal(err)
+		}
+
+		// After restart, even an un-fenced v2 upsert MUST be rejected by v3 tombstone.
+		st2, err := store.OpenWithOrigin(dir, origin)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer st2.Close()
+		v2 := api.CollectionSummary{ID: "col-1", DisplayTitle: "旧v2", ResourceVersion: 2, CreatedAt: ts, UpdatedAt: ts}
+		if _, err := st2.ApplySyncChangesPage(origin, "acc-A", "", api.SyncChangesPage{
+			Cursor:  "cur-2",
+			Changes: []api.SyncChange{{ID: "col-1", ResourceVersion: 2, Action: "upsert", Collection: &v2}},
+		}, now); err != nil {
+			t.Fatal(err)
+		}
+		if _, ok, _ := st2.GetCachedCollectionSummary("acc-A", "col-1"); ok {
+			t.Fatal("v2 upsert resurrected item deleted at v3")
+		}
+	})
+}
+
+type replayVerifyBackend struct {
+	BackendClient
+	createCol api.Collection
+	replayed  bool
+	getFn     func(id string) (api.Collection, error)
+	getCalls  int
+}
+
+func (b *replayVerifyBackend) CreateCollectionRaw(context.Context, auth.StoredSession, string, []byte) (api.Collection, bool, error) {
+	return b.createCol, b.replayed, nil
+}
+
+func (b *replayVerifyBackend) GetCollection(_ context.Context, _ auth.StoredSession, id string) (api.Collection, error) {
+	b.getCalls++
+	return b.getFn(id)
+}
+
+func TestIdempotentReplayVerifiesCurrentCloudState(t *testing.T) {
+	origin := "https://sync.example"
+	now := time.Now().UTC()
+	ts := now.Format(time.RFC3339)
+
+	setupItem := func(t *testing.T, withImage bool) (*store.Store, *auth.Sessions, store.OutboxItem) {
+		t.Helper()
+		st, err := store.OpenWithOrigin(t.TempDir(), origin)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = st.Close() })
+		creds := testSessions(t, origin)
+		_ = creds.Save(auth.StoredSession{Token: "tok-A", AccountID: "acc-A", Origin: origin, ExpiresAt: now.Add(time.Hour)})
+		in := store.EnqueueInput{AccountID: "acc-A", RawText: "原稿内容"}
+		if withImage {
+			in.Attachments = []store.PendingAttachmentInput{{Filename: "shot.png", Data: samplePNG()}}
+		}
+		item, err := st.EnqueueCapture(in, now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := st.FreezeOutboxRequest("acc-A", item.ID, `{"id":"`+item.ID+`"}`, now); err != nil {
+			t.Fatal(err)
+		}
+		frozen, _, _ := st.GetOutboxItem("acc-A", item.ID)
+		return st, creds, frozen
+	}
+
+	t.Run("active edited v2 marks synced with current v2 detail", func(t *testing.T) {
+		st, creds, item := setupItem(t, false)
+		b := &replayVerifyBackend{
+			createCol: api.Collection{ID: item.ID, DisplayTitle: "旧v1回执", ResourceVersion: 1, CreatedAt: ts, UpdatedAt: ts},
+			replayed:  true,
+			getFn: func(id string) (api.Collection, error) {
+				return api.Collection{ID: id, DisplayTitle: "云端已改v2", PlainText: "新版正文", ResourceVersion: 2, CreatedAt: ts, UpdatedAt: ts}, nil
+			},
+		}
+		eng := New(st, creds, b)
+		eng.SetClock(func() time.Time { return now })
+		eng.SyncOnce(context.Background())
+
+		if b.getCalls != 1 {
+			t.Fatalf("expected GET verification on Idempotent-Replayed, got %d", b.getCalls)
+		}
+		got, _, _ := st.GetOutboxItem("acc-A", item.ID)
+		if got.State != store.OutboxSynced {
+			t.Fatalf("expected synced, got %s", got.State)
+		}
+		det, ok, _ := st.GetCachedCollectionDetail("acc-A", item.ID)
+		if !ok || det.ResourceVersion != 2 || det.DisplayTitle != "云端已改v2" {
+			t.Fatalf("expected v2 detail cached, got ok=%v det=%+v", ok, det)
+		}
+	})
+
+	t.Run("trashed or 404 keeps local original and staged image as needs_review", func(t *testing.T) {
+		for _, tc := range []struct {
+			name  string
+			getFn func(id string) (api.Collection, error)
+		}{
+			{
+				name: "trashed",
+				getFn: func(id string) (api.Collection, error) {
+					del := ts
+					return api.Collection{ID: id, ResourceVersion: 2, DeletedAt: &del}, nil
+				},
+			},
+			{
+				name: "purged_404",
+				getFn: func(string) (api.Collection, error) {
+					return api.Collection{}, &api.APIError{Status: http.StatusNotFound, Code: "not_found"}
+				},
+			},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				st, creds, item := setupItem(t, true)
+				b := &replayVerifyBackend{
+					createCol: api.Collection{ID: item.ID, DisplayTitle: "旧v1回执", ResourceVersion: 1, CreatedAt: ts, UpdatedAt: ts},
+					replayed:  true,
+					getFn:     tc.getFn,
+				}
+				eng := New(st, creds, b)
+				eng.SetClock(func() time.Time { return now })
+				eng.SyncOnce(context.Background())
+
+				got, found, _ := st.GetOutboxItem("acc-A", item.ID)
+				if !found || got.State != store.OutboxNeedsReview || got.RawText != "原稿内容" || len(got.Attachments) != 1 {
+					t.Fatalf("expected needs_review preserving original+image, got found=%v got=%+v", found, got)
+				}
+				if _, err := st.ReadAttachmentBytes(got.Attachments[0]); err != nil {
+					t.Fatalf("staged image lost on replayed deleted/404 receipt: %v", err)
+				}
+				if _, ok, _ := st.GetCachedCollectionSummary("acc-A", item.ID); ok {
+					t.Fatal("deleted/purged replayed item should not be cached")
+				}
+			})
+		}
+	})
+
+	t.Run("network error during replay verification preserves UUID frozen JSON and image for retry", func(t *testing.T) {
+		st, creds, item := setupItem(t, true)
+		b := &replayVerifyBackend{
+			createCol: api.Collection{ID: item.ID, DisplayTitle: "旧v1回执", ResourceVersion: 1, CreatedAt: ts, UpdatedAt: ts},
+			replayed:  true,
+			getFn: func(string) (api.Collection, error) {
+				return api.Collection{}, errors.New("temporary network error")
+			},
+		}
+		eng := New(st, creds, b)
+		eng.SetClock(func() time.Time { return now })
+		eng.SyncOnce(context.Background())
+
+		got, found, _ := st.GetOutboxItem("acc-A", item.ID)
+		if !found || got.State != store.OutboxLocalSaved || got.ID != item.ID || got.IdempotencyKey != item.IdempotencyKey || got.FrozenRequestJSON != item.FrozenRequestJSON {
+			t.Fatalf("expected retryable outbox keeping UUID/key/frozen JSON, got %+v", got)
+		}
+		if len(got.Attachments) != 1 {
+			t.Fatalf("expected staged image preserved, got %d", len(got.Attachments))
+		}
+		if _, err := st.ReadAttachmentBytes(got.Attachments[0]); err != nil {
+			t.Fatalf("staged image bytes lost on verify retry: %v", err)
+		}
+	})
+}
+
+func TestSyncChangesNotifiesOnPage1CommitEvenWhenPage2Fails(t *testing.T) {
+	origin := "https://sync.example"
+	st, err := store.OpenWithOrigin(t.TempDir(), origin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	now := time.Now().UTC()
+	ts := now.Format(time.RFC3339)
+
+	creds := testSessions(t, origin)
+	_ = creds.Save(auth.StoredSession{Token: "tok-A", AccountID: "acc-A", Origin: origin, ExpiresAt: now.Add(time.Hour)})
+
+	seed := api.CollectionSummary{ID: "col-del", DisplayTitle: "即将删除", ResourceVersion: 1, CreatedAt: ts, UpdatedAt: ts}
+	if _, err := st.ApplySyncChangesPage(origin, "acc-A", "", api.SyncChangesPage{
+		Cursor:  "cur-1",
+		Changes: []api.SyncChange{{ID: "col-del", ResourceVersion: 1, Action: "upsert", Collection: &seed}},
+	}, now); err != nil {
+		t.Fatal(err)
+	}
+
+	backend := &scriptedSyncBackend{
+		onSyncChanges: func(_ context.Context, _ auth.StoredSession, cursor string, _ int) (api.SyncChangesPage, error) {
+			if cursor == "cur-1" {
+				return api.SyncChangesPage{
+					Cursor:  "cur-2",
+					HasMore: true,
+					Changes: []api.SyncChange{{ID: "col-del", ResourceVersion: 2, Action: "delete"}},
+				}, nil
+			}
+			return api.SyncChangesPage{}, errors.New("page 2 disconnected")
+		},
+	}
+
+	eng := New(st, creds, backend)
+	eng.SetClock(func() time.Time { return now })
+	notified := 0
+	eng.SetOnChange(func() { notified++ })
+
+	changed, err := eng.SyncChanges(context.Background(), true)
+	if err == nil || !changed {
+		t.Fatalf("expected changed=true and page 2 error, got changed=%v err=%v", changed, err)
+	}
+	if notified != 1 {
+		t.Fatalf("expected onChange fired once for committed page 1 delete despite page 2 failure, got %d", notified)
+	}
+	if _, ok, _ := st.GetCachedCollectionSummary("acc-A", "col-del"); ok {
+		t.Fatal("expected col-del deleted after page 1 commit")
+	}
+}

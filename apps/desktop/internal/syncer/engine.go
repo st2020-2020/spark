@@ -346,6 +346,14 @@ func (e *Engine) SyncChanges(ctx context.Context, force bool) (bool, error) {
 
 	cur := state.Cursor
 	var anyChanged bool
+	var notifiedByRebuild bool
+	defer func() {
+		if anyChanged && !notifiedByRebuild {
+			e.notifyChange()
+		}
+	}()
+
+	conflictRetries := 0
 	for range maxSyncPages {
 		if ctx.Err() != nil {
 			return anyChanged, ctx.Err()
@@ -353,8 +361,10 @@ func (e *Engine) SyncChanges(ctx context.Context, force bool) (bool, error) {
 		if !e.isSessionStillActive(sess) {
 			return anyChanged, nil
 		}
+		syncRead := e.store.BeginCollectionRead(sess.AccountID)
 		page, err := e.client.GetSyncChanges(ctx, sess, cur, syncPageLimit)
 		if err != nil {
+			syncRead.Close()
 			if isUnauthorized(err) {
 				_ = e.HandleUnauthorized(sess.Token)
 				return anyChanged, err
@@ -367,28 +377,43 @@ func (e *Engine) SyncChanges(ctx context.Context, force bool) (bool, error) {
 				if !supported {
 					return e.legacyRefreshCollections(ctx, sess)
 				}
+				if rebuilt {
+					notifiedByRebuild = true
+				}
 				return anyChanged || rebuilt, rerr
 			}
 			return anyChanged, err
 		}
 		if page.Cursor == "" {
+			syncRead.Close()
 			return anyChanged, errors.New("增量同步响应缺少游标")
 		}
 		if page.HasMore && page.Cursor == cur {
+			syncRead.Close()
 			return anyChanged, errors.New("增量同步游标未前进")
 		}
 		var pageChanged bool
 		err = e.withActiveSession(sess, e.now(), func() error {
 			var aerr error
-			pageChanged, aerr = e.store.ApplySyncChangesPage(sess.Origin, sess.AccountID, cur, page, e.now())
+			pageChanged, aerr = e.store.ApplySyncChangesPageWithRead(sess.Origin, sess.AccountID, cur, syncRead, page, e.now())
 			return aerr
 		})
+		syncRead.Close()
 		if err != nil {
+			if errors.Is(err, store.ErrSyncForegroundConflict) {
+				conflictRetries++
+				if conflictRetries > 5 {
+					return anyChanged, err
+				}
+				// Re-read from cur without advancing the cursor so foreground delete/write takes precedence.
+				continue
+			}
 			if errors.Is(err, errSessionReplaced) || errors.Is(err, store.ErrSyncCursorConflict) {
 				return anyChanged, nil
 			}
 			return anyChanged, err
 		}
+		conflictRetries = 0
 		if pageChanged {
 			anyChanged = true
 		}
@@ -396,9 +421,6 @@ func (e *Engine) SyncChanges(ctx context.Context, force bool) (bool, error) {
 		if !page.HasMore {
 			break
 		}
-	}
-	if anyChanged {
-		e.notifyChange()
 	}
 	return anyChanged, nil
 }
@@ -782,8 +804,11 @@ func (e *Engine) processItem(ctx context.Context, sess auth.StoredSession, item 
 
 	read := e.store.BeginCollectionRead(sess.AccountID)
 	defer read.Close()
-	col, _, err := e.client.CreateCollectionRaw(ctx, sess, item.IdempotencyKey, []byte(item.FrozenRequestJSON))
+	col, replayed, err := e.client.CreateCollectionRaw(ctx, sess, item.IdempotencyKey, []byte(item.FrozenRequestJSON))
 	if err == nil {
+		if replayed {
+			return e.verifyReplayedReceipt(ctx, sess, item)
+		}
 		e.acceptReceipt(read, item, col)
 		return false
 	}
@@ -826,6 +851,44 @@ func (e *Engine) processItem(ctx context.Context, sess auth.StoredSession, item 
 
 	// Network timeout / offline / lost response: retry later using the exact same frozen UUID, JSON, and Idempotency-Key.
 	_ = e.store.MarkOutboxRetry(sess.AccountID, item.ID, "network_error", err.Error(), e.now().Add(backoffDuration(item.AttemptCount)), e.now())
+	return false
+}
+
+// verifyReplayedReceipt verifies the current cloud state via GET /collections/{id}
+// whenever POST /collections returns Idempotent-Replayed: true, because the replayed
+// v1 creation receipt may no longer reflect edits, trash, or purge on the server.
+func (e *Engine) verifyReplayedReceipt(ctx context.Context, sess auth.StoredSession, item store.OutboxItem) (stop bool) {
+	verifyRead := e.store.BeginCollectionRead(sess.AccountID)
+	defer verifyRead.Close()
+	curCol, err := e.client.GetCollection(ctx, sess, item.ID)
+	if err == nil {
+		e.acceptReceipt(verifyRead, item, curCol)
+		return false
+	}
+	if isUnauthorized(err) {
+		_ = e.HandleUnauthorized(sess.Token)
+		return true
+	}
+	if ae, ok := api.AsAPIError(err); ok {
+		if ae.Status == http.StatusNotFound || ae.Status == http.StatusConflict || ae.Status == http.StatusForbidden {
+			if ae.Status == http.StatusNotFound {
+				if _, derr := verifyRead.Delete(item.ID); derr != nil {
+					_ = e.store.MarkOutboxRetry(sess.AccountID, item.ID, "local_db_error", "无法更新本机缓存，稍后重新核对。", e.now().Add(backoffDuration(item.AttemptCount)), e.now())
+					return false
+				}
+			}
+			_ = e.store.MarkOutboxNeedsReview(
+				sess.AccountID,
+				item.ID,
+				"replayed_receipt_missing",
+				"云端重放了旧创建回执，但按原编号未查到当前活跃记录（可能已删除或清除），已保留本机原稿供核对。",
+				e.now(),
+			)
+			return false
+		}
+	}
+	// Transient network error while verifying replayed receipt: keep UUID, frozen JSON, and staged images for retry.
+	_ = e.store.MarkOutboxRetry(sess.AccountID, item.ID, "verify_retry", err.Error(), e.now().Add(backoffDuration(item.AttemptCount)), e.now())
 	return false
 }
 
