@@ -63,6 +63,7 @@ describe('Desktop pairing (/desktop/pair) and Settings macOS device management',
     expect(screen.getByText('30 天（到期后需重新授权）')).toBeInTheDocument();
     expect(screen.getByText(expectedCode)).toBeInTheDocument();
     const permBox = screen.getByLabelText('macOS 桌面端操作权限说明');
+    expect(permBox).toHaveTextContent('在新版 macOS 应用内确认编辑权限');
     expect(permBox).toHaveTextContent('30 天到期');
     expect(permBox).toHaveTextContent('不含账号设置、AI 授权、设备配对');
 

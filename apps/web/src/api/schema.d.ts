@@ -581,7 +581,10 @@ export interface paths {
         delete: operations["trashCollection"];
         options?: never;
         head?: never;
-        /** 检查内容版本并编辑 */
+        /**
+         * 检查内容版本并编辑
+         * @description Web 沿用同源 Cookie 与 CSRF 的编辑。具备编辑授权的桌面 Bearer 必须发送幂等键，只允许 base_content_version 和实际修改的 manual_title、intent、document。空字符串可清除标题或用途。替换正文时，新旧正文都只能含无标记的纯文本段落，换行用段落边界，文本节点不能含 CR、LF 或 NUL。省略字段保留当前值。
+         */
         patch: operations["updateCollection"];
         trace?: never;
     };
@@ -1223,7 +1226,7 @@ export interface paths {
         put?: never;
         /**
          * 在 macOS 桌面端使用邮箱和密码登录
-         * @description 沿用 Web 登录的身份校验、失败策略和限流。只返回 30 天桌面会话。请求仅以 JSON 正文传递登录凭据。
+         * @description 沿用 Web 登录的身份校验、失败策略和限流。只返回 30 天桌面会话。请求仅以 JSON 正文传递登录凭据。仅新版客户端明示确认编辑授权后，可在本次密码直登申请收藏编辑权限。
          */
         post: operations["loginDesktop"];
         delete?: never;
@@ -2175,13 +2178,15 @@ export interface components {
             verifier: string;
         };
         DesktopTokenResult: {
-            /** @description 仅兑换成功响应返回的桌面 Bearer 凭据，绝对有效期 30 天。 */
+            /** @description 桌面 Bearer 凭据，绝对有效期 30 天。按不透明字符串保存和发送。 */
             token: string;
             /** Format: uuid */
             account_id: string;
             account_label: string;
             /** Format: date-time */
             expires_at: string;
+            /** @description 新版密码直登返回。true 表示本次会话有收藏编辑授权，false 表示只授权捕获和读取。旧服务及网页配对兑换可省略。 */
+            can_edit?: boolean;
         };
         DesktopSession: {
             /** Format: uuid */
@@ -2189,6 +2194,8 @@ export interface components {
             account_label: string;
             /** Format: date-time */
             expires_at: string;
+            /** @description true 表示本次会话有收藏编辑授权，false 表示需在应用内明示后重新登录，旧服务省略。 */
+            can_edit?: boolean;
         };
     };
     responses: never;
@@ -3674,8 +3681,11 @@ export interface operations {
     updateCollection: {
         parameters: {
             query?: never;
-            header: {
-                "X-CSRF-Token": string;
+            header?: {
+                /** @description Web Cookie 会话必填。通过验证的 macOS 桌面 Bearer 会话无需提供。 */
+                "X-CSRF-Token"?: string;
+                /** @description 桌面编辑必填。未确认结果时使用同一个键、同一个请求。Web 编辑沿用无键提交。 */
+                "Idempotency-Key"?: string;
             };
             path: {
                 id: string;
@@ -3688,13 +3698,80 @@ export interface operations {
             };
         };
         responses: {
-            /** @description 操作成功 */
+            /** @description 保存成功，返回当前收藏。桌面原键原请求在七天内可回放，按当前归属和活跃状态重读收藏。 */
             200: {
                 headers: {
+                    /** @description 命中已完成的桌面编辑时返回 true。响应可能比首次提交时更新。 */
+                    "Idempotent-Replayed"?: "true";
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["Collection"];
+                };
+            };
+            /** @description invalid_request：请求或桌面幂等键无效。mixed_credentials：不能混用 Cookie 与 Bearer。 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description desktop_session_expired 或 session_expired：会话无效、已到期或已撤销。 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description desktop_scope_forbidden：桌面会话未获编辑授权或提交了禁止修改的字段。Web 仍校验来源和 CSRF。 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description not_found：收藏不存在或不属于当前账号。 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description content_conflict：内容版本变化，details.current_content_version 为当前版本。collection_in_trash：收藏在回收站。idempotency_mismatch：桌面原键所用请求不同。operation_in_progress：相同键仍在处理中。 */
+            409: {
+                headers: {
+                    /** @description operation_in_progress 时建议等待的秒数。 */
+                    "Retry-After"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description collection_purged：桌面请求的本人收藏已登记永久清除。 */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description desktop_document_unsupported：桌面编辑的现有或新正文超出支持范围。unsupported_document 或 validation_failed：请求未通过校验。 */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
                 };
             };
             /** @description 错误码和对应 HTTP 状态见 docs/design/API.md */
@@ -5215,7 +5292,10 @@ export interface operations {
     loginDesktop: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description 本次密码直登明示申请收藏编辑权限。省略时仅为捕获和读取授权。 */
+                "X-Spark-Desktop-Capabilities"?: "collections:edit";
+            };
             path?: never;
             cookie?: never;
         };
@@ -5234,7 +5314,7 @@ export interface operations {
                     "application/json": components["schemas"]["DesktopTokenResult"];
                 };
             };
-            /** @description mixed_credentials 或 unexpected_credentials：客户端须使用请求体凭据。 */
+            /** @description mixed_credentials 或 unexpected_credentials：客户端须使用请求体凭据。 invalid_request：桌面能力请求头无效。 */
             400: {
                 headers: {
                     [name: string]: unknown;

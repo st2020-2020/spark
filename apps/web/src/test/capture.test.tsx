@@ -165,16 +165,72 @@ describe('capture and recall', () => {
     await ui.click(screen.getByRole('button', { name: '保留草稿并退出编辑' }));
     expect(screen.getByText('另一台设备的正文')).toBeVisible();
     await ui.click(screen.getByRole('button', { name: '编辑' }));
-    const overwrite = await screen.findByRole('button', { name: /基于服务器 v2 覆盖提交/ });
+    const overwrite = await screen.findByRole('button', { name: /按以上选择保存（云端 v2）/ });
     expect(write).not.toHaveBeenCalled();
     api.simulateExternalCollectionEdit(id, '再次更新');
+    await ui.click(screen.getByRole('radio', { name: '使用本地正文' }));
     await ui.click(overwrite);
-    await screen.findByRole('button', { name: /基于服务器 v3 覆盖提交/ });
+    await screen.findByRole('button', { name: /按以上选择保存（云端 v3）/ });
     expect(screen.getByDisplayValue('本地用途')).toBeVisible();
     await ui.click(screen.getByRole('button', { name: '放弃本地修改' }));
     expect(screen.getByRole('textbox', { name: '收藏正文编辑器' })).toHaveTextContent('再次更新');
     expect(write).toHaveBeenCalledTimes(1);
     expect((await api.getCollection(id)).content_version).toBe(3);
+  });
+
+  it('asks again after a second conflict and sends only the chosen change against the version on screen', async () => {
+    const id = crypto.randomUUID();
+    const api = await setup('/collections/' + id, async a => {
+      await a.createCollection({ id, manual_title: '封面', document: EMPTY_DOCUMENT,
+        original_url: 'https://example.test/base', intent: '备用', project_ids: [], tag_ids: [], upload_ids: [] }, 'seed');
+    });
+    const ui = userEvent.setup();
+    await ui.click(await screen.findByRole('button', { name: '编辑' }));
+    fireEvent.change(screen.getByLabelText(/可选标题/), { target: { value: '本地标题' } });
+    await ui.clear(screen.getByLabelText('用途说明'));
+    const richDocument: Collection['document'] = { schema_version: 1, content: { type: 'doc', content: [
+      { type: 'paragraph', content: [{ type: 'text', text: '云端重点', marks: [{ type: 'bold' }] }] },
+    ] } };
+    await api.updateCollection(id, { base_content_version: 1, manual_title: '云端初稿', document: richDocument });
+    const write = vi.spyOn(api, 'updateCollection');
+    await ui.click(screen.getByRole('button', { name: '保存修改' }));
+    expect(await screen.findByRole('button', { name: /按以上选择保存（云端 v2/ })).toBeDisabled();
+    expect(screen.getByRole('region', { name: '云端正文' }).querySelector('strong')).toHaveTextContent('云端重点');
+    expect(screen.queryByRole('radio', { name: '使用本地正文' })).toBeNull();
+    await ui.click(screen.getByRole('radio', { name: '使用本地标题' }));
+    await api.updateCollection(id, { base_content_version: 2, manual_title: '云端定稿', original_url: 'https://example.test/final' });
+    await ui.click(screen.getByRole('button', { name: /按以上选择保存（云端 v2/ }));
+    const confirm = await screen.findByRole('button', { name: /按以上选择保存（云端 v3/ });
+    expect(confirm).toBeDisabled();
+    expect(screen.getByRole('heading', { name: /内容版本冲突.*v3/ })).toHaveFocus();
+    expect(screen.getByRole('region', { name: '云端标题' })).toHaveTextContent('云端定稿');
+    await ui.click(screen.getByRole('radio', { name: '保留云端标题' }));
+    await ui.click(confirm);
+    await screen.findByRole('button', { name: '编辑' });
+    expect(write.mock.calls.at(-1)?.[1]).toEqual({ base_content_version: 3, intent: '' });
+    expect(await api.getCollection(id)).toMatchObject({ manual_title: '云端定稿', document: richDocument,
+      original_url: 'https://example.test/final', intent: '' });
+  });
+
+  it('uses the saved revision to identify the actual change in an older edit draft', async () => {
+    const id = crypto.randomUUID();
+    const url = 'https://example.test/legacy';
+    const api = await setup('/collections/' + id, async a => {
+      await a.createCollection({ id, document: EMPTY_DOCUMENT, original_url: url, manual_title: '原题',
+        intent: '', project_ids: [], tag_ids: [], upload_ids: [] }, 'seed');
+      saveDraft((await a.currentSession()).user.id, 'edit:' + id, {
+        baseContentVersion: 1, document: EMPTY_DOCUMENT, originalUrl: url, manualTitle: '原题', intent: '旧草稿用途', keptAttachmentIds: [],
+      });
+      await a.updateCollection(id, { base_content_version: 1, manual_title: '新题' });
+    });
+    const ui = userEvent.setup();
+    await ui.click(await screen.findByRole('button', { name: '编辑' }));
+    expect(await screen.findByRole('group', { name: '标题 · 云端已修改' })).toHaveTextContent('新题');
+    expect(screen.queryByRole('radio', { name: '使用本地标题' })).toBeNull();
+    const write = vi.spyOn(api, 'updateCollection');
+    await ui.click(screen.getByRole('button', { name: /按以上选择保存（云端 v2/ }));
+    await screen.findByRole('button', { name: '编辑' });
+    expect(write.mock.calls[0][1]).toEqual({ base_content_version: 2, intent: '旧草稿用途' });
   });
 
   it('recovers a draft created before association display names were stored', async () => {

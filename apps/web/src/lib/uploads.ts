@@ -165,6 +165,16 @@ function revokePreviewUrl(url: string): void {
   }
 }
 
+function restoreItems(images?: DraftImage[]): PendingUploadItem[] {
+  if (!Array.isArray(images)) return [];
+  return images.slice(0, MAX_ATTACHMENTS_PER_COLLECTION).map(image => ({
+    localId: generateUuid(), name: image.name, size: image.size, uploadId: image.uploadId,
+    restored: true, previewUrl: '', progress: 0, requestKey: '',
+    status: image.uploadId ? 'verifying' : 'failed',
+    error: image.uploadId ? undefined : '上次上传未完成，请移除后重新选择图片。',
+  }));
+}
+
 export function useImageUploader(
   api: SparkApi,
   optionsOrExistingCount: number | UseImageUploaderOptions = 0,
@@ -183,13 +193,7 @@ export function useImageUploader(
   // The composer is keyed by account/project. Only this mount's draft may seed its queue.
   const [initialItems] = useState<PendingUploadItem[]>(() => {
     const images = typeof optionsOrExistingCount === 'object' ? optionsOrExistingCount.draftImages : undefined;
-    if (!Array.isArray(images)) return [];
-    return images.slice(0, MAX_ATTACHMENTS_PER_COLLECTION).map(image => ({
-      localId: generateUuid(), name: image.name, size: image.size, uploadId: image.uploadId,
-      restored: true, previewUrl: '', progress: 0, requestKey: '',
-      status: image.uploadId ? 'verifying' : 'failed',
-      error: image.uploadId ? undefined : '上次上传未完成，请移除后重新选择图片。',
-    }));
+    return restoreItems(images);
   });
   const draftCollectionId = typeof optionsOrExistingCount === 'object' ? optionsOrExistingCount.draftCollectionId : undefined;
   const [items, setItems] = useState<PendingUploadItem[]>(initialItems);
@@ -470,6 +474,13 @@ export function useImageUploader(
     setValidationError(null);
   }, [abortAllControllers]);
 
+  const restoreDraftImages = (images?: DraftImage[]) => {
+    clearAll();
+    const restored = restoreItems(images);
+    setItems(restored);
+    for (const item of restored) if (item.uploadId) void checkRestored(item);
+  };
+
   const clearValidationError = useCallback(() => {
     setValidationError(null);
   }, []);
@@ -492,6 +503,7 @@ export function useImageUploader(
     removeItem,
     moveItem,
     clearAll,
+    restoreDraftImages,
     clearValidationError,
   };
 }

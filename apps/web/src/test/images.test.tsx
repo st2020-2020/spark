@@ -340,6 +340,44 @@ describe('v0.3-T04 multi-image upload & presentation', () => {
     expect(finalImgs.map((img) => img.getAttribute('alt'))).toEqual(['beta.png', 'gamma.png']);
   });
 
+  it('resolves competing image orders from the displayed cloud list and rechecks a ready addition after reload', async () => {
+    const ui = userEvent.setup();
+    const { adapter, unmount } = await loginAsAdmin(ui);
+    const create = vi.spyOn(adapter, 'createCollection');
+    await ui.upload(screen.getByLabelText('选择图片文件'), ['甲.png', '乙.png', '丙.png'].map(name => makeImageFile(name)));
+    await waitForUploadReady('丙.png');
+    await ui.click(screen.getByRole('button', { name: '保存收藏' }));
+    await screen.findByText('共 3 张');
+    const note = await create.mock.results[0].value;
+    const [first, second] = note.attachments;
+    await ui.click(screen.getByRole('link', { name: /查看详情/ }));
+    await ui.click(await screen.findByRole('button', { name: '编辑' }));
+    await ui.click(screen.getByRole('button', { name: '前移已有图片 乙.png' }));
+    const put = vi.spyOn(adapter, 'uploadFileBytes');
+    await ui.upload(screen.getByLabelText('选择新增图片'), makeImageFile('丁.png'));
+    await waitForUploadReady('丁.png');
+    await adapter.updateCollection(note.id, { base_content_version: 1, attachment_ids: [first.id, second.id] });
+    await ui.click(screen.getByRole('button', { name: '保存修改' }));
+    expect(await screen.findByRole('button', { name: /按以上选择保存（云端 v2/ })).toBeDisabled();
+    expect(screen.getByRole('region', { name: '本地已有图片和顺序' })).toHaveTextContent('乙.png甲.png丙.png');
+    unmount();
+
+    const verify = vi.spyOn(adapter, 'getUpload');
+    renderWithAdapter(['/collections/' + note.id], adapter);
+    await ui.click(await screen.findByRole('button', { name: '编辑' }));
+    await waitFor(() => expect(verify).toHaveBeenCalled());
+    await ui.click(await screen.findByRole('button', { name: '按云端图片重新选择顺序和移除项' }));
+    expect(screen.queryByRole('button', { name: '移除已有图片 丙.png' })).toBeNull();
+    await ui.click(screen.getByRole('button', { name: '前移已有图片 乙.png' }));
+    const write = vi.spyOn(adapter, 'updateCollection');
+    await ui.click(screen.getByRole('button', { name: /按以上选择保存（云端 v2/ }));
+    await screen.findByRole('button', { name: '编辑' });
+    expect(write.mock.calls[0][1]).toEqual({ base_content_version: 2, attachment_ids: [second.id, first.id],
+      upload_ids: [verify.mock.calls[0][0]] });
+    expect((await adapter.getCollection(note.id)).attachments.map(a => a.filename)).toEqual(['乙.png', '甲.png', '丁.png']);
+    expect(put).toHaveBeenCalledTimes(1);
+  });
+
   it('isolates pending uploads and upload/attachment ownership across accounts', async () => {
     const user = userEvent.setup();
     const { adapter } = await loginAsAdmin(user);
