@@ -116,21 +116,20 @@ func TestSearchRelevanceUsesDisplayedURLAndImageTitles(t *testing.T) {
 	upload := confirmedImageTestUpload(t, app, uid, objects)
 
 	exactMatches := []struct {
-		id, title string
+		id, title, address string
 	}{
-		{uuid.NewString(), "archive.example.test"},
-		{uuid.NewString(), "2001:db8::37"},
-		{uuid.NewString(), ""},
+		{uuid.NewString(), "archive.example.test", "https://archive.example.test:8443/guide?x=1"},
+		{uuid.NewString(), "2001:db8::37", "https://[2001:db8::37]:8443/guide"},
+		{uuid.NewString(), "mixed.example.test", "HTTPS://mixed.example.test:8443/guide"},
+		{uuid.NewString(), "2001:db8::42", "hTtP://[2001:db8::42]/"},
+		{uuid.NewString(), "", ""},
 	}
 	for i := range exactMatches {
 		req := collectionInput(exactMatches[i].id, "")
 		req["document"] = map[string]any{"schema_version": 1, "content": map[string]any{"type": "doc", "content": []any{map[string]any{"type": "paragraph"}}}}
-		switch i {
-		case 0:
-			req["original_url"] = "https://archive.example.test:8443/guide?x=1"
-		case 1:
-			req["original_url"] = "https://[2001:db8::37]:8443/guide"
-		case 2:
+		if address := exactMatches[i].address; address != "" {
+			req["original_url"] = address
+		} else {
 			req["upload_ids"] = []string{upload}
 		}
 		saved := owner.do("POST", "/collections", req, uuid.NewString()).want(t, 201)
