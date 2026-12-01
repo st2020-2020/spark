@@ -158,7 +158,6 @@ func (s *Server) findCollections(c *gin.Context, q querier, terms []string, tota
 		add("c.created_at < $%d::timestamptz", roundUpToMicrosecond(toTime))
 	}
 
-	title := `COALESCE(NULLIF(c.manual_title,''),NULLIF(` + collectionGeneratedTitle + `,''),NULLIF(c.plain_text,''),c.original_url)`
 	projection, source := collectionJSON, " FROM collections c "
 	relevance := len(terms) != 0 && c.Query("sort") == "relevance"
 	order := "c.created_at DESC,c.id DESC"
@@ -181,15 +180,12 @@ func (s *Server) findCollections(c *gin.Context, q querier, terms []string, tota
 			 WHERE (n.user_id,n.collection_id)=(c.user_id,c.id) AND n.state<>'removed'
 			   AND a.removed_at IS NULL AND c.deleted_at IS NULL
 			) notes ON true `
-		if relevance {
-			source += "CROSS JOIN LATERAL (SELECT " + searchDisplayTitle + " AS title) display "
-			title = "display.title"
-		}
+		source += "CROSS JOIN LATERAL (SELECT " + searchDisplayTitle + " AS title) display "
 		var scores []string
 		for _, term := range terms {
 			args = append(args, term, tagKey(term))
 			n := len(args) - 1
-			titleHit := fmt.Sprintf("strpos(lower(%s),$%d)>0", title, n)
+			titleHit := fmt.Sprintf("strpos(lower(display.title),$%d)>0", n)
 			tagHit := fmt.Sprintf(`EXISTS(SELECT FROM collection_tags ct JOIN tags t ON (t.user_id,t.id)=(ct.user_id,ct.tag_id)
 				WHERE (ct.user_id,ct.collection_id)=(c.user_id,c.id) AND ct.decision<>'rejected'
 				  AND strpos(t.normalized_name,$%d)>0)`, n+1)

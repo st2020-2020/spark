@@ -23,7 +23,8 @@ type documentNode struct {
 	} `json:"marks"`
 }
 
-var urlInText = regexp.MustCompile(`https?://[^\s<>]+`)
+// Match the whitespace boundaries used by the Web editor for unmarked links.
+var urlInText = regexp.MustCompile(`https?://[^[:space:]\p{Z}\x{FEFF}<>]+`)
 
 func validURL(raw string) bool {
 	if raw == "" || utf8.RuneCountInString(raw) > 4096 {

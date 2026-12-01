@@ -160,5 +160,11 @@ func TestSearchRelevanceUsesDisplayedURLAndImageTitles(t *testing.T) {
 			item["snippets"].([]any)[0].(map[string]any)["field"] != "title" {
 			t.Fatalf("display title %q did not outrank the body match: %v", match.title, item)
 		}
+		for _, sort := range []string{"", "&sort=recent"} {
+			recent := owner.do("GET", "/search?q="+url.QueryEscape(match.title)+sort, nil, "").want(t, 200)["items"].([]any)
+			if len(recent) != 2 || recent[1].(map[string]any)["collection"].(map[string]any)["id"] != match.id {
+				t.Fatalf("recent search lost the older title %q: %v", match.title, recent)
+			}
+		}
 	}
 }

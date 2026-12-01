@@ -65,3 +65,20 @@ func TestCollectionURLLookupIsPrivateExactAndReadOnly(t *testing.T) {
 	owner.do("POST", route+"?original_url="+url.QueryEscape(original), body, "").want(t, 400)
 	owner.do("POST", route, map[string]string{"original_url": "file:///synthetic"}, "").want(t, 422)
 }
+
+func TestSavedPlainTextURLCanBeLookedUpBeforeChineseProse(t *testing.T) {
+	app, base := testBackend(t)
+	owner := imageTestAccount(t, app, base, "lookup-prose")
+	const address = "https://example.test/guide?q=%2F#section"
+	id := uuid.NewString()
+	note := collectionInput(id, "阅读 "+address+"\u3000下周讨论")
+	note["manual_title"] = "参考资料"
+	saved := owner.do("POST", "/collections", note, uuid.NewString()).want(t, 201)
+	if saved["original_url"] != address {
+		t.Fatalf("saved URL = %v, want %s", saved["original_url"], address)
+	}
+	match := owner.do("POST", "/collections/lookup-url", map[string]string{"original_url": address}, "").want(t, 200)
+	if !equalJSON(match["collection"], map[string]string{"id": id, "title": "参考资料"}) {
+		t.Fatalf("could not find saved URL: %v", match)
+	}
+}
