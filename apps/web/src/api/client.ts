@@ -56,6 +56,7 @@ import type {
   ResourceCondition,
   RevisionPage,
   SearchCollectionsQuery,
+  LookupUrlResult,
   SearchPage,
   SessionList,
   SessionResult,
@@ -179,6 +180,7 @@ export interface SparkApi {
   getExtractions(id: string): Promise<ExtractionList>;
   refreshUrlExtraction(id: string, idempotencyKey: string): Promise<Extraction>;
   listRevisions(id: string, query?: { cursor?: string; limit?: number }): Promise<RevisionPage>;
+  lookupCollectionUrl(originalUrl: string, signal?: AbortSignal): Promise<LookupUrlResult>;
   searchCollections(query: SearchCollectionsQuery, signal?: AbortSignal): Promise<SearchPage>;
 
   previewInviteImport(body: InvitePreviewRequest, idempotencyKey: string): Promise<InvitePreview>;
@@ -674,6 +676,9 @@ export function createRealApiClient(): SparkApi {
         'GET',
         `/collections/${encodeURIComponent(id)}/revisions${buildQuery(query)}`,
       ),
+    lookupCollectionUrl: (originalUrl, signal) => request<LookupUrlResult>('POST', '/collections/lookup-url', {
+      body: { original_url: originalUrl }, requiresCsrf: true, notifyUnauthorized: false, signal,
+    }),
     searchCollections: (query, signal) =>
       request<SearchPage>('GET', `/search${buildQuery(query)}`, { signal }),
 

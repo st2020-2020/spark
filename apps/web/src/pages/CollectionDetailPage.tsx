@@ -48,6 +48,7 @@ import { MentionPicker, type MentionChoice } from '../components/MentionPicker';
 import { CollectionTags } from '../components/Tags';
 import { CollectionThreadTimeline } from '../components/CollectionThreadTimeline';
 import { ImageNotes } from '../components/ImageNotes';
+import { SavedUrlHint } from '../components/SavedUrlHint';
 import { ShareCard } from '../components/ShareCard';
 import { useApi } from '../context/ApiContext';
 import { useAuth } from '../context/AuthContext';
@@ -55,6 +56,7 @@ import { useFollowUp } from '../context/FollowUpContext';
 import { useToast } from '../context/ToastContext';
 import {
   MAX_TEXT_AND_INTENT_CHARS,
+  extractFirstHttpUrl,
   countUnicodeChars,
   derivePlainText,
   inspectSparkDocumentSupport,
@@ -1792,6 +1794,7 @@ export function CollectionDetailPage() {
                     setEditDraft((d) => (d ? { ...d, originalUrl: e.target.value } : d))
                   }
                 />
+                <SavedUrlHint currentId={collection.id} url={editDraft.originalUrl.trim() || extractFirstHttpUrl(editDraft.document)} />
               </div>
 
               <div className="sp-field">

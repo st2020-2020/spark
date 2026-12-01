@@ -323,7 +323,9 @@ export function createDocumentFromPlainText(text: string): SparkDocument {
   };
 }
 
-const URL_IN_TEXT_RE = /https?:\/\/[^\s<>"'()]+/i;
+// Match the save endpoint’s plain-text URL boundaries. An explicit link mark stays exact.
+const URL_IN_TEXT_RE = /https?:\/\/[^\s<>]+/g;
+const TRAILING_PROSE = /[.,;!?，。；！？）)\]}》"']+$/u;
 
 export function extractFirstHttpUrl(doc: SparkDocument): string | undefined {
   let found: string | undefined;
@@ -339,10 +341,12 @@ export function extractFirstHttpUrl(doc: SparkDocument): string | undefined {
               found = linkMark.attrs.href;
               return;
             }
-            const match = inline.text.match(URL_IN_TEXT_RE);
-            if (match && isValidHttpUrl(match[0])) {
-              found = match[0];
-              return;
+            for (const [raw] of inline.text.matchAll(URL_IN_TEXT_RE)) {
+              const url = raw.replace(TRAILING_PROSE, '');
+              if (isValidHttpUrl(url)) {
+                found = url;
+                return;
+              }
             }
           }
         }

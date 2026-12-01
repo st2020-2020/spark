@@ -1,5 +1,5 @@
 import { useEffect, useId, useState, type ReactNode } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { Check, FileText, Hash, Monitor, Moon, Palette, Search, Sun } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
@@ -11,11 +11,14 @@ import { useRecordOpened } from './CollectionLink';
 import { confirmLeavingImageDraft } from '../lib/drafts';
 import { projectToneClass } from '../lib/projectTone';
 import { Modal } from './Modal';
+import { collectionFilters } from '../lib/collectionFilters';
+import { searchFieldLabel } from '../lib/format';
 import { HighlightText } from './StateBlocks';
 
 interface CommandOption {
   ariaLabel: string;
   content: ReactNode;
+  descriptionId?: string;
   run: () => void;
 }
 
@@ -32,6 +35,9 @@ export function CommandPalette({
   const { user, saveAppearance, appearancePending } = useAuth();
   const { pushToast } = useToast();
   const navigate = useNavigate();
+  const location = useLocation();
+  const params = new URLSearchParams(location.pathname === '/collections' ? location.search : '');
+  const filters = collectionFilters(params);
   const opened = useRecordOpened();
   const list = useId();
   const [text, setText] = useState(initialQuery);
@@ -67,9 +73,9 @@ export function CommandPalette({
     enabled: open && (isTagQuery || Boolean(tagSearchTerm)),
   });
   const collections = useQuery({
-    queryKey: ['collections-command', user?.id, contentSearchTerm],
+    queryKey: ['collections-command', user?.id, contentSearchTerm, filters],
     queryFn: ({ signal }) =>
-      api.searchCollections({ q: contentSearchTerm, scope: 'active', limit: 5 }, signal),
+      api.searchCollections({ q: contentSearchTerm, sort: 'relevance', scope: 'active', ...filters, limit: 5 }, signal),
     enabled: open && !isTagQuery && Boolean(contentSearchTerm),
   });
 
@@ -99,20 +105,29 @@ export function CommandPalette({
             <span className="sp-command-row-main sp-truncate">{searchLabel}</span>
           </>
         ),
-        run: () => go(term ? '/collections?q=' + encodeURIComponent(term) : '/collections?focus=search'),
+        run: () => {
+          params.delete('sort');
+          params.delete('focus');
+          if (term) params.set('q', term);
+          else { params.delete('q'); params.set('focus', 'search'); }
+          go('/collections?' + params.toString(), undefined, location.pathname === '/collections' ? location.state : undefined);
+        },
       }];
   if (term === q && !composing) {
     if (!termIsTag) {
-      for (const { collection } of collections.data?.items ?? []) {
+      for (const { collection, snippets } of collections.data?.items ?? []) {
+        const snippet = snippets.find(hit => hit.field !== 'title') ?? snippets[0];
         const label = '收藏 · ' + collection.display_title;
+        const descriptionId = snippet ? list + '-snippet-' + collection.id : undefined;
         options.push({
           ariaLabel: label,
+          descriptionId,
           content: (
             <>
               <FileText size={15} strokeWidth={2} className="sp-command-row-icon" aria-hidden="true" />
-              <span className="sp-command-row-main sp-truncate">
-                <span className="sp-command-row-meta">收藏 · </span>
-                <HighlightText text={collection.display_title} query={term} />
+              <span className="sp-command-hit">
+                <span className="sp-truncate"><span className="sp-command-row-meta">收藏 · </span><HighlightText text={collection.display_title} query={term} /></span>
+                {snippet && <small id={descriptionId} className="sp-command-row-meta sp-truncate">{searchFieldLabel(snippet.field)} · <HighlightText text={snippet.text} query={term} /></small>}
               </span>
             </>
           ),
@@ -219,7 +234,7 @@ export function CommandPalette({
       }} />
     <div className="sp-command-list" role="listbox" id={list} aria-label="可用命令">
       {options.map((o,i) => <button key={i} type="button" role="option" aria-selected={i === active}
-        aria-label={o.ariaLabel}
+        aria-label={o.ariaLabel} aria-describedby={o.descriptionId}
         id={list + '-' + i} tabIndex={-1} disabled={appearancePending} onMouseDown={e => e.preventDefault()}
         onClick={o.run}>{o.content}</button>)}
     </div>

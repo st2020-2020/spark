@@ -546,6 +546,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/collections/lookup-url": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 查询本人最近收藏的同一网址
+         * @description 只读查询。移除输入首尾空白后精确比较原始网址，保留路径、查询参数和片段。仅查本人活跃收藏，无匹配时 collection 为 null。
+         */
+        post: operations["lookupCollectionURL"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/collections/{id}": {
         parameters: {
             query?: never;
@@ -1264,6 +1284,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/sync/changes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 读取当前桌面账号的收藏变更
+         * @description 省略游标时取得当前高水位，changes 为空，has_more 为 false。携带游标时按账号变更序列推进。只有当前活跃收藏携带摘要；删除只返回标识和资源版本。页面可以没有收藏变更但仍推进游标。同一收藏可跨页出现。
+         */
+        get: operations["listSyncChanges"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1927,6 +1967,34 @@ export interface components {
         SearchPage: {
             items: components["schemas"]["SearchHit"][];
             next_cursor?: string;
+        };
+        CollectionURLLookupRequest: {
+            /** @description 原始 HTTP(S) 网址，去除首尾空白后为 1 至 4096 个字符。 */
+            original_url: string;
+        };
+        CollectionURLLookupResult: {
+            collection: {
+                /** Format: uuid */
+                id: string;
+                title: string;
+            } | null;
+        };
+        SyncChange: {
+            /** Format: uuid */
+            id: string;
+            /** Format: int64 */
+            resource_version: number;
+            /** @enum {string} */
+            action: "upsert" | "delete";
+            /** @description 仅 upsert 提供当前 CollectionSummary。其 ID 和资源版本与本条一致。 */
+            collection?: components["schemas"]["CollectionSummary"];
+        };
+        SyncChangesPage: {
+            changes: components["schemas"]["SyncChange"][];
+            /** @description 本页处理后的账号游标；应与本页变更一起保存。 */
+            cursor: string;
+            /** @description 还有当前快照中的后续变更序列需要继续读取。 */
+            has_more: boolean;
         };
         TagPage: {
             items: components["schemas"]["Tag"][];
@@ -3472,6 +3540,69 @@ export interface operations {
             };
         };
     };
+    lookupCollectionURL: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description 会话 CSRF 令牌 */
+                "X-CSRF-Token": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CollectionURLLookupRequest"];
+            };
+        };
+        responses: {
+            /** @description 查询成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CollectionURLLookupResult"];
+                };
+            };
+            /** @description 需要有效的 Web 会话。 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description 请求未通过同源或 CSRF 校验。 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description 输入不是受支持的 HTTP(S) 网址。 */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description 错误码和对应 HTTP 状态见 docs/design/API.md */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
     getCollection: {
         parameters: {
             query?: never;
@@ -4307,6 +4438,8 @@ export interface operations {
                 /** @description 收藏创建时间上界（不包含，RFC3339）。日历日期可直接使用对应 ActivityDay.created_to。 */
                 created_to?: string;
                 q: string;
+                /** @description relevance 按完整标题、标题和标签、其他文本命中排序，同分按创建时间与 ID 倒序。recent 按创建时间与 ID 倒序。省略等同 recent。 */
+                sort?: "relevance" | "recent";
             };
             header?: never;
             path?: never;
@@ -5344,6 +5477,67 @@ export interface operations {
             };
             /** @description desktop_session_expired：桌面未连接、已到期或已撤销。 */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description 错误码和对应 HTTP 状态见 docs/design/API.md */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    listSyncChanges: {
+        parameters: {
+            query?: {
+                /** @description 账号绑定的不透明游标。首次同步或重建时省略。 */
+                cursor?: string;
+                /** @description 本页检查的变更序列条数上限，包含其他资源的变更。 */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 带后续游标的变更页 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SyncChangesPage"];
+                };
+            };
+            /** @description invalid_cursor：无效或不属于此账号的游标。mixed_credentials：Cookie 与 Authorization 混用。无效分页参数返回 invalid_request。 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description desktop_session_expired：桌面未连接、已到期、已撤销或账号不可用。 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description sync_cursor_expired：游标已过期或历史不再连续，需要重建本地摘要。 */
+            410: {
                 headers: {
                     [name: string]: unknown;
                 };
