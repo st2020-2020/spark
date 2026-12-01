@@ -224,8 +224,24 @@ interface RequestOptions {
   notifyUnauthorized?: boolean;
 }
 
+function waitForVisible(signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const finish = () => {
+      if (!signal?.aborted && document.visibilityState === 'hidden') return;
+      document.removeEventListener('visibilitychange', finish);
+      signal?.removeEventListener('abort', finish);
+      if (signal?.aborted) reject(new DOMException('请求已取消', 'AbortError'));
+      else resolve();
+    };
+    document.addEventListener('visibilitychange', finish);
+    signal?.addEventListener('abort', finish, { once: true });
+    finish();
+  });
+}
+
 export function createRealApiClient(): SparkApi {
   let csrfToken: string | null = null;
+  let sessionCheck: Promise<SessionResult> | null = null;
   let unauthorizedHandler: (() => void) | null = null;
 
   async function fetchResponse(
@@ -234,6 +250,21 @@ export function createRealApiClient(): SparkApi {
     options?: RequestOptions,
   ): Promise<Response> {
     const requestSession = csrfToken;
+    // A debounced search or paused query can wake up during cookie verification.
+    const privateRequest = requestSession && !path.startsWith('/auth/') && !path.startsWith('/health/');
+    if (privateRequest && (method === 'GET' || path === '/collections/lookup-url') &&
+        document.visibilityState === 'hidden') {
+      await waitForVisible(options?.signal);
+      if (requestSession !== csrfToken) throw new DOMException('会话已更改', 'AbortError');
+    }
+    const check = sessionCheck;
+    if (privateRequest && check) {
+      const verified = await check;
+      if (requestSession !== verified.csrf_token || csrfToken !== requestSession ||
+          (sessionCheck && sessionCheck !== check) || options?.signal?.aborted) {
+        throw new DOMException('会话已更改', 'AbortError');
+      }
+    }
     const headers: Record<string, string> = {};
     if (options?.body !== undefined) {
       headers['Content-Type'] = 'application/json';
@@ -312,6 +343,7 @@ export function createRealApiClient(): SparkApi {
     isTestAdapter: false,
 
     setCsrfToken(token) {
+      sessionCheck = null;
       csrfToken = token;
     },
 
@@ -403,13 +435,9 @@ export function createRealApiClient(): SparkApi {
       if (csrfToken === requestSession) csrfToken = null;
     },
 
-    currentSession: async () => {
-      const requestSession = csrfToken;
-      const session = await request<SessionResult>('GET', '/auth/session', {
-        notifyUnauthorized: false,
-      });
-      if (csrfToken === requestSession) csrfToken = session.csrf_token;
-      return session;
+    currentSession: () => {
+      sessionCheck = request<SessionResult>('GET', '/auth/session', { notifyUnauthorized: false });
+      return sessionCheck;
     },
 
     getActivity: (query, signal) => request<ActivityResult>('GET', `/me/activity${buildQuery(query)}`, { signal }),

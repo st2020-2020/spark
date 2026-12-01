@@ -7,6 +7,7 @@ import {
   useState,
   type ReactNode,
 } from 'react';
+import { Navigate, useLocation } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import type { LoginRequest, RegisterRequest, SessionResult, User } from '../api/types';
 import { isApiErrorCode } from '../api/errors';
@@ -42,6 +43,12 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const api = useApi();
+  const location = useLocation();
+  const [returnToInbox, setReturnToInbox] = useState(false);
+  const atInbox = location.pathname === '/inbox' && !location.search && !location.hash && location.state == null;
+  useEffect(() => {
+    if (returnToInbox && atInbox) setReturnToInbox(false);
+  }, [returnToInbox, atInbox]);
   const { pushToast, clearAllToasts } = useToast();
   const activeToken = useRef<string | null>(null);
   const exitingToken = useRef<string | null>(null);
@@ -76,7 +83,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         appearanceRequest.current = null;
         setAppearancePending(false);
         clearAllToasts();
+        // Removing queries also cancels their retryers and discards in-flight results.
         queryClient.clear();
+        setReturnToInbox(true);
       }
       if (currentUserIdRef.current !== session.user.id) {
         advanceAuthSession(session.user.id);
@@ -104,6 +113,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     (message: string | null = null) => {
       sessionGeneration.current += 1;
       currentUserIdRef.current = null;
+      setReturnToInbox(false);
       advanceAuthSession(null);
       clearAllToasts();
       activeToken.current = null;
@@ -141,7 +151,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [api, clearSessionState]);
 
   const refreshSession = useCallback(async () => {
-    const generation = sessionGeneration.current;
+    const generation = ++sessionGeneration.current;
     try {
       const session = await api.currentSession();
       if (generation !== sessionGeneration.current) return null;
@@ -266,7 +276,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         applyAiPreferences, saveAppearance, appearancePending,
       }}
     >
-      {children}
+      {returnToInbox && !atInbox ? <Navigate to="/inbox" replace state={null} /> : children}
     </AuthContext.Provider>
   );
 }

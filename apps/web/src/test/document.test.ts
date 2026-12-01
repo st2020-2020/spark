@@ -42,6 +42,7 @@ describe('document protocol v1', () => {
     const url = 'https://example.test/(a)/post?b=2&a=1#ref';
     const doc = createDocumentFromPlainText('网址 https://user:pass@example.test/ 或 ' + url + '。');
     expect(extractFirstHttpUrl(doc)).toBe(url);
+    expect(extractFirstHttpUrl(createDocumentFromPlainText(url + '\u3000续正文'))).toBe(url);
   });
 
   it('strips extra TipTap attributes from highlight and link marks', () => {

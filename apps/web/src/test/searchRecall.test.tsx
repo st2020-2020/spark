@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, useLocation } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
 import { createRealApiClient } from '../api/client';
 import { AppProviders, AppRoutes } from '../App';
@@ -54,6 +54,111 @@ describe('search and URL recall', () => {
     expect(results[0]).toHaveAccessibleName('收藏 · 潮汐');
     expect(results[1]).toHaveTextContent('观测潮汐与潮位');
     expect(search.mock.calls.at(-1)?.[0]).toMatchObject({ sort: 'relevance', type: 'text', read: false, project_id: p.id, limit: 5 });
+  });
+
+  it('verifies the cookie before resuming search or handling a reconnected stream, and drops the old private route', async () => {
+    const api = await admin();
+    await note(api, '仅 A 的目标', '私人检索词 A 片段');
+    const subscribe = vi.spyOn(api, 'subscribeOrganizationEvents');
+    const search = vi.spyOn(api, 'searchCollections');
+    function Address() {
+      const location = useLocation();
+      return <output aria-label="当前地址">{location.pathname + location.search + location.hash}</output>;
+    }
+    render(<MemoryRouter initialEntries={['/collections?q=私人检索词&type=text#A']}>
+      <AppProviders api={api}><AppRoutes /><Address /></AppProviders>
+    </MemoryRouter>);
+    await screen.findByRole('article', { name: '仅 A 的目标' });
+    const stream = subscribe.mock.calls[0][0];
+    search.mockClear();
+    await act(async () => document.dispatchEvent(new Event('visibilitychange')));
+    await waitFor(() => expect(search).toHaveBeenCalledWith(
+      expect.objectContaining({ q: '私人检索词', type: 'text' }), expect.any(AbortSignal),
+    ));
+    expect(screen.getByRole('article', { name: '仅 A 的目标' })).toBeVisible();
+    const email = 'two-tabs@example.test';
+    const { challenge_id } = await api.sendVerification({ email, purpose: 'register' });
+    const b = await api.register({ email, password: 'SyntheticB123!', invite_code: 'SPARK-TEST-0002', challenge_id,
+      verification_code: api.getLastVerificationCode(email)! });
+    const other = await note(api, '仅 B 的目标', '私人检索词 B 片段');
+    let release!: () => void;
+    const session = vi.spyOn(api, 'currentSession').mockImplementation(() => new Promise(resolve => {
+      release = () => resolve(b);
+    }));
+    const detail = vi.spyOn(api, 'getCollection');
+    search.mockClear();
+    await act(async () => {
+      document.dispatchEvent(new Event('visibilitychange'));
+      stream.onReady?.();
+      window.dispatchEvent(new Event('online'));
+      stream.onOrganization?.({ collection_id: other.id, status: 'succeeded', has_suggestion: true });
+    });
+    expect(session).toHaveBeenCalled();
+    expect(search).not.toHaveBeenCalled();
+    expect(detail).not.toHaveBeenCalled();
+    expect(screen.queryByText('有一条收藏的项目建议待确认')).toBeNull();
+    expect(screen.queryByRole('article', { name: '仅 B 的目标' })).toBeNull();
+    await act(async () => release());
+    await screen.findByRole('heading', { name: '收件箱' });
+    expect(screen.getByLabelText('当前地址')).toHaveTextContent(/^\/inbox$/);
+    expect(search).not.toHaveBeenCalled();
+    expect(screen.queryByRole('article', { name: '仅 A 的目标' })).toBeNull();
+  });
+
+  it('holds a newly typed search at the transport until the cookie is verified', async () => {
+    const client = createRealApiClient();
+    client.setCsrfToken('token-A');
+    let reply!: (response: Response) => void;
+    const fetch = vi.spyOn(globalThis, 'fetch').mockImplementationOnce(() => new Promise(resolve => { reply = resolve; }));
+    try {
+      const visibility = vi.spyOn(document, 'visibilityState', 'get');
+      visibility.mockReturnValue('hidden');
+      const search = client.searchCollections({ q: '仍在输入的 A 私有词' });
+      expect(fetch).not.toHaveBeenCalled();
+      const verification = client.currentSession();
+      visibility.mockRestore();
+      document.dispatchEvent(new Event('visibilitychange'));
+      await Promise.resolve();
+      expect(fetch).toHaveBeenCalledTimes(1);
+      reply(Response.json({ csrf_token: 'token-B', user: { id: 'B' } }));
+      await verification;
+      await expect(search).rejects.toMatchObject({ name: 'AbortError' });
+      expect(fetch).toHaveBeenCalledTimes(1);
+    } finally { fetch.mockRestore(); }
+  });
+
+  it('preserves the open draft on same-account resume and restores only the new account’s draft on switch', async () => {
+    const api = await admin();
+    const a = await api.currentSession();
+    await api.updatePreferences({ palette: 'matcha', theme: 'dark' });
+    mount(api, '/inbox');
+    const editor = () => within(screen.getByRole('region', { name: '快速收集' })).getByRole('textbox', { name: '收藏正文编辑器' });
+    await screen.findByRole('region', { name: '快速收集' });
+    fireEvent.focus(editor());
+    fireEvent.paste(editor(), { clipboardData: { types: ['text/plain'], getData: () => '仅 A 的草稿' } });
+    const read = api.currentSession.bind(api);
+    const session = vi.spyOn(api, 'currentSession');
+    let release!: () => void;
+    session.mockImplementationOnce(() => new Promise(resolve => { release = () => resolve(read()); }));
+    await act(async () => document.dispatchEvent(new Event('visibilitychange')));
+    await act(async () => release());
+    expect(editor()).toHaveTextContent('仅 A 的草稿');
+    expect(document.documentElement.dataset.palette).toBe('matcha');
+
+    const email = 'draft-owner@example.test';
+    const { challenge_id } = await api.sendVerification({ email, purpose: 'register' });
+    const b = await api.register({ email, password: 'SyntheticB123!', invite_code: 'SPARK-TEST-0002', challenge_id,
+      verification_code: api.getLastVerificationCode(email)! });
+    session.mockImplementationOnce(() => new Promise(resolve => { release = () => resolve(b); }));
+    await act(async () => document.dispatchEvent(new Event('visibilitychange')));
+    await act(async () => release());
+    await waitFor(() => expect(editor()).not.toHaveTextContent('仅 A 的草稿'));
+    fireEvent.focus(editor());
+    fireEvent.paste(editor(), { clipboardData: { types: ['text/plain'], getData: () => '仅 B 的草稿' } });
+    await api.login({ email: a.user.email, password: 'SparkAdmin1234!' });
+    await act(async () => document.dispatchEvent(new Event('visibilitychange')));
+    await waitFor(() => expect(editor()).toHaveTextContent('仅 A 的草稿'));
+    expect(editor()).not.toHaveTextContent('仅 B 的草稿');
   });
 
   it('offers the exact saved URL in a separate tab while the current draft can still be saved', async () => {

@@ -9,6 +9,7 @@ import {
 import { useLocation, useNavigate } from 'react-router-dom';
 import { type InfiniteData, useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
 import type { Collection, CollectionPage, CollectionSummary, OrganizationEvent, SearchHit } from '../api/types';
+import { captureAuthSession, isSameAuthSession } from '../lib/authSession';
 import { useRecordOpened } from '../components/CollectionLink';
 import { isOrganizationActiveStatus, pendingSuggestionKey, pendingSuggestionOptions } from '../lib/organization';
 import { useApi } from './ApiContext';
@@ -93,8 +94,8 @@ export function OrganizationEventsProvider({ children }: { children: ReactNode }
     void queryClient.invalidateQueries({ queryKey: ['project'] });
     void queryClient.invalidateQueries({ queryKey: ['me', 'usage'], refetchType: 'active' });
     void queryClient.invalidateQueries({ queryKey: ['me', 'image-analysis'], refetchType: 'active' });
-    void refreshSession();
-  }, [queryClient, refreshSession]);
+    void queryClient.invalidateQueries({ queryKey: ['collections-command'], refetchType: 'active' });
+  }, [queryClient]);
 
   const markSuggestionPromptHandled = useCallback((collectionId: string) => {
     notifiedSuggestionsRef.current.add(collectionId);
@@ -126,6 +127,9 @@ export function OrganizationEventsProvider({ children }: { children: ReactNode }
 
   const handleOrganizationEvent = useCallback(
     (event: OrganizationEvent) => {
+      const generation = subscriptionGeneration.current;
+      const owner = captureAuthSession();
+      const isCurrent = () => subscriptionGeneration.current === generation && isSameAuthSession(owner);
       applyEventStatusToCaches(event);
 
       const detailKey = ['collection', event.collection_id];
@@ -138,7 +142,9 @@ export function OrganizationEventsProvider({ children }: { children: ReactNode }
       const fetching = queryClient.isFetching(pendingFilter) > 0;
       if (!pending && fetching) {
         // Invalidation alone reuses the first request while it is still in flight.
-        void queryClient.cancelQueries(pendingFilter).then(() => queryClient.invalidateQueries(pendingFilter));
+        void queryClient.cancelQueries(pendingFilter).then(() => {
+          if (isCurrent()) return queryClient.invalidateQueries(pendingFilter);
+        });
       } else if (event.has_suggestion || loaded.some(item => item.id === event.collection_id) ||
           (pending?.pages[0].total ?? 0) > loaded.length || fetching) {
         void queryClient.invalidateQueries(pendingFilter);
@@ -158,13 +164,12 @@ export function OrganizationEventsProvider({ children }: { children: ReactNode }
           if (row) summaryOf(row).projects.forEach(p => { if (p.decision === 'auto') autoProjects.add(p.project_id); });
         }
       }
-      const generation = subscriptionGeneration.current;
       void queryClient.cancelQueries({ queryKey: detailKey, exact: true }).then(() => {
-        if (subscriptionGeneration.current !== generation) return undefined;
+        if (!isCurrent()) return undefined;
         return queryClient.fetchQuery({ queryKey: detailKey, queryFn: ({ signal }) => api.getCollection(event.collection_id, signal) });
       })
         .then((fresh) => {
-          if (!fresh || subscriptionGeneration.current !== generation) return;
+          if (!fresh || !isCurrent()) return;
           fresh.projects.forEach(p => { if (p.decision === 'auto') autoProjects.add(p.project_id); });
           if (autoProjects.size || ['created', 'linked'].includes(fresh.organization.image_archive_status ?? '')) {
             void queryClient.invalidateQueries({ queryKey: ['projects'] });
@@ -258,6 +263,20 @@ export function OrganizationEventsProvider({ children }: { children: ReactNode }
     notifiedSuggestionsRef.current.clear();
     lastSyncAtRef.current = 0;
     sessionCheckedOnCloseRef.current = false;
+    const owner = captureAuthSession();
+    let checking: ReturnType<typeof refreshSession> | undefined;
+    function afterVerification(action?: () => void) {
+      if (!isSameAuthSession(owner) || document.visibilityState === 'hidden') return;
+      const generation = subscriptionGeneration.current;
+      const request = checking ??= refreshSessionRef.current();
+      void request.then(session => {
+        if (session?.user.id === owner.userId && isSameAuthSession(owner) &&
+            generation === subscriptionGeneration.current) action?.();
+      }).finally(() => {
+        if (checking === request) checking = undefined;
+      });
+    }
+
     const connectStartedAt = Date.now();
     let initialReadySeen = false;
 
@@ -271,43 +290,53 @@ export function OrganizationEventsProvider({ children }: { children: ReactNode }
             return;
           }
         }
-        syncViewsRef.current();
+        afterVerification(syncViewsRef.current);
       },
-      onOrganization: (event) => {
-        handleEventRef.current(event);
-      },
+      onOrganization: event => afterVerification(() => handleEventRef.current(event)),
       onError: () => {
-        if (!sessionCheckedOnCloseRef.current) {
+        if (!sessionCheckedOnCloseRef.current && navigator.onLine !== false) {
           sessionCheckedOnCloseRef.current = true;
-          if (typeof navigator === 'undefined' || navigator.onLine !== false) {
-            void refreshSessionRef.current();
-          }
+          afterVerification();
         }
       },
     });
 
-    const handleVisibilityChange = () => {
-      if (document.visibilityState === 'visible') {
+    const suspend = () => {
+      subscriptionGeneration.current += 1;
+      checking = undefined;
+      lastSyncAtRef.current = 0;
+      void queryClient.cancelQueries();
+    };
+    const resume = (event: Event) => {
+      // Cancel paused retries before TanStack's focus/online handlers can resume them.
+      void queryClient.cancelQueries({ fetchStatus: 'paused' });
+      afterVerification(() => {
         syncViewsRef.current();
-      }
+        void queryClient.refetchQueries({
+          type: 'active', stale: true,
+          predicate: query => event.type === 'online' || query.state.data === undefined,
+        }, { cancelRefetch: false });
+      });
+    };
+    const visibilityChanged = (event: Event) => {
+      if (document.visibilityState === 'visible') resume(event);
+      else suspend();
     };
 
-    const handleOnline = () => {
-      syncViewsRef.current();
-    };
-
-    document.addEventListener('visibilitychange', handleVisibilityChange);
-    window.addEventListener('online', handleOnline);
+    document.addEventListener('visibilitychange', visibilityChanged, true);
+    window.addEventListener('offline', suspend);
+    window.addEventListener('online', resume, true);
 
     return () => {
       subscriptionGeneration.current += 1;
       notifiedSuggestionsRef.current.clear();
       lastSyncAtRef.current = 0;
       unsubscribe();
-      document.removeEventListener('visibilitychange', handleVisibilityChange);
-      window.removeEventListener('online', handleOnline);
+      document.removeEventListener('visibilitychange', visibilityChanged, true);
+      window.removeEventListener('offline', suspend);
+      window.removeEventListener('online', resume, true);
     };
-  }, [api, user?.id]);
+  }, [api, queryClient, user?.id]);
 
   const pendingSuggestions = pendingSuggestionsQuery.data?.pages[0]?.items ?? [];
   const pendingSuggestionsCount =
