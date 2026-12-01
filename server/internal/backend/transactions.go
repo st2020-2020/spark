@@ -98,9 +98,18 @@ func (s *Server) idempotentWithReplay(c *gin.Context, request any, status int, w
 	return result, nil
 }
 
-// Project/tag edits can change the displayed associations of active
-// collections without changing their stored decisions. The caller holds the
-// account write lock. linkedCollections is a SQL fragment from the caller.
+// Publish a change in derived collection data while holding the account lock.
+func recordCollectionUpdate(ctx context.Context, tx pgx.Tx, uid, id string) error {
+	var version int64
+	if err := tx.QueryRow(ctx, `UPDATE collections SET resource_version=resource_version+1,updated_at=now()
+		WHERE user_id=$1 AND id=$2 RETURNING resource_version`, uid, id).Scan(&version); err != nil {
+		return err
+	}
+	return record(ctx, tx, uid, "collection", id, version)
+}
+
+// Displayed associations can change independently of stored decisions. The
+// caller holds the account write lock and supplies the linkedCollections SQL.
 func recordCollectionSummaryUpdates(ctx context.Context, tx pgx.Tx, uid, linkedCollections string, args ...any) error {
 	_, err := tx.Exec(ctx, `WITH affected AS (
 		UPDATE collections c SET resource_version=c.resource_version+1,updated_at=now()

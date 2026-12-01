@@ -30,10 +30,15 @@ type syncAnchor struct {
 	CreatedAt time.Time `json:"t"`
 }
 
-type collectionSyncCursor struct {
+type syncCheckpoint struct {
 	Sequence int64       `json:"s"`
 	Anchor   *syncAnchor `json:"a,omitempty"`
-	Expires  int64       `json:"e"`
+}
+
+type collectionSyncCursor struct {
+	syncCheckpoint
+	Observed *syncCheckpoint `json:"w"`
+	Expires  int64           `json:"e"`
 }
 
 func (s *Server) signSyncCursor(account string, cursor collectionSyncCursor, now time.Time) string {
@@ -58,8 +63,11 @@ func (s *Server) decodeSyncCursor(account, raw string, now time.Time) (collectio
 	if err != nil || json.Unmarshal(decoded, &cursor) != nil || cursor.Sequence < 0 || cursor.Expires <= 0 {
 		return cursor, invalidSyncCursor
 	}
-	if cursor.Expires <= now.Unix() {
+	if cursor.Expires <= now.Unix() || cursor.Observed == nil {
 		return cursor, expiredSyncCursor
+	}
+	if cursor.Observed.Sequence < cursor.Sequence {
+		return cursor, invalidSyncCursor
 	}
 	return cursor, nil
 }
@@ -73,13 +81,11 @@ func (s *Server) listSyncChanges(c *gin.Context) (any, error) {
 	ctx, now := c.Request.Context(), time.Now()
 	raw, hasCursor := query["cursor"]
 	var cursor collectionSyncCursor
-	var start *int64
 	if hasCursor {
 		cursor, err = s.decodeSyncCursor(account.User.ID, raw[0], now)
 		if err != nil {
 			return nil, err
 		}
-		start = &cursor.Sequence
 	}
 	limit := 30
 	if query.Has("limit") {
@@ -93,16 +99,31 @@ func (s *Server) listSyncChanges(c *gin.Context) (any, error) {
 		return nil, err
 	}
 	defer tx.Rollback(ctx)
-	watermark, anchor, err := readSyncWatermark(ctx, tx, account, start)
+	watermark, err := readSyncWatermark(ctx, tx, account)
 	if err != nil {
 		return nil, err
 	}
+	sequences := []int64{watermark}
+	if hasCursor {
+		if cursor.Observed.Sequence > watermark {
+			return nil, expiredSyncCursor
+		}
+		sequences = append(sequences, cursor.Sequence, cursor.Observed.Sequence)
+	}
+	anchors, err := readSyncAnchors(ctx, tx, account.User.ID, sequences)
+	if err != nil {
+		return nil, err
+	}
+	observation := syncCheckpoint{Sequence: watermark, Anchor: anchors[watermark]}
 	out := contract.SyncChangesPage{Changes: []contract.SyncChange{}}
 	if !hasCursor {
-		out.Cursor = s.signSyncCursor(account.User.ID, collectionSyncCursor{Sequence: watermark, Anchor: anchor}, now)
+		out.Cursor = s.signSyncCursor(account.User.ID, collectionSyncCursor{syncCheckpoint: observation, Observed: &observation}, now)
 		return out, nil
 	}
-	if cursor.Sequence > watermark || !sameSyncAnchor(cursor.Anchor, anchor) {
+	// A live summary can incorporate a change later than the last event
+	// scanned on the page. Validate the snapshot it came from on resume.
+	if !sameSyncAnchor(cursor.Anchor, anchors[cursor.Sequence]) ||
+		!sameSyncAnchor(cursor.Observed.Anchor, anchors[cursor.Observed.Sequence]) {
 		return nil, expiredSyncCursor
 	}
 
@@ -120,6 +141,7 @@ func (s *Server) listSyncChanges(c *gin.Context) (any, error) {
 		last := events[len(events)-1]
 		cursor.Sequence, cursor.Anchor = last.Sequence, &last.Anchor
 	}
+	cursor.Observed = &observation
 	out.HasMore = cursor.Sequence < watermark
 	out.Cursor = s.signSyncCursor(account.User.ID, cursor, now)
 	return out, nil
@@ -132,25 +154,35 @@ func sameSyncAnchor(a, b *syncAnchor) bool {
 	return a.ID == b.ID && a.Version == b.Version && a.CreatedAt.Equal(b.CreatedAt)
 }
 
-func readSyncWatermark(ctx context.Context, tx pgx.Tx, account *signedIn, sequence *int64) (int64, *syncAnchor, error) {
+func readSyncWatermark(ctx context.Context, tx pgx.Tx, account *signedIn) (int64, error) {
 	var watermark int64
-	var id *uuid.UUID
-	var version *int64
-	var createdAt *time.Time
-	err := tx.QueryRow(ctx, `SELECT ctr.last_seq,e.resource_id,e.resource_version,e.created_at
-		FROM user_change_counters ctr
+	err := tx.QueryRow(ctx, `SELECT ctr.last_seq FROM user_change_counters ctr
 		JOIN users u ON u.id=ctr.user_id AND u.status='active'
 		JOIN sessions s ON s.user_id=u.id AND s.id=$2 AND s.kind='desktop' AND s.revoked_at IS NULL AND s.expires_at>now()
-		LEFT JOIN change_events e ON e.user_id=ctr.user_id AND e.seq=COALESCE($3::bigint,ctr.last_seq)
-		WHERE ctr.user_id=$1`, account.User.ID, account.ID, sequence).
-		Scan(&watermark, &id, &version, &createdAt)
+		WHERE ctr.user_id=$1`, account.User.ID, account.ID).Scan(&watermark)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return 0, nil, desktopSessionExpired
+		return 0, desktopSessionExpired
 	}
-	if err != nil || id == nil {
-		return watermark, nil, err
+	return watermark, err
+}
+
+func readSyncAnchors(ctx context.Context, tx pgx.Tx, uid string, sequences []int64) (map[int64]*syncAnchor, error) {
+	rows, err := tx.Query(ctx, `SELECT seq,resource_id,resource_version,created_at FROM change_events
+		WHERE user_id=$1 AND seq=ANY($2::bigint[])`, uid, sequences)
+	if err != nil {
+		return nil, err
 	}
-	return watermark, &syncAnchor{ID: *id, Version: *version, CreatedAt: *createdAt}, nil
+	defer rows.Close()
+	anchors := make(map[int64]*syncAnchor, len(sequences))
+	for rows.Next() {
+		var sequence int64
+		var anchor syncAnchor
+		if err := rows.Scan(&sequence, &anchor.ID, &anchor.Version, &anchor.CreatedAt); err != nil {
+			return nil, err
+		}
+		anchors[sequence] = &anchor
+	}
+	return anchors, rows.Err()
 }
 
 type syncEvent struct {

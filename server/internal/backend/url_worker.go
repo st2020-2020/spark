@@ -84,8 +84,10 @@ func (w *urlWorker) Work(ctx context.Context, job *river.Job[urlExtractionArgs])
 		}); err != nil {
 			return err
 		}
-		_, err := updateURLExtraction(ctx, q, row, status, page, code)
-		return err
+		if _, err := updateURLExtraction(ctx, q, row, status, page, code); err != nil {
+			return err
+		}
+		return recordCollectionUpdate(ctx, tx, args.UserID, args.CollectionID)
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil

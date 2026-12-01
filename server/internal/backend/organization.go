@@ -226,6 +226,11 @@ func (s *Server) updatePreferences(c *gin.Context) (any, error) {
 		return nil, err
 	}
 	if req.AiEnabled != nil && (old != *req.AiEnabled || *req.AiEnabled && oldConsent != value(req.ConsentVersion)) {
+		if old {
+			if err := recordImageSuggestionInvalidations(ctx, tx, uid); err != nil {
+				return nil, err
+			}
+		}
 		if _, err = tx.Exec(ctx, `UPDATE users SET ai_enabled=$2,ai_policy_version=ai_policy_version+1,ai_consent_at=CASE WHEN $2 THEN now() ELSE ai_consent_at END,ai_consent_version=CASE WHEN $2 THEN $3 ELSE ai_consent_version END,updated_at=now() WHERE id=$1`, uid, *req.AiEnabled, value(req.ConsentVersion)); err != nil {
 			return nil, err
 		}

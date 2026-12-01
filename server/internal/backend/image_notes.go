@@ -34,16 +34,7 @@ func storeImageNote(ctx context.Context, tx pgx.Tx, args imageAnalysisArgs, desc
 	if err != nil || tag.RowsAffected() == 0 {
 		return err
 	}
-	return recordImageNoteChange(ctx, tx, args.UserID, args.CollectionID)
-}
-
-func recordImageNoteChange(ctx context.Context, tx pgx.Tx, uid, collection string) error {
-	var version int64
-	if err := tx.QueryRow(ctx, `UPDATE collections SET resource_version=resource_version+1,updated_at=now()
-		WHERE user_id=$1 AND id=$2 RETURNING resource_version`, uid, collection).Scan(&version); err != nil {
-		return err
-	}
-	return record(ctx, tx, uid, "collection", collection, version)
+	return recordCollectionUpdate(ctx, tx, args.UserID, args.CollectionID)
 }
 
 func (s *Server) updateImageNote(c *gin.Context) (any, error) {
@@ -86,7 +77,7 @@ func (s *Server) updateImageNote(c *gin.Context) (any, error) {
 			WHERE user_id=$1 AND attachment_id=$2`, uid, attachment, nextText, nextState); err != nil {
 			return nil, err
 		}
-		if err := recordImageNoteChange(ctx, tx, uid, collection); err != nil {
+		if err := recordCollectionUpdate(ctx, tx, uid, collection); err != nil {
 			return nil, err
 		}
 	}
