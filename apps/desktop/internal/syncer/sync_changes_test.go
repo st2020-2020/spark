@@ -857,3 +857,42 @@ func TestSyncChangesNotifiesOnPage1CommitEvenWhenPage2Fails(t *testing.T) {
 		t.Fatal("expected col-del deleted after page 1 commit")
 	}
 }
+
+func TestAcceptReceiptStaleActiveVersionDoesNotMisreportDeleted(t *testing.T) {
+	origin := "https://sync.example"
+	st, err := store.OpenWithOrigin(t.TempDir(), origin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	now := time.Now().UTC()
+	ts := now.Format(time.RFC3339)
+
+	item, err := st.EnqueueCapture(store.EnqueueInput{AccountID: "acc-A", RawText: "本地原稿"}, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Cache already holds a newer active v3.
+	rNew := st.BeginCollectionRead("acc-A")
+	_, err = rNew.ApplyDetail(api.Collection{ID: item.ID, DisplayTitle: "云端v3", PlainText: "v3", ResourceVersion: 3, CreatedAt: ts, UpdatedAt: ts})
+	rNew.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// acceptReceipt receives an older active v2 -> ApplyDetail rejects it (!live),
+	// outbox keeps original as needs_review and MUST NOT falsely claim "已删除".
+	rOld := st.BeginCollectionRead("acc-A")
+	defer rOld.Close()
+	eng := New(st, testSessions(t, origin), nil)
+	eng.SetClock(func() time.Time { return now })
+	eng.acceptReceipt(rOld, item, api.Collection{ID: item.ID, DisplayTitle: "旧v2", PlainText: "v2", ResourceVersion: 2, CreatedAt: ts, UpdatedAt: ts})
+
+	got, found, _ := st.GetOutboxItem("acc-A", item.ID)
+	if !found || got.State != store.OutboxNeedsReview || got.RawText != "本地原稿" {
+		t.Fatalf("expected needs_review preserving original, got found=%v got=%+v", found, got)
+	}
+	if got.LastErrorMessage == "" || got.LastErrorMessage == "云端记录已删除，原稿留在本机供核对。" {
+		t.Fatalf("stale active version misreported as deleted: %q", got.LastErrorMessage)
+	}
+}

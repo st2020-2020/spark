@@ -901,7 +901,11 @@ func (e *Engine) acceptReceipt(read *store.CollectionRead, item store.OutboxItem
 	}
 	live, err := read.ApplyDetail(col)
 	if err == nil && !live {
-		_ = e.store.MarkOutboxNeedsReview(item.AccountID, item.ID, "receipt_mismatch", "云端记录已删除，原稿留在本机供核对。", now)
+		msg := "云端记录已更新或状态已变化，原稿留在本机供核对。"
+		if col.DeletedAt != nil {
+			msg = "云端记录已删除，原稿留在本机供核对。"
+		}
+		_ = e.store.MarkOutboxNeedsReview(item.AccountID, item.ID, "receipt_mismatch", msg, now)
 		return
 	}
 	if err == nil {

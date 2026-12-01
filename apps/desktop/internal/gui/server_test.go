@@ -353,3 +353,47 @@ func TestLateCollectionReadsAfterDeletionAndRestore(t *testing.T) {
 		})
 	}
 }
+
+func TestRemoteDetailDeletedAtRecordsResourceVersionTombstone(t *testing.T) {
+	id := uuid.NewString()
+	now := time.Now().UTC().Format(time.RFC3339)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/v1/collections/"+id {
+			del := now
+			_ = json.NewEncoder(w).Encode(api.Collection{
+				ID:              id,
+				ResourceVersion: 3,
+				DeletedAt:       &del,
+				CreatedAt:       now,
+				UpdatedAt:       now,
+			})
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	defer server.Close()
+
+	host, owner := testHost(t, server.URL)
+	// Seed v1 in cache first.
+	seedRead := host.Store.BeginCollectionRead(owner)
+	_, _ = seedRead.ApplyDetail(api.Collection{ID: id, DisplayTitle: "旧v1", ResourceVersion: 1, CreatedAt: now, UpdatedAt: now})
+	seedRead.Close()
+
+	// Real foreground /local/collections/{id} receives HTTP 200 with deleted_at at v3.
+	res := localRequest(host.Handler(), owner, "GET", "collections/"+id, nil)
+	if res.Code != 404 {
+		t.Fatalf("expected 404 for deleted collection, got %d: %s", res.Code, res.Body.String())
+	}
+
+	// A stale v2 incremental upsert MUST be rejected by the v3 tombstone recorded from remoteDetail.
+	v2 := api.CollectionSummary{ID: id, DisplayTitle: "旧v2", ResourceVersion: 2, CreatedAt: now, UpdatedAt: now}
+	if _, err := host.Store.ApplySyncChangesPage("", owner, "", api.SyncChangesPage{
+		Cursor:  "cur-v2",
+		Changes: []api.SyncChange{{ID: id, ResourceVersion: 2, Action: "upsert", Collection: &v2}},
+	}, time.Now().UTC()); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok, _ := host.Store.GetCachedCollectionSummary(owner, id); ok {
+		t.Fatal("stale v2 upsert resurrected item after remoteDetail received deleted_at at v3")
+	}
+}

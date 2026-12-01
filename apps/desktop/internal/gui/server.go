@@ -410,7 +410,11 @@ func (h *Host) remoteDetail(r *http.Request, s auth.StoredSession, id string) (a
 	}
 	ae, apiErr := api.AsAPIError(err)
 	if (apiErr && ae.Status == 404) || (err == nil && c.DeletedAt != nil) {
-		changed, e := read.Delete(id)
+		deletedVersion := int64(0)
+		if err == nil && c.DeletedAt != nil {
+			deletedVersion = c.ResourceVersion
+		}
+		changed, e := read.DeleteVersion(id, deletedVersion)
 		if e != nil {
 			return api.Collection{}, problem{500, "无法清除已删除收藏的缓存"}
 		}
