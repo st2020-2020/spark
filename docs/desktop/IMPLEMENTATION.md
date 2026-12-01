@@ -1,7 +1,7 @@
 # Spark macOS 桌面端架构与开发实现手册
 
-- **版本**：v0.8（`apps/desktop/` 完整开发交接蓝图）
-- **更新日期**：2026-11-22
+- **版本**：v0.8 桌面实施蓝图，第 3 节设备权限更新至 v0.13 开发契约
+- **更新日期**：2026-12-01
 - **对接后端/Web 固定基线**：直登提交 `d2686d8f`，初版设备会话提交 `f979ac1e`（分支 `feat/v0.8.0-desktop-device-session`，基于 `v0.7.3` `e89a56c4`）
 - **配套文档**：视觉规范见 [DESIGN.md](DESIGN.md)，交互契约见 [UX-CONTRACT.md](UX-CONTRACT.md)，总览见 [README.md](README.md)
 
@@ -47,7 +47,16 @@
 
 ### 3.1 应用内登录与设备会话
 
-宿主向 `POST /api/v1/desktop/login` 发送 JSON `{email,password}`。邮箱去除首尾空白，密码保持原样。成功返回 200 和 `{token,account_id,account_label,expires_at}`，无 Set-Cookie。宿主校验会话字段后写入钥匙串，唤醒当前账号队列并通知窗口。并发提交串行处理，过时表单不能覆盖已有活动会话。既有 v19 设备白名单、30 天期限及单台设备撤销语义继续生效。旧客户端仍可使用服务端配对端点。
+宿主向 `POST /api/v1/desktop/login` 发送 JSON `{email,password}`。邮箱去除首尾空白，密码保持原样。成功返回 200 和 `{token,account_id,account_label,expires_at}`，无 Set-Cookie。宿主校验会话字段后写入钥匙串，唤醒当前账号队列并通知窗口。并发提交串行处理，过时表单不能覆盖已有活动会话。设备会话绝对有效期为 30 天，支持单台撤销。旧客户端仍可使用服务端配对端点。
+
+v0.13 Mac 在密码登录前向用户说明，此设备可修改本人已有笔记的标题、用途与纯文本正文。用户确认后，宿主在此次直登请求中发送单个 `X-Spark-Desktop-Capabilities: collections:edit` 头，值精确匹配。服务端将编辑权绑定到新签发的凭据，每次校验完整令牌摘要和有效会话。业务请求头、客户端版本和设备名都不能提权。配对兑换沿用原响应结构。直登成功响应和 `GET /api/v1/desktop/session` 增加可选布尔字段 `can_edit`，按下表处理。
+
+| 会话查询结果 | 保存、读取与待提交编辑 |
+| --- | --- |
+| `true` | 当前会话可提交本账号获准的编辑。 |
+| `false` | 新服务上的既有 v0.12 凭据、无授权头直登、网页配对均可继续新建和读取。保留本地改稿并暂停提交，提示在应用内明示后用密码重新登录。 |
+| 成功响应缺字段 | v0.12 服务支持新建和读取。提示升级服务端，保留改稿，停止自动尝试编辑。 |
+| 回退到 v0.12 后返回 401 | v0.12 无法识别新签发的编辑令牌。暂停上传；原账号重新密码登录一次即可恢复读取和新建。旧服务忽略授权头，编辑草稿留待服务再次升级并取得编辑授权。 |
 
 | 登录响应 | 桌面行为 |
 | --- | --- |
@@ -57,9 +66,9 @@
 | 404、405、501 或旧服务的 401 session_expired | 提示当前服务端尚未开放桌面登录。 |
 | 连接失败 | 提示检查网络；保留原账号待同步队列。 |
 
-### 3.2 首批桌面 Bearer 允许的业务白名单（精确 11 个）
+### 3.2 桌面 Bearer 的业务白名单
 
-后端 `desktopBusinessAllowed` 按 **HTTP 方法 + Gin 路由模板**严格放行下列 11 个接口（跳过 Cookie/Origin/CSRF，其余全部返回 `403 desktop_scope_forbidden`）：
+v0.12 与 v0.13 的有效桌面会话均可按下表保存和读取本账号数据。服务端按 HTTP 方法和注册的路由模板放行。桌面认证单独处理 `GET`、`DELETE /api/v1/desktop/session` 和只读增量接口 `GET /api/v1/sync/changes`。Bearer 混用 Cookie 返回 `400 mixed_credentials`。
 
 | 类别 | 允许的方法与路径 | 关键请求/响应契约要点 |
 | --- | --- | --- |
@@ -71,10 +80,22 @@
 | 上传三步 | `POST /api/v1/uploads`<br>`GET /api/v1/uploads/{id}`<br>`POST /api/v1/uploads/{id}/complete` | `POST /uploads` 必填 `Idempotency-Key` 与 `{filename, size_bytes, mime_type}`，返回 `201 UploadGrant{id, method:"PUT", url, headers, expires_at}`；`complete` 返回 `202 Upload{id, status, expires_at}`，轮询 `GET /uploads/{id}` 至 `status == "ready"` |
 | 附件取回 | `GET /api/v1/attachments/{id}/download`<br>`GET /api/v1/attachments/{id}/thumbnail` | `download` 返回 `200 DownloadGrant{url, expires_at}`（5 分钟有效）；`thumbnail` 直接返回私有 JPEG 字节流 |
 
-> **明确不在首批白名单的接口（严禁桌面端调用，调用会收到 `403 desktop_scope_forbidden`）**：
-> - 所有 `/admin/*` 管理接口、`/desktop/grants`、`/extension/*`；
-> - `GET /api/v1/organization/events`（SSE，此批不开放；需查看整理进展时对最近同步的收藏做温和的 `GET /api/v1/collections/{id}` 刷新）；
-> - 收藏编辑/删除/恢复/清理/改归类、项目/标签写操作、偏好设置、导出与回访接口（主窗口统一提供「在网页版打开 ↗」跳转）。
+v0.13 仅给已获编辑权的设备增加 `PATCH /api/v1/collections/{id}`。收藏删除、恢复、清理、改归类，项目与标签写入，偏好、导出、回访、整理事件 SSE、管理和扩展接口均在授权范围之外。网页配对批准仍使用 Web 会话。Web 编辑沿用 Cookie、Origin 与 CSRF，可继续无幂等键 PATCH 并编辑富文本、链接与附件。字段及错误结构见[接口契约](../../contracts/openapi.json)。
+
+#### 已有笔记的离线编辑与提交
+
+- **打开与落盘。** 从本人活跃笔记的完整详情开始编辑；只有列表摘要时提示联网加载。断网保存时按签发服务地址、账号 ID、收藏 ID 持久化起始内容版本和改稿，重启后可取回。编辑已有笔记使用原收藏 ID，与新建发件箱分别处理。
+- **允许的字段。** PATCH 必带起始 `base_content_version` 和 16–128 字符的 `Idempotency-Key`，只附实际改动的 `manual_title`、`intent` 或 `document`。标题和用途可传空字符串清除。仅改标题就只送标题和基准版本。原网址、图片及顺序、项目、标签和人工决定保留；正文出现新 URL 也保留原网址。请求省略附件、网址及其他字段，包括值为空数组的字段。
+- **正文支持域。** 当前与拟提交的正文均须是 v1 的 `doc`，顶层全为无属性的 `paragraph`，允许空段；行内仅允许无属性、无标记、无子节点的 `text`，可相邻。文本节点内不得有 CR、LF 或 NUL，换行用段落表达。含列表、`hardBreak`、加粗、高亮、链接标记等结构时仍可改标题与用途，省略 `document`，正文编辑引导至 Web。
+
+| 操作场景 | 云端结果与 Mac 处理 |
+| --- | --- |
+| 写入成功但回包丢失 | 首次发送前冻结方法、目标、请求体及键。7 天内原账号用原键和原请求重试；活跃目标返回 `200`、`Idempotent-Replayed: true` 及**当前**收藏，可能已有更新。服务端只存空值回执标记，重放和无变化提交均不新增修订或任务。超过窗口重新校验原基准版本，不能自动更新基准或换键覆盖。 |
+| Web 在 Mac 离线期间修改同一条笔记 | `409 content_conflict` 给出 `details.current_content_version`。保留本地稿，读取最新详情，逐项对照。例如 Mac 改标题、Web 改正文，用户确认后用新键、已核对的版本仅送标题。若再次冲突，再读再选。 |
+| 编辑待传时撤销设备、账号停用或切换到 B | `401 desktop_session_expired` 暂停该账号发送。取消登录或切换账号都保留 A 的草稿；B 看不到也不能提交。回到同一服务的 A 并获授权后，结果未知的请求沿用原键和原请求。迟到回执只归发起它的账号与操作。 |
+| 首次请求或同键重放时，笔记已回收或清除 | 本人回收站返回 `409 collection_in_trash`；本人已登记永久清除返回 `410 collection_purged`；未知 ID 或其他账号的收藏返回 `404 not_found`。每次重放都重新核对会话、归属与活跃状态，不返回历史正文。停止提交，原账号可取回、复制本机改稿；不自动恢复或新建笔记。 |
+| 服务拒绝提交 | `403 desktop_scope_forbidden` 后查询本次会话：按上表区分缺字段和 false；若为 true，检查禁写字段并保稿。会话查询失败时保留待确认状态。`422 desktop_document_unsupported` 时可改为仅送标题或用途。 |
+| 键或请求不匹配 | `400 invalid_request` 表示键缺失或非法；`409 idempotency_mismatch` 时保留原稿并核对冻结请求。`409 operation_in_progress` 按 `Retry-After` 使用原键再试。 |
 
 ### 3.3 `Document v1` 构造规则（对齐 `contracts/document.schema.json`）
 
