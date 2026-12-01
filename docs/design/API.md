@@ -73,10 +73,10 @@ SessionResult 的可选 `purge_enabled` 字段表示是否开放登记新的永�
 
 | 入口 | 鉴权与响应 |
 | --- | --- |
-| `POST /desktop/login` | 使用 `LoginRequest`（`{email,password}`）直接登录，200 返回 `DesktopTokenResult`（`{token,account_id,account_label,expires_at}`）。与 Web 登录共用身份校验和限流，凭据不正确或账号不可用返回 `401 authentication_failed`，触发限流返回 429 和 `Retry-After`。响应不设置 Cookie。 |
+| `POST /desktop/login` | 使用 `LoginRequest`（`{email,password}`）直接登录，200 返回 `DesktopTokenResult`（`{token,account_id,account_label,expires_at}`，可选 `can_edit`）。与 Web 登录共用身份校验和限流，凭据不正确或账号不可用返回 `401 authentication_failed`，触发限流返回 429 和 `Retry-After`。响应不设置 Cookie。 |
 | `POST /desktop/grants` | Web Cookie、同源与 CSRF。在展示账号后提交 `{challenge,expected_account_id}`，成功 204。批准 5 分钟内有效，同一 Web 会话的重复批准不延长有效期。账号变化和已用或失效的批准分别返回 `409 desktop_account_changed` 和 `409 desktop_grant_conflict`。 |
 | `POST /desktop/token` | 请求体为 `{verifier}`，使用一次性证明。200 返回 `{token,account_id,account_label,expires_at}`。待批准返回 `404 desktop_grant_pending`，已用、过期或批准会话撤销返回 `401 desktop_grant_invalid`。 |
-| `GET /desktop/session`、`DELETE /desktop/session` | 桌面 Bearer。查询仅回本人账号 ID、账号标签和到期时间，删除返回 204。令牌签发后 30 天绝对到期，查询和使用均不续期，过期后须重新登录或配对。 |
+| `GET /desktop/session`、`DELETE /desktop/session` | 桌面 Bearer。查询返回本人账号 ID、账号标签、到期时间及可选 `can_edit`，删除返回 204。令牌签发后 30 天绝对到期，查询和使用均不续期，过期后须重新登录或配对。 |
 | `GET /sessions`、`DELETE /sessions/{id}` | Web 继续用原接口查看和撤销单个设备。会话列表通过 `kind` 区别 `web`、`extension` 与 `desktop`。 |
 
 桌面 Bearer 可使用下列方法与原业务路径，保留同一请求结构、响应、归属检查和幂等作用域。
@@ -85,10 +85,19 @@ SessionResult 的可选 `purge_enabled` 字段表示是否开放登记新的永�
 | --- | --- |
 | POST、GET | `/collections` |
 | GET | `/collections/{id}`、`/projects`、`/tags`、`/search` |
+| PATCH | `/collections/{id}`，仅具备收藏编辑授权的会话 |
 | POST | `/uploads`、`/uploads/{id}/complete` |
 | GET | `/uploads/{id}`、`/attachments/{id}/download`、`/attachments/{id}/thumbnail` |
 
 成功认证的桌面请求按上表通过，Web 请求继续校验 Cookie、来源和 CSRF。混用 Cookie 与 Authorization 返回 `400 mixed_credentials`，无效或已撤销的桌面令牌返回 `401 desktop_session_expired`。桌面令牌访问其他私有业务操作返回 `403 desktop_scope_forbidden`。桌面直登和配对兑换只从请求体读取凭据，附带单独的 Cookie 或 Authorization 返回 `400 unexpected_credentials`。签名对象 URL 承载独立的短时对象授权，桌面向对象地址发送字节时仅附上传响应规定的头。
+
+### macOS 收藏编辑
+
+用户在应用内明示启用编辑后，桌面随密码直登发送单个 `X-Spark-Desktop-Capabilities: collections:edit` 请求头。新签发的令牌具有编辑权限。已有会话、网页配对和省略该头的直登具有捕获与读取权限。其他请求头值返回 `400 invalid_request`。桌面直登和查询会话时，`can_edit: true` 允许编辑，`false` 表示需在应用内明示后重新登录，旧服务省略该字段。客户端按不透明字符串处理令牌。服务回退至 v0.12 时，新编辑令牌返回 `401 desktop_session_expired`。保留本地改稿并用原账号重新登录，恢复捕获与读取。
+
+成功获得编辑授权的桌面会话通过 `PATCH /collections/{id}` 修改本人活跃收藏。请求携带 `Idempotency-Key`（16 至 128 字符）和 `base_content_version`，只提交实际修改的 `manual_title`、`intent`、`document`。空字符串可清除手动标题或用途。附件顺序、已存主要网址和人工决定随原记录保留。新旧正文都由 v1 文档的纯文本段落构成时才可替换正文。空段落有效，行内只允许无标记的文字，文本节点中不能含 CR、LF 或 NUL。换行用段落边界。复杂正文可以继续只改标题或用途，尝试替换返回 `422 desktop_document_unsupported`。桌面请求写网址或附件字段返回 `403 desktop_scope_forbidden`，未知字段返回 `422 validation_failed`。Web 继续使用原同源 Cookie、CSRF 和无键编辑。
+
+保存返回 `200 Collection`。七天内原键及原请求回放按当前归属及活跃状态重读收藏，并带 `Idempotent-Replayed: true`。回放可能返回更高版本。丢失响应时使用原键和冻结的请求体。过窗后执行常规版本校验。同键异体返回 `409 idempotency_mismatch`，相同键还在处理中返回 `409 operation_in_progress` 和 `Retry-After`。内容已改变时返回 `409 content_conflict`，附 `details.current_content_version`。本人收藏进入回收站时返回 `409 collection_in_trash`，登记永久清除后返回 `410 collection_purged`。他人或未知收藏返回 `404 not_found`。回放和无变化提交均只确认已有状态。
 
 ### macOS 收藏增量同步
 
@@ -106,7 +115,7 @@ OpenAPI 中必填的 Idempotency-Key 使用 16 至 128 字符的随机键。项�
 
 内容修改的 base_content_version 只校验正文编辑版本，后台整理和已读变化不会导致正文编辑冲突。关联修改使用 base_decision_version，项目修改使用 base_version，删除与恢复使用 base_resource_version。版本信息来自最近一次读取，不接受直接覆盖服务端版本。
 
-PATCH 字段省略表示保留，空字符串清除可清除的文字字段。original_url 置空后根据正文重新选择主要网址；manual_title 置空恢复自动标题。attachment_ids 出现时表示本次保留的已有附件，upload_ids 表示新增附件，两者总数最多 9。更新原文和用途后的合计字符数由服务端再次校验。
+PATCH 字段省略表示保留，空字符串清除可清除的文字字段。Web 的 original_url 置空后根据正文重新选择主要网址。manual_title 置空恢复自动标题。Web 的 attachment_ids 出现时表示本次保留的已有附件，upload_ids 表示新增附件，两者总数最多 9。更新原文和用途后的合计字符数由服务端再次校验。
 
 ## 富文本协议
 

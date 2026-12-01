@@ -15,7 +15,7 @@ func TestDesktopPasswordLoginIssuesOnlyDesktopSession(t *testing.T) {
 	end, err := time.Parse(time.RFC3339Nano, result["expires_at"].(string))
 	remaining := time.Until(end)
 	if err != nil || remaining < 30*24*time.Hour-time.Minute || remaining > 30*24*time.Hour ||
-		len(result) != 4 || result["account_id"] != owner.uid || result["account_label"] != password["email"] ||
+		len(result) != 5 || result["can_edit"] != false || result["account_id"] != owner.uid || result["account_label"] != password["email"] ||
 		logged.header.Get("Set-Cookie") != "" {
 		t.Fatal("login did not return the independent minimal 30-day session")
 	}

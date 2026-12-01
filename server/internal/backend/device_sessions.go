@@ -20,6 +20,10 @@ const (
 	extensionSessionTTL  = 7 * 24 * time.Hour
 	desktopSessionTTL    = 30 * 24 * time.Hour
 	desktopDeviceLabel   = "Spark macOS 桌面端"
+	desktopEditHeader    = "X-Spark-Desktop-Capabilities"
+	desktopEditScope     = "collections:edit"
+	// Older desktop tokens are bare base64url and cannot contain a dot.
+	desktopEditTokenPrefix = "ed1."
 )
 
 var (
@@ -46,7 +50,12 @@ func (s *Server) bearerSession(c *gin.Context, kind string) (*signedIn, error) {
 		return nil, expired
 	}
 	scheme, token, ok := strings.Cut(headers[0], " ")
-	if _, valid := decodeDeviceSecret(token); !ok || !strings.EqualFold(scheme, "Bearer") || !valid {
+	secret := token
+	canEdit := false
+	if kind == desktopSessionKind {
+		secret, canEdit = strings.CutPrefix(token, desktopEditTokenPrefix)
+	}
+	if _, valid := decodeDeviceSecret(secret); !ok || !strings.EqualFold(scheme, "Bearer") || !valid {
 		return nil, expired
 	}
 	session := &signedIn{Kind: kind}
@@ -59,7 +68,12 @@ func (s *Server) bearerSession(c *gin.Context, kind string) (*signedIn, error) {
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, expired
 	}
-	return session, err
+	if err != nil {
+		return nil, err
+	}
+	// The scope is trustworthy only after authenticating the entire token.
+	session.CanEditCollections = canEdit
+	return session, nil
 }
 
 func (s *Server) authenticateExtension(c *gin.Context) {
@@ -171,11 +185,17 @@ func (s *Server) loginDesktop(c *gin.Context) (any, error) {
 	if err := requireDesktopBodyCredentials(c); err != nil {
 		return nil, err
 	}
-	session, err := s.loginWithPassword(c, desktopSessionKind)
+	values := c.Request.Header.Values(desktopEditHeader)
+	if len(values) > 0 && (len(values) != 1 || values[0] != desktopEditScope) {
+		return nil, problem(400, "invalid_request", "无效的桌面能力请求头。")
+	}
+	session, err := s.loginWithPassword(c, desktopSessionKind, len(values) == 1)
 	if err != nil {
 		return nil, err
 	}
-	return deviceTokenResponse(session), nil
+	response := deviceTokenResponse(session)
+	response["can_edit"] = session.CanEditCollections
+	return response, nil
 }
 
 func (s *Server) exchangeDesktopGrant(c *gin.Context) (any, error) {
@@ -244,7 +264,7 @@ func (s *Server) exchangeDeviceGrant(c *gin.Context, kind string) (any, error) {
 		case "macos":
 			label = desktopDeviceLabel
 		}
-		session, err = newDeviceSession(ctx, tx, userView{ID: uid, Email: email}, kind, label, ttl)
+		session, err = newDeviceSession(ctx, tx, userView{ID: uid, Email: email}, kind, label, ttl, false)
 		return err
 	})
 	if err != nil {
@@ -253,10 +273,14 @@ func (s *Server) exchangeDeviceGrant(c *gin.Context, kind string) (any, error) {
 	return deviceTokenResponse(session), nil
 }
 
-func newDeviceSession(ctx context.Context, tx pgx.Tx, user userView, kind, label string, ttl time.Duration) (*signedIn, error) {
+func newDeviceSession(ctx context.Context, tx pgx.Tx, user userView, kind, label string, ttl time.Duration, canEdit bool) (*signedIn, error) {
 	session := &signedIn{
 		ID: uuid.NewString(), User: user, Kind: kind, Token: randomToken(),
 		Expires: time.Now().UTC().Truncate(time.Microsecond).Add(ttl),
+	}
+	if kind == desktopSessionKind && canEdit {
+		session.Token = desktopEditTokenPrefix + session.Token
+		session.CanEditCollections = true
 	}
 	_, err := tx.Exec(ctx, `INSERT INTO sessions(id,user_id,token_digest,expires_at,device_label,kind)
 		VALUES($1,$2,$3,$4,$5,$6)`, session.ID, user.ID, digest(session.Token), session.Expires, label, kind)
@@ -277,7 +301,12 @@ func deviceSessionResponse(session *signedIn) gin.H {
 }
 
 func (s *Server) getDeviceSession(c *gin.Context) (any, error) {
-	return deviceSessionResponse(current(c)), nil
+	session := current(c)
+	response := deviceSessionResponse(session)
+	if session.Kind == desktopSessionKind {
+		response["can_edit"] = session.CanEditCollections
+	}
+	return response, nil
 }
 
 func (s *Server) revokeDeviceSession(c *gin.Context) (any, error) {

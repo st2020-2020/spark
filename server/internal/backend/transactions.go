@@ -17,7 +17,7 @@ import (
 	"spark/server/internal/store"
 )
 
-// A successful no-op can return a full response now and store only a marker.
+// A successful request can return a full response now and store only a marker.
 // The replay callback must read and authorize the current resource.
 type idempotentCurrentResponse struct{ body any }
 
@@ -28,11 +28,14 @@ func (s *Server) idempotent(c *gin.Context, request any, status int, work func(p
 }
 
 func (s *Server) idempotentWithReplay(c *gin.Context, request any, status int, work func(pgx.Tx) (any, error), replay func(pgx.Tx, json.RawMessage) (any, error)) (any, error) {
+	return s.idempotentOperation(c, c.Request.Method+" "+c.Request.URL.Path, request, status, work, replay)
+}
+
+func (s *Server) idempotentOperation(c *gin.Context, op string, request any, status int, work func(pgx.Tx) (any, error), replay func(pgx.Tx, json.RawMessage) (any, error)) (any, error) {
 	key := c.GetHeader("Idempotency-Key")
 	if n := utf8.RuneCountInString(key); n < 16 || n > 128 {
 		return nil, problem(400, "invalid_request", "需要 16 至 128 字符的 Idempotency-Key。")
 	}
-	op := c.Request.Method + " " + c.Request.URL.Path
 	uid := current(c).User.ID
 	ctx := c.Request.Context()
 	tx, err := s.Pool.Begin(ctx)

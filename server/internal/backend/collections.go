@@ -304,8 +304,10 @@ func (s *Server) updateCollection(c *gin.Context) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	uploads := value(req.UploadIds)
-	if len(uploads) > 0 && s.Assets == nil {
+	if current(c).Kind == desktopSessionKind {
+		return s.updateDesktopCollection(c, req, uuid.MustParse(c.Param("id")).String())
+	}
+	if len(value(req.UploadIds)) > 0 && s.Assets == nil {
 		return nil, uploadsUnavailable
 	}
 	ctx := c.Request.Context()
@@ -314,12 +316,34 @@ func (s *Server) updateCollection(c *gin.Context) (any, error) {
 		return nil, err
 	}
 	defer tx.Rollback(ctx)
-	uid, id := current(c).User.ID, c.Param("id")
-	row, err := s.loadCollection(ctx, tx, uid, id)
+	result, err := s.applyCollectionUpdate(ctx, tx, current(c).User.ID, c.Param("id"), req, false)
 	if err != nil {
 		return nil, err
 	}
-	if err = checkActive(row); err != nil {
+	return result, tx.Commit(ctx)
+}
+
+func (s *Server) loadEditableCollection(ctx context.Context, tx pgx.Tx, uid, id string, desktop bool) (collectionRow, error) {
+	row, err := s.loadCollection(ctx, tx, uid, id)
+	if desktop && errors.Is(err, pgx.ErrNoRows) {
+		_, ledgerErr := store.New(tx).GetCollectionDeletion(ctx, deletionParams(uid, id))
+		if ledgerErr == nil {
+			return row, problem(410, "collection_purged", "收藏已登记永久清除。")
+		}
+		if !errors.Is(ledgerErr, pgx.ErrNoRows) {
+			return row, ledgerErr
+		}
+	}
+	if err != nil {
+		return row, err
+	}
+	return row, checkActive(row)
+}
+
+// The account write lock covers edit validation, the revision and any new jobs.
+func (s *Server) applyCollectionUpdate(ctx context.Context, tx pgx.Tx, uid, id string, req contract.CollectionUpdate, desktop bool) (any, error) {
+	row, err := s.loadEditableCollection(ctx, tx, uid, id, desktop)
+	if err != nil {
 		return nil, err
 	}
 	if row.ContentVersion != req.BaseContentVersion {
@@ -327,6 +351,9 @@ func (s *Server) updateCollection(c *gin.Context) (any, error) {
 	}
 	before := row.Collection
 	if req.Document != nil {
+		if desktop && (!desktopPlainDocument(before.Document) || !desktopPlainDocument(*req.Document)) {
+			return nil, problem(422, "desktop_document_unsupported", "这种正文格式请在网页版编辑。")
+		}
 		row.Document = *req.Document
 	}
 	if req.Intent != nil {
@@ -346,15 +373,20 @@ func (s *Server) updateCollection(c *gin.Context) (any, error) {
 	if req.AttachmentIds != nil {
 		kept = *req.AttachmentIds
 	}
+	uploads := value(req.UploadIds)
 	totalAttachments := len(kept) + len(uploads)
 	if totalAttachments > 9 {
 		return nil, problem(422, "invalid_attachment", "每条收藏最多保留 9 张图片。")
 	}
-	plain, rawURL, err := validateContent(row.Document, row.Intent, value(row.OriginalUrl), totalAttachments > 0)
+	plain, rawURL, err := validateContentWithURLInference(row.Document, row.Intent, value(row.OriginalUrl), totalAttachments > 0, !desktop)
 	if err != nil {
 		return nil, err
 	}
 	row.OriginalUrl = &rawURL
+	if desktop && req.Document != nil && plain == row.PlainText {
+		// Equivalent paragraph text preserves the stored document representation.
+		row.Document = before.Document
+	}
 	reordered := !slices.Equal(currentAttachments, kept)
 	if reordered || len(uploads) > 0 || !equalJSON(before, row.Collection) {
 		q := store.New(tx)
@@ -405,9 +437,6 @@ func (s *Server) updateCollection(c *gin.Context) (any, error) {
 	}
 	row, err = s.loadCollection(ctx, tx, uid, id)
 	if err != nil {
-		return nil, err
-	}
-	if err = tx.Commit(ctx); err != nil {
 		return nil, err
 	}
 	return row.Collection, nil

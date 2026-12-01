@@ -221,7 +221,7 @@ func (s *Server) register(c *gin.Context) (any, error) {
 	return s.sessionResult(sess), nil
 }
 func (s *Server) login(c *gin.Context) (any, error) {
-	sess, err := s.loginWithPassword(c, "web")
+	sess, err := s.loginWithPassword(c, "web", false)
 	if err != nil {
 		return nil, err
 	}
@@ -229,7 +229,7 @@ func (s *Server) login(c *gin.Context) (any, error) {
 	return s.sessionResult(sess), nil
 }
 
-func (s *Server) loginWithPassword(c *gin.Context, kind string) (*signedIn, error) {
+func (s *Server) loginWithPassword(c *gin.Context, kind string, canEditCollections bool) (*signedIn, error) {
 	req, err := bind[contract.LoginRequest](s, c)
 	if err != nil {
 		return nil, err
@@ -277,7 +277,7 @@ func (s *Server) loginWithPassword(c *gin.Context, kind string) (*signedIn, erro
 	u := userView{ID: user.ID.String(), Email: email, Role: user.Role, Status: user.Status, AIEnabled: user.AiEnabled, AIConsentVersion: user.AiConsentVersion.String, AIPolicyVersion: user.AiPolicyVersion, Palette: user.Palette, Theme: user.Theme}
 	var sess *signedIn
 	if kind == desktopSessionKind {
-		sess, err = newDeviceSession(ctx, tx, u, kind, desktopDeviceLabel, desktopSessionTTL)
+		sess, err = newDeviceSession(ctx, tx, u, kind, desktopDeviceLabel, desktopSessionTTL, canEditCollections)
 	} else {
 		sess, err = s.newSession(ctx, tx, c, u)
 	}

@@ -104,6 +104,10 @@ func documentText(doc contract.Document) (string, string, error) {
 	return strings.TrimSuffix(text.String(), "\n"), firstURL, nil
 }
 func validateContent(doc contract.Document, intent, originalURL string, hasAttachments bool) (string, string, error) {
+	return validateContentWithURLInference(doc, intent, originalURL, hasAttachments, true)
+}
+
+func validateContentWithURLInference(doc contract.Document, intent, originalURL string, hasAttachments, inferURL bool) (string, string, error) {
 	plain, derived, err := documentText(doc)
 	if err != nil {
 		return "", "", err
@@ -114,13 +118,34 @@ func validateContent(doc contract.Document, intent, originalURL string, hasAttac
 	if originalURL != "" && !validURL(originalURL) {
 		return "", "", problem(422, "validation_failed", "网址仅支持无凭据的 HTTP(S) 地址。")
 	}
-	if originalURL == "" {
+	if originalURL == "" && inferURL {
 		originalURL = derived
 	}
 	if strings.TrimSpace(plain) == "" && originalURL == "" && !hasAttachments {
 		return "", "", problem(422, "validation_failed", "请填写文字、有效网址或添加图片。")
 	}
 	return plain, originalURL, nil
+}
+
+// The desktop editor represents paragraph boundaries with line feeds. Inline
+// breaks, marks and list structure require the Web editor to preserve them.
+func desktopPlainDocument(doc contract.Document) bool {
+	var root documentNode
+	if doc.SchemaVersion != 1 || json.Unmarshal(jsonBytes(doc.Content), &root) != nil ||
+		root.Type != "doc" || len(root.Content) == 0 {
+		return false
+	}
+	for _, paragraph := range root.Content {
+		if paragraph.Type != "paragraph" {
+			return false
+		}
+		for _, text := range paragraph.Content {
+			if text.Type != "text" || len(text.Marks) != 0 || strings.ContainsAny(text.Text, "\r\n\x00") {
+				return false
+			}
+		}
+	}
+	return true
 }
 func shortText(s string, n int) string {
 	r := []rune(s)

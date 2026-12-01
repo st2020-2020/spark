@@ -72,7 +72,7 @@ func TestDesktopPairIsOneTimeAndDeviceSpecific(t *testing.T) {
 	}
 	headers := extensionHeaders(t, response)
 	info := client.withHeaders("GET", "/desktop/session", nil, "", headers).want(t, 200)
-	if len(info) != 3 || info["expires_at"] != token["expires_at"] || info["account_id"] != owner.uid {
+	if len(info) != 4 || info["can_edit"] != false || info["expires_at"] != token["expires_at"] || info["account_id"] != owner.uid {
 		t.Fatal("reading the session renewed it or changed its identity")
 	}
 	extensionError(t, exchangeTestDesktop(client, verifier), 401, "desktop_grant_invalid")
