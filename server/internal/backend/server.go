@@ -161,6 +161,7 @@ func (s *Server) Router() *gin.Engine {
 	secured.PATCH("/attachments/:id/image-note", s.handle(s.updateImageNote))
 	secured.POST("/attachments/:id/image-analysis/retry", s.handle(s.retryImageAnalysis))
 	secured.POST("/collections", s.handle(s.createCollection))
+	secured.POST("/collections/lookup-url", s.handle(s.lookupCollectionURL))
 	secured.GET("/collections", s.handle(s.listCollections))
 	secured.GET("/collections/:id", s.handle(s.getCollection))
 	secured.GET("/collections/:id/thread", s.handle(s.getCollectionThread))

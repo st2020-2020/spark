@@ -4,7 +4,7 @@
 
 ## 请求与响应
 
-统一前缀 `/api/v1`，JSON 使用 UTF-8 和 snake_case。ID 为 UUID，时间为 UTC RFC3339，日期区间使用左闭右开。可空响应字段采用省略字段表达，空集合返回 `[]`。成功响应直接返回资源或分页对象。
+统一前缀 `/api/v1`，JSON 使用 UTF-8 和 snake_case。ID 为 UUID，时间为 UTC RFC3339，日期区间使用左闭右开。可空响应字段通常采用省略字段表达，显式约定的 `null` 见对应接口。空集合返回 `[]`。成功响应直接返回资源或分页对象。
 
 客户端未知字段在写入时返回 422，防止旧客户端误提交隐藏状态；读取时忽略未知响应字段。写操作使用 JSON 请求体，内容类型不符返回 415。正文之外的 API JSON 请求体上限建议 1 MiB，图片走 OSS。密码长度 12 至 128 个 Unicode 字符，允许粘贴和密码管理器，登录不修剪密码。
 
@@ -141,6 +141,12 @@ POST /organization 以最新内容版本重新整理，已有同输入活动运�
 收藏详情和列表提供可选的 `thread_id`、`source_collection_id` 和 `follow_up_count`。计数为同线索中除当前收藏外的活跃成员数量。普通收藏或直接来源已永久清理时，省略 `source_collection_id`。清理也从续写创建的缓存回放中移除该来源引用。
 
 `GET /collections/{id}/thread` 从本账号任一活跃成员进入，返回 `thread_id`、`items` 和可选的 `next_cursor`。按创建时间及收藏 ID 升序，默认 30 条，最多 100 条。分页游标绑定账号、入口收藏和查询参数。活跃成员含 `display_title`。软删成员仅含 `id`、`created_at` 和 `status: deleted`，永久清理登记后从时间线省略。剩余成员仍可进入同一线索。
+
+## 同网址收藏查询
+
+`POST /collections/lookup-url` 使用同源 Web Cookie 和 `X-CSRF-Token`。原始网址通过 JSON 正文 `{"original_url":"https://example.test/path?item=1#part"}` 提交。服务端去除首尾空白后精确比较本人活跃收藏的主要网址，保留路径、查询参数和片段。按创建时间与 ID 倒序选最近一条，返回 `{"collection":{"id":"…","title":"…"}}`，无匹配时返回 `{"collection":null}`。
+
+查询只读，无需幂等键，也不访问目标网址。提示之后仍可保存新收藏。
 
 ## 导出本人数据
 
