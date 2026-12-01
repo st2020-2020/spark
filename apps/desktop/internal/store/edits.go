@@ -702,6 +702,29 @@ func (s *Store) MarkEditDeletedConflict(origin, accountID, collectionID, expecte
 	return err
 }
 
+// A late GET can describe a deletion that has already been superseded by a restore.
+// Change the draft only while the cache still agrees and the same edit is waiting.
+func (s *Store) MarkEditMissingOnRead(origin, accountID, collectionID, expectedIdemKey string, now time.Time) (bool, error) {
+	s.cacheMu.Lock()
+	defer s.cacheMu.Unlock()
+	result, err := s.db.Exec(`
+		UPDATE pending_edits
+		SET state='deleted_conflict', ever_sent=0, cloud_snapshot_json='', next_retry_at='',
+			last_error_code='not_found', last_error_message=?, updated_at=?
+		WHERE origin=? AND account_id=? AND collection_id=? AND idempotency_key=?
+			AND state NOT IN ('syncing','deleted_conflict')
+			AND NOT EXISTS (
+				SELECT 1 FROM cached_collections
+				WHERE account_id=pending_edits.account_id AND id=pending_edits.collection_id
+			)`, "这条收藏已在云端移入回收站或被删除，本机改稿已完整保留供复制。",
+		now.UTC().Format(time.RFC3339Nano), s.resolveOrigin(origin), accountID, collectionID, expectedIdemKey)
+	if err != nil {
+		return false, err
+	}
+	n, err := result.RowsAffected()
+	return n > 0, err
+}
+
 func (s *Store) MarkEditNeedsReview(origin, accountID, collectionID, expectedIdemKey, errCode, errMsg string, now time.Time) error {
 	origin = s.resolveOrigin(origin)
 	s.cacheMu.Lock()

@@ -43,6 +43,8 @@ type problem struct {
 	text   string
 }
 
+var errRemoteCollectionMissing = problem{http.StatusNotFound, "这条收藏已删除或不存在"}
+
 func (p problem) Error() string { return p.text }
 func decode(r *http.Request, dst any) error {
 	dec := json.NewDecoder(r.Body)
@@ -230,15 +232,21 @@ func (h *Host) Handler() http.Handler {
 		}
 		var missing problem
 		if errors.As(err, &missing) {
-			if missing.status == 404 && hasPendingEdit {
-				if pendingEdit.State != store.EditDeletedConflict && pendingEdit.State != store.EditSyncing {
-					_ = h.Store.MarkEditDeletedConflict(origin, s.AccountID, id, pendingEdit.IdempotencyKey, "not_found", "这条收藏已在云端移入回收站或被删除，本机改稿已完整保留供复制。", nil, time.Now().UTC())
-					if refreshed, ok, _ := h.Store.GetPendingEdit(origin, s.AccountID, id); ok {
-						pendingEdit = refreshed
+			if missing.status == http.StatusNotFound && hasPendingEdit {
+				if errors.Is(err, errRemoteCollectionMissing) {
+					changed, err := h.Store.MarkEditMissingOnRead(origin, s.AccountID, id, pendingEdit.IdempotencyKey, time.Now().UTC())
+					if err != nil {
+						return nil, err
 					}
-					h.Change()
+					if changed {
+						h.Change()
+					}
 				}
-				return response{"pending_edit": pendingEdit, "deleted": true}, nil
+				current, found, err := h.Store.GetPendingEdit(origin, s.AccountID, id)
+				if err != nil {
+					return nil, err
+				}
+				return h.cachedDetailWithEdit(s.AccountID, id, current, found)
 			}
 			return nil, err
 		}
@@ -696,7 +704,7 @@ func (h *Host) remoteDetail(r *http.Request, s auth.StoredSession, id string) (a
 		if changed {
 			h.Change()
 		}
-		return api.Collection{}, problem{404, "这条收藏已删除或不存在"}
+		return api.Collection{}, errRemoteCollectionMissing
 	}
 	if err != nil {
 		return api.Collection{}, err

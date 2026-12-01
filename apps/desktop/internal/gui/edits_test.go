@@ -182,6 +182,72 @@ func TestPatchLocalCollectionPreservesInputWhenCacheDowngradedOrDeleted(t *testi
 	}
 }
 
+func TestDetailKeepsPendingEditWhenOlderResponseLosesToActiveCache(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		version     int
+		inTrash     bool
+		wantDeleted bool
+	}{
+		{"older active response", 1, false, false},
+		{"older trash response after restore", 1, true, false},
+		{"newer trash response", 3, true, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			id := uuid.NewString()
+			remote := plainCollection(id, tc.version, int64(tc.version), "远端回包", "", "云端正文")
+			if tc.inTrash {
+				remote.DeletedAt = &remote.UpdatedAt
+			}
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				_ = json.NewEncoder(w).Encode(remote)
+			}))
+			defer srv.Close()
+			host, owner := testHost(t, srv.URL)
+			current := plainCollection(id, 2, 2, "当前标题", "", "当前正文")
+			read := host.Store.BeginCollectionRead(owner)
+			accepted, err := read.ApplyDetail(current)
+			read.Close()
+			if err != nil || !accepted {
+				t.Fatal("cache active detail", accepted, err)
+			}
+			draftTitle := "离线修改"
+			draft, _, err := host.Store.SavePendingEdit(srv.URL, owner, store.SaveEditInput{
+				Base: current, ManualTitle: &draftTitle,
+			}, time.Now().UTC())
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			res := localRequest(host.Handler(), owner, "GET", "collections/"+id, nil)
+			var view struct {
+				Collection  *api.Collection    `json:"collection"`
+				PendingEdit *store.PendingEdit `json:"pending_edit"`
+				Deleted     bool               `json:"deleted"`
+			}
+			if err := json.Unmarshal(res.Body.Bytes(), &view); err != nil || res.Code != http.StatusOK {
+				t.Fatal(res.Code, res.Body.String(), err)
+			}
+			stored, found, err := host.Store.GetPendingEdit(srv.URL, owner, id)
+			if err != nil || !found || view.PendingEdit == nil ||
+				stored.IdempotencyKey != draft.IdempotencyKey || stored.ManualTitle != draftTitle {
+				t.Fatal("missing or replaced local edit", view.PendingEdit, stored, err)
+			}
+			wantState := store.EditPending
+			if tc.wantDeleted {
+				wantState = store.EditDeletedConflict
+			}
+			if view.Deleted != tc.wantDeleted || view.PendingEdit.State != wantState || stored.State != wantState {
+				t.Fatalf("deleted=%v, displayed=%s, persisted=%s; expected deleted=%v, state=%s",
+					view.Deleted, view.PendingEdit.State, stored.State, tc.wantDeleted, wantState)
+			}
+			if !tc.wantDeleted && (view.Collection == nil || view.Collection.ManualTitle != current.ManualTitle) {
+				t.Fatal("newer active detail missing", view.Collection)
+			}
+		})
+	}
+}
+
 func TestScopeUpgradeLoginRevokesOldTokenAndResumesEdits(t *testing.T) {
 	colID := uuid.NewString()
 	var revokedAuth string
