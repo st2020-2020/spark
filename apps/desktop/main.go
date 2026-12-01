@@ -87,8 +87,13 @@ func run() error {
 	refreshTray := func() {
 		session, _ := sessions.Load()
 		counts, err := db.Counts(session.AccountID)
-		if err == nil {
-			native.SetTrayIndicator(counts[store.OutboxLocalSaved]+counts[store.OutboxSyncing] > 0, session.Public(time.Now()).Expired || counts[store.OutboxNeedsReview]+counts[store.OutboxAuthPaused] > 0)
+		editCounts, eerr := db.EditCounts(cfg.APIBaseURL, session.AccountID)
+		if err == nil && eerr == nil {
+			pending := counts[store.OutboxLocalSaved]+counts[store.OutboxSyncing]+editCounts[store.EditPending]+editCounts[store.EditSyncing] > 0
+			attention := session.Public(time.Now()).Expired ||
+				counts[store.OutboxNeedsReview]+counts[store.OutboxAuthPaused] > 0 ||
+				editCounts[store.EditConflict]+editCounts[store.EditDeletedConflict]+editCounts[store.EditAuthPaused]+editCounts[store.EditScopeRequired]+editCounts[store.EditUnsupported]+editCounts[store.EditNeedsReview] > 0
+			native.SetTrayIndicator(pending, attention)
 		}
 	}
 	host.Change = func() {

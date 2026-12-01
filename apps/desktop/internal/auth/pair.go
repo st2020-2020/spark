@@ -31,12 +31,17 @@ type PairRequest struct {
 
 // StoredSession represents the persisted desktop device session kept in macOS Keychain.
 // Token must remain strictly inside the Go host process and never be serialized to WebView.
+// CanEdit records the server-reported edit scope tri-state:
+//   - true: session authorized for desktop note edits (v0.13+ in-app direct login)
+//   - false: v0.13+ server, legacy/read-capture-only session (requires in-app re-login)
+//   - nil: unknown or legacy v0.12 server without desktop edit support
 type StoredSession struct {
 	Origin       string    `json:"origin"`
 	Token        string    `json:"token"`
 	AccountID    string    `json:"account_id"`
 	AccountLabel string    `json:"account_label"`
 	ExpiresAt    time.Time `json:"expires_at"`
+	CanEdit      *bool     `json:"can_edit,omitempty"`
 }
 
 // PublicSession is the non-secret view safe to expose to the desktop UI.
@@ -46,6 +51,7 @@ type PublicSession struct {
 	AccountLabel string    `json:"account_label,omitempty"`
 	ExpiresAt    time.Time `json:"expires_at,omitempty"`
 	Expired      bool      `json:"expired,omitempty"`
+	CanEdit      *bool     `json:"can_edit,omitempty"`
 }
 
 func (s StoredSession) Public(now time.Time) PublicSession {
@@ -53,12 +59,18 @@ func (s StoredSession) Public(now time.Time) PublicSession {
 		return PublicSession{Connected: false}
 	}
 	expired := !s.ExpiresAt.IsZero() && !s.ExpiresAt.After(now)
+	var canEdit *bool
+	if s.CanEdit != nil {
+		v := *s.CanEdit
+		canEdit = &v
+	}
 	return PublicSession{
 		Connected:    !expired,
 		AccountID:    s.AccountID,
 		AccountLabel: s.AccountLabel,
 		ExpiresAt:    s.ExpiresAt,
 		Expired:      expired,
+		CanEdit:      canEdit,
 	}
 }
 
@@ -98,6 +110,21 @@ func IsValidSecret(s string) bool {
 	}
 	raw, err := base64.RawURLEncoding.DecodeString(s)
 	return err == nil && len(raw) == 32
+}
+
+// IsValidDesktopToken validates a server-issued desktop bearer token as an opaque string
+// (non-empty printable ASCII without whitespace or control characters), accepting both
+// legacy v0.12 bare secrets and v0.13+ capability-scoped tokens (e.g. "ed1.<secret>").
+func IsValidDesktopToken(s string) bool {
+	if len(s) < 16 || len(s) > 512 {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		if s[i] <= 0x20 || s[i] >= 0x7f {
+			return false
+		}
+	}
+	return true
 }
 
 // FormatShortCode returns the case-sensitive 4+4 comparison code from the first 8 chars of challenge.

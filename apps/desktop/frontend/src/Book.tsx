@@ -18,11 +18,14 @@ import {
 } from 'lucide-react';
 import {
   active,
+  editPhase,
   formatShortcut,
   message,
+  pendingEditTitle,
   phase,
   type Choice,
   type Outbox,
+  type PendingEdit,
   type Request,
   type State,
   type Summary,
@@ -155,8 +158,10 @@ function Journal({
     [width, size] = useState(240);
   const [entries, cards] = useState<Summary[]>([]),
     [outbox, pending] = useState<Outbox[]>([]),
+    [pendingEdits, setPendingEdits] = useState<PendingEdit[]>([]),
     [projects, projectList] = useState<Choice[]>([]),
     [tags, tagList] = useState<Choice[]>([]);
+  const [showScopeLogin, setShowScopeLogin] = useState(false);
   const [q, type] = useState(''),
     [query, commit] = useState(''),
     [busy, loading] = useState(false),
@@ -216,11 +221,22 @@ function Journal({
     '收藏';
   // Older sessions may serialize a missing expiry as Go’s zero time.
   const expiresAt = Date.parse(state.session.expires_at ?? '');
+  const editCounts = state.edit_counts ?? {};
+  const editCount =
+    (editCounts.pending ?? 0) +
+    (editCounts.syncing ?? 0) +
+    (editCounts.conflict ?? 0) +
+    (editCounts.deleted_conflict ?? 0) +
+    (editCounts.auth_paused ?? 0) +
+    (editCounts.scope_required ?? 0) +
+    (editCounts.unsupported ?? 0) +
+    (editCounts.needs_review ?? 0);
   const count =
     (state.counts.local_saved ?? 0) +
     (state.counts.syncing ?? 0) +
     (state.counts.auth_paused ?? 0) +
-    (state.counts.needs_review ?? 0);
+    (state.counts.needs_review ?? 0) +
+    editCount;
   const dialog = useRef<HTMLDialogElement>(null);
   useLayoutEffect(() => {
     if (confirm) dialog.current?.showModal();
@@ -296,12 +312,16 @@ function Journal({
     const c = new AbortController();
     Promise.all([
       req<Outbox[]>('outbox', 'GET', undefined, c.signal),
+      req<PendingEdit[]>('edits', 'GET', undefined, c.signal).catch(
+        () => [] as PendingEdit[],
+      ),
       req<Choice[]>('projects', 'GET', undefined, c.signal),
       req<Choice[]>('tags', 'GET', undefined, c.signal),
     ])
-      .then(([items, p, t]) => {
+      .then(([items, edits, p, t]) => {
         if (c.signal.aborted) return;
         pending(items);
+        setPendingEdits(Array.isArray(edits) ? edits : []);
         projectList(p);
         tagList(t);
       })
@@ -439,16 +459,28 @@ function Journal({
       setAppearanceBusy(false);
     }
   }
-  const waiting = (state.counts.local_saved || 0) + (state.counts.syncing || 0);
+  const waiting =
+    (state.counts.local_saved || 0) +
+    (state.counts.syncing || 0) +
+    (editCounts.pending || 0) +
+    (editCounts.syncing || 0);
+  const conflictCount =
+    (editCounts.conflict || 0) + (editCounts.deleted_conflict || 0);
+  const reviewCount =
+    (state.counts.needs_review || 0) + (editCounts.needs_review || 0);
   const status = state.session.expired
     ? '会话已到期'
-    : state.counts.needs_review
-      ? `${state.counts.needs_review} 条需核对`
-      : offline
-        ? '离线模式'
-        : waiting
-          ? `${waiting} 条待同步`
-          : '';
+    : conflictCount
+      ? `${conflictCount} 条待处理冲突`
+      : editCounts.scope_required
+        ? `${editCounts.scope_required} 条需重新登录`
+        : reviewCount
+          ? `${reviewCount} 条需核对`
+          : offline
+            ? '离线模式'
+            : waiting
+              ? `${waiting} 条待同步`
+              : '';
   return (
     <div className="book">
       <div className="workspace">
@@ -624,7 +656,14 @@ function Journal({
                 fold && <kbd aria-hidden="true">⌘K</kbd>
               )}
             </div>
-            <SyncTool busy={syncing || !!state.counts.syncing} onClick={sync} />
+            <SyncTool
+              busy={
+                syncing ||
+                !!state.counts.syncing ||
+                !!state.edit_counts?.syncing
+              }
+              onClick={sync}
+            />
             {status && (
               <button
                 className="sync-status"
@@ -708,6 +747,12 @@ function Journal({
                     req={req}
                     id={detail}
                     localOnly={state.session.expired}
+                    editable
+                    state={state}
+                    onStateChange={() => {
+                      refresh();
+                      update((v) => v + 1);
+                    }}
                   />
                   {outbox.find((o) => o.id === detail)?.state ===
                     'needs_review' && (
@@ -860,6 +905,15 @@ function Journal({
                         有效至 {new Date(expiresAt).toLocaleDateString('zh-CN')}
                       </small>
                     )}
+                    {!state.session.expired && (
+                      <p className="muted">
+                        {state.session.can_edit === true
+                          ? '会话权限：保存、读取与编辑笔记'
+                          : state.session.can_edit === false
+                            ? '会话权限：仅保存与读取（尚未授权跨端编辑）'
+                            : '会话权限：保存与读取（当前服务端未开放桌面编辑）'}
+                      </p>
+                    )}
 
                     {state.session.expired && (
                       <Login
@@ -870,6 +924,29 @@ function Journal({
                         }}
                       />
                     )}
+                    {!state.session.expired &&
+                      state.session.can_edit === false &&
+                      (showScopeLogin ? (
+                        <Login
+                          state={state}
+                          title="重新登录以启用编辑"
+                          hint="当前旧会话仅授权保存与读取。重新登录同一账号后将取得跨端编辑权限，本机保留的改稿将自动同步。"
+                          onCancel={() => setShowScopeLogin(false)}
+                          onSuccess={() => {
+                            setShowScopeLogin(false);
+                            refresh();
+                            update((v) => v + 1);
+                          }}
+                        />
+                      ) : (
+                        <button
+                          type="button"
+                          className="primary"
+                          onClick={() => setShowScopeLogin(true)}
+                        >
+                          重新登录以启用编辑
+                        </button>
+                      ))}
                     <button
                       className="disconnect"
                       onClick={(e) =>
@@ -884,7 +961,7 @@ function Journal({
                 <div className="journal-view" key={tab}>
                   {tab !== 'inbox' && <h1>{title}</h1>}
                   {visiblePending.length > 0 && (
-                    <section className="pending-list">
+                    <section className="pending-list" aria-label="待同步随手记">
                       {visiblePending.map((o) => (
                         <button key={o.id} onClick={() => open(o.id)}>
                           <span>
@@ -900,6 +977,27 @@ function Journal({
                       ))}
                     </section>
                   )}
+                  {(tab === 'outbox' || tab === 'inbox' || tab === 'all') &&
+                    pendingEdits.length > 0 && (
+                      <section
+                        className="pending-list pending-edits-list"
+                        aria-label="待处理改稿"
+                      >
+                        {pendingEdits.map((pe) => (
+                          <button
+                            key={pe.collection_id}
+                            data-state={pe.state}
+                            onClick={() => open(pe.collection_id)}
+                          >
+                            <span>
+                              <strong>{pendingEditTitle(pe)}</strong>
+                              <small>{editPhase[pe.state]}</small>
+                            </span>
+                            <ChevronRight />
+                          </button>
+                        ))}
+                      </section>
+                    )}
                   {tab !== 'outbox' &&
                     dayGroups.map(({ stamp, items }) => (
                       <section className="journal-day" key={stamp.key}>
@@ -930,6 +1028,10 @@ function Journal({
                     </button>
                   )}
                   {!visiblePending.length &&
+                    !(
+                      (tab === 'outbox' || tab === 'inbox' || tab === 'all') &&
+                      pendingEdits.length > 0
+                    ) &&
                     (tab === 'outbox' || !entries.length) && (
                       <div className="empty">
                         <JarScene className="empty-art" />

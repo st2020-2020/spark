@@ -7,17 +7,19 @@ import {
   type ButtonHTMLAttributes,
   type ReactNode,
 } from 'react';
-import { BookOpen, Check, Copy, Link2, RotateCw } from 'lucide-react';
+import { BookOpen, Check, Copy, Link2, Pencil, RotateCw } from 'lucide-react';
 import {
   active,
   bridge,
   message,
+  pendingEditTitle,
   type State,
   type Request,
   type Detail,
   detailText,
   phase,
 } from './bridge';
+import { EditStatusPanel, NoteEditor } from './EditNote';
 
 export function Jar() {
   return (
@@ -69,10 +71,16 @@ export function Login({
   state,
   onSuccess,
   panel = false,
+  title,
+  hint,
+  onCancel,
 }: {
   state: State;
   onSuccess: () => void;
   panel?: boolean;
+  title?: string;
+  hint?: string;
+  onCancel?: () => void;
 }) {
   const [busy, setBusy] = useState(false),
     [error, setError] = useState('');
@@ -145,13 +153,22 @@ export function Login({
     >
       <div className="brand">
         <Jar />
-        <h1>{state.session.expired ? '重新登录 Spark' : '登录 Spark'}</h1>
+        <h1>
+          {title || (state.session.expired ? '重新登录 Spark' : '登录 Spark')}
+        </h1>
       </div>
-      {state.session.expired && (
-        <p className="login-hint">
-          会话已到期。本机记录已保留，登录原账号后继续同步。
-        </p>
+      {hint ? (
+        <p className="login-hint">{hint}</p>
+      ) : (
+        state.session.expired && (
+          <p className="login-hint">
+            会话已到期。本机记录已保留，登录原账号后继续同步。
+          </p>
+        )
       )}
+      <p className="login-scope">
+        登录此设备将同时授权本机保存、读取及编辑你的 Spark 笔记（可随时在网页端撤销会话）。
+      </p>
       <label>
         邮箱
         <input
@@ -182,9 +199,16 @@ export function Login({
         />
       </label>
       <Notice text={error} id={errorID} />
-      <button className="primary" type="submit" disabled={busy}>
-        {busy ? '正在登录…' : '登录'}
-      </button>
+      <div className="login-actions">
+        {onCancel && (
+          <button type="button" disabled={busy} onClick={onCancel}>
+            稍后再说
+          </button>
+        )}
+        <button className="primary" type="submit" disabled={busy}>
+          {busy ? '正在登录…' : '登录'}
+        </button>
+      </div>
     </form>
   );
 }
@@ -304,18 +328,44 @@ export function Preview({
   req,
   id,
   localOnly = false,
+  editable = false,
+  state,
+  onStateChange,
 }: {
   req: Request;
   id: string;
   localOnly?: boolean;
+  editable?: boolean;
+  state?: State;
+  onStateChange?: () => void;
 }) {
   const [d, set] = useState<Detail>(),
     [err, bad] = useState(''),
     [actionError, setActionError] = useState(''),
-    [version, retry] = useState(0);
+    [version, retry] = useState(0),
+    [editing, setEditing] = useState(false);
+  const loadedID = useRef('');
+  const editingRef = useRef(false);
+  editingRef.current = editing;
+
+  useEffect(() => {
+    const onState = () => {
+      if (!editingRef.current) {
+        retry((v) => v + 1);
+      }
+    };
+    window.addEventListener('spark-state', onState);
+    return () => window.removeEventListener('spark-state', onState);
+  }, []);
+
   useEffect(() => {
     const c = new AbortController();
-    set(undefined);
+    const idChanged = loadedID.current !== id;
+    if (idChanged) {
+      loadedID.current = id;
+      set(undefined);
+      setEditing(false);
+    }
     bad('');
     req<Detail>(
       'collections/' + id + (localOnly ? '?local=1' : ''),
@@ -325,23 +375,57 @@ export function Preview({
     )
       .then(set)
       .catch((e) => {
-        if (!c.signal.aborted) bad(message(e));
+        if (!c.signal.aborted && idChanged) bad(message(e));
       });
     return () => c.abort();
   }, [id, req, version, localOnly]);
+
   if (err)
     return (
       <div>
         <Notice text={err} />
-        <button onClick={() => retry(version + 1)}>重试</button>
+        <button onClick={() => retry((v) => v + 1)}>重试</button>
       </div>
     );
   if (!d) return <p role="status">正在读取…</p>;
+
   const item = d.item,
-    col = d.collection;
+    col = d.collection,
+    pe = d.pending_edit;
+
+  if (d.deleted && pe && !col) {
+    return (
+      <article className="detail">
+        <small>云端已删除</small>
+        <h2>{pendingEditTitle(pe)}</h2>
+        <EditStatusPanel
+          req={req}
+          id={id}
+          edit={pe}
+          state={state}
+          deleted
+          canEditInline={false}
+          onStartEdit={() => {}}
+          onResolved={() => {
+            onStateChange?.();
+            retry((v) => v + 1);
+          }}
+          onStateChange={onStateChange}
+        />
+      </article>
+    );
+  }
+
   const projects = col?.projects?.filter((p) => p.name && active(p.decision));
   const tags = col?.tags?.filter((t) => t.path && active(t.decision));
   const { url, body } = detailText(d);
+  const canOpenEditor =
+    editable &&
+    !item &&
+    !!col &&
+    !!d.has_full_detail &&
+    (!pe || (pe.state === 'pending' && !pe.ever_sent));
+
   return (
     <article className="detail">
       <small>
@@ -350,7 +434,48 @@ export function Preview({
       <h2>
         {col?.display_title || item?.raw_text.split('\n')[0] || '图片收藏'}
       </h2>
-      <p className="multiline">{body}</p>
+      {editable && !item && col && !d.has_full_detail && !pe && (
+        <Notice text="离线缓存仅含摘要，联网打开完整详情后才可编辑（不能使用摘要替代全文）。">
+          <button type="button" onClick={() => retry((v) => v + 1)}>
+            重新加载
+          </button>
+        </Notice>
+      )}
+      {editing && col ? (
+        <NoteEditor
+          req={req}
+          id={id}
+          collection={col}
+          pendingEdit={pe}
+          plainEditable={!!d.plain_editable}
+          onCancel={() => setEditing(false)}
+          onSaved={() => {
+            setEditing(false);
+            onStateChange?.();
+            retry((v) => v + 1);
+          }}
+        />
+      ) : (
+        <>
+          {pe && (
+            <EditStatusPanel
+              req={req}
+              id={id}
+              edit={pe}
+              state={state}
+              deleted={!!d.deleted}
+              canEditInline={canOpenEditor}
+              onStartEdit={() => setEditing(true)}
+              onResolved={() => {
+                onStateChange?.();
+                retry((v) => v + 1);
+              }}
+              onStateChange={onStateChange}
+            />
+          )}
+          <p className="multiline">{body}</p>
+        </>
+      )}
       {url && <p className="linktext">{url}</p>}
       {(col?.attachments || item?.attachments)?.map((f) => (
         <ImageView
@@ -380,24 +505,34 @@ export function Preview({
       {col?.image_notes?.map((n, i) => <p key={i}>{n.text}</p>)}
       {item && <Notice text={item.last_error_message} />}
       <Notice text={actionError} />
-      <div className="detail-actions">
-        {body && <CopyAction req={req} text={body} onError={setActionError} />}
-        {url && (
-          <CopyAction req={req} link text={url} onError={setActionError} />
-        )}
-        {col && (
-          <button
-            onClick={() =>
-              req('window/web?id=' + id, 'POST').catch((e) =>
-                setActionError(message(e)),
-              )
-            }
-          >
-            <BookOpen />
-            在网页版打开 ↗
-          </button>
-        )}
-      </div>
+      {!editing && (
+        <div className="detail-actions">
+          {canOpenEditor && (
+            <button type="button" onClick={() => setEditing(true)}>
+              <Pencil />
+              编辑
+            </button>
+          )}
+          {body && (
+            <CopyAction req={req} text={body} onError={setActionError} />
+          )}
+          {url && (
+            <CopyAction req={req} link text={url} onError={setActionError} />
+          )}
+          {col && (
+            <button
+              onClick={() =>
+                req('window/web?id=' + id, 'POST').catch((e) =>
+                  setActionError(message(e)),
+                )
+              }
+            >
+              <BookOpen />
+              在网页版打开 ↗
+            </button>
+          )}
+        </div>
+      )}
     </article>
   );
 }

@@ -12,6 +12,7 @@ type DesktopTokenResult struct {
 	AccountID    string    `json:"account_id"`
 	AccountLabel string    `json:"account_label"`
 	ExpiresAt    time.Time `json:"expires_at"`
+	CanEdit      *bool     `json:"can_edit,omitempty"`
 }
 
 // DesktopSession matches GET /api/v1/desktop/session 200 response.
@@ -19,6 +20,7 @@ type DesktopSession struct {
 	AccountID    string    `json:"account_id"`
 	AccountLabel string    `json:"account_label"`
 	ExpiresAt    time.Time `json:"expires_at"`
+	CanEdit      *bool     `json:"can_edit,omitempty"`
 }
 
 // SparkDocument matches contracts/document.schema.json (schema_version: 1).
@@ -33,15 +35,17 @@ type DocumentRoot struct {
 }
 
 type BlockNode struct {
-	Type    string       `json:"type"`
-	Content []InlineNode `json:"content,omitempty"`
+	Type    string         `json:"type"`
+	Attrs   map[string]any `json:"attrs,omitempty"`
+	Content []InlineNode   `json:"content,omitempty"`
 }
 
 type InlineNode struct {
-	Content []InlineNode `json:"content,omitempty"`
-	Type    string       `json:"type"`
-	Text    string       `json:"text,omitempty"`
-	Marks   []TextMark   `json:"marks,omitempty"`
+	Content []InlineNode   `json:"content,omitempty"`
+	Type    string         `json:"type"`
+	Text    string         `json:"text,omitempty"`
+	Attrs   map[string]any `json:"attrs,omitempty"`
+	Marks   []TextMark     `json:"marks,omitempty"`
 }
 
 type TextMark struct {
@@ -61,6 +65,16 @@ type CollectionCreate struct {
 	ProjectIDs  []string      `json:"project_ids"`
 	TagIDs      []string      `json:"tag_ids"`
 	AIExcluded  bool          `json:"ai_excluded"`
+}
+
+// CollectionUpdate matches the desktop-editable subset of PATCH /api/v1/collections/{id}.
+// Only fields actually changed by the user are populated; original_url and attachment_ids
+// are intentionally omitted so existing URLs and attachments remain untouched on the server.
+type CollectionUpdate struct {
+	BaseContentVersion int            `json:"base_content_version"`
+	Document           *SparkDocument `json:"document,omitempty"`
+	Intent             *string        `json:"intent,omitempty"`
+	ManualTitle        *string        `json:"manual_title,omitempty"`
 }
 
 type Project struct {

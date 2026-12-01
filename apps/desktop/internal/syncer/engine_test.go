@@ -554,6 +554,9 @@ type catalogBackend struct {
 func (c *catalogBackend) GetSyncChanges(context.Context, auth.StoredSession, string, int) (api.SyncChangesPage, error) {
 	return api.SyncChangesPage{}, &api.APIError{Status: http.StatusNotFound, Code: "not_found"}
 }
+func (c *catalogBackend) GetDesktopSession(context.Context, auth.StoredSession) (api.DesktopSession, error) {
+	return api.DesktopSession{}, nil
+}
 func (c *catalogBackend) ListCollections(context.Context, auth.StoredSession, string, string, string, string, int) (api.CollectionPage, error) {
 	return api.CollectionPage{}, nil
 }
