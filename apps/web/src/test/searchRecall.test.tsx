@@ -219,9 +219,10 @@ describe('search and URL recall', () => {
     await api.updatePreferences({ palette: 'matcha', theme: 'dark' });
     mount(api, '/inbox');
     const editor = () => within(screen.getByRole('region', { name: '快速收集' })).getByRole('textbox', { name: '收藏正文编辑器' });
-    await screen.findByRole('region', { name: '快速收集' });
-    fireEvent.focus(editor());
-    fireEvent.paste(editor(), { clipboardData: { types: ['text/plain'], getData: () => '仅 A 的草稿' } });
+    const regionA = within(await screen.findByRole('region', { name: '快速收集' }));
+    const editorA = await regionA.findByRole('textbox', { name: '收藏正文编辑器' });
+    fireEvent.focus(editorA);
+    fireEvent.paste(editorA, { clipboardData: { types: ['text/plain'], getData: () => '仅 A 的草稿' } });
     const read = api.currentSession.bind(api);
     const session = vi.spyOn(api, 'currentSession');
     let release!: () => void;
@@ -253,7 +254,7 @@ describe('search and URL recall', () => {
     const original = await note(api, '旧档案', '原收藏', url);
     mount(api, '/inbox');
     const region = within(await screen.findByRole('region', { name: '快速收集' }));
-    const editor = region.getByRole('textbox', { name: '收藏正文编辑器' });
+    const editor = await region.findByRole('textbox', { name: '收藏正文编辑器' });
     fireEvent.focus(editor);
     fireEvent.paste(editor, { clipboardData: { types: ['text/plain'], getData: () => '我的批注 ' + url } });
     const open = await region.findByRole('link', { name: /查看已有收藏/ });
@@ -298,7 +299,7 @@ describe('search and URL recall', () => {
     const enter = async () => {
       mount(api, '/inbox');
       const region = within(await screen.findByRole('region', { name: '快速收集' }));
-      const editor = region.getByRole('textbox', { name: '收藏正文编辑器' });
+      const editor = await region.findByRole('textbox', { name: '收藏正文编辑器' });
       fireEvent.focus(editor);
       fireEvent.paste(editor, { clipboardData: { types: ['text/plain'], getData: () => url } });
     };
@@ -324,7 +325,7 @@ describe('search and URL recall', () => {
       .mockRejectedValueOnce(new Error('offline'));
     mount(api, '/inbox');
     const region = within(await screen.findByRole('region', { name: '快速收集' }));
-    const editor = region.getByRole('textbox', { name: '收藏正文编辑器' });
+    const editor = await region.findByRole('textbox', { name: '收藏正文编辑器' });
     fireEvent.focus(editor);
     fireEvent.paste(editor, { clipboardData: { types: ['text/plain'], getData: () => 'https://example.test/page#old' } });
     await waitFor(() => expect(lookup).toHaveBeenCalledTimes(1));

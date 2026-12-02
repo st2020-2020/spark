@@ -57,7 +57,7 @@ describe('v0.9.0 UX polish and motion behaviors', () => {
     mount(api, '/inbox');
 
     const composer = await screen.findByRole('region', { name: '快速收集' });
-    const textbox = within(composer).getByRole('textbox', { name: '收藏正文编辑器' });
+    const textbox = await within(composer).findByRole('textbox', { name: '收藏正文编辑器' });
 
     // AI active status bar stays quiet while enabled & not excluded
     expect(screen.queryByRole('status', { name: 'AI 自动整理状态' })).not.toBeInTheDocument();
@@ -1195,7 +1195,7 @@ describe('v0.9.0 UX polish and motion behaviors', () => {
     const api = await admin();
     const { unmount } = mount(api, '/inbox');
     const composer = await screen.findByRole('region', { name: '快速收集' });
-    const textbox = within(composer).getByRole('textbox', { name: '收藏正文编辑器' });
+    const textbox = await within(composer).findByRole('textbox', { name: '收藏正文编辑器' });
     const mobileTabbar = screen.getByRole('navigation', { name: '手机底部导航' });
     // Expand two real <input> fields (intent & URL) since jsdom leaves contentEditable flags unset.
     const user = userEvent.setup();

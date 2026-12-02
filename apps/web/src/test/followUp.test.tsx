@@ -129,7 +129,7 @@ describe('v0.7 follow-up notes', () => {
     expect(within(dialog).getByRole('button', { name: '移除项目 项目甲' })).toBeVisible();
 
     const createSpy = vi.spyOn(api, 'createCollection');
-    const editor = within(dialog).getByRole('textbox', { name: '收藏正文编辑器' });
+    const editor = await within(dialog).findByRole('textbox', { name: '收藏正文编辑器' });
     act(() => editor.focus());
     pasteText(editor, '这是第一条续写');
 
@@ -256,7 +256,7 @@ describe('v0.7 follow-up notes', () => {
     await ui.click(within(dialog).getByRole('button', { name: '清空项目' }));
     expect(within(dialog).queryByRole('button', { name: '移除项目 项目A' })).toBeNull();
 
-    const s1Editor = within(dialog).getByRole('textbox', { name: '收藏正文编辑器' });
+    const s1Editor = await within(dialog).findByRole('textbox', { name: '收藏正文编辑器' });
     act(() => s1Editor.focus());
     pasteText(s1Editor, '来源一本地草稿');
 
@@ -265,14 +265,12 @@ describe('v0.7 follow-up notes', () => {
 
     await ui.click(screen.getByRole('button', { name: '续写 来源二' }));
     dialog = await screen.findByRole('dialog', { name: '续写笔记' });
-    expect(within(dialog).getByRole('textbox', { name: '收藏正文编辑器' })).not.toHaveTextContent(
-      '来源一本地草稿',
-    );
+    const s2Editor = await within(dialog).findByRole('textbox', { name: '收藏正文编辑器' });
+    expect(s2Editor).not.toHaveTextContent('来源一本地草稿');
     expect(within(dialog).getByRole('button', { name: '移除项目 项目B' })).toBeVisible();
     await ui.click(within(dialog).getByRole('button', { name: '清空项目' }));
 
     const createSpy = vi.spyOn(api, 'createCollection');
-    const s2Editor = within(dialog).getByRole('textbox', { name: '收藏正文编辑器' });
     act(() => s2Editor.focus());
     pasteText(s2Editor, '清空项目后独立保存');
     await ui.click(within(dialog).getByRole('button', { name: '保存收藏' }));
@@ -288,7 +286,7 @@ describe('v0.7 follow-up notes', () => {
 
     await ui.click(screen.getByRole('button', { name: '续写 来源一' }));
     dialog = await screen.findByRole('dialog', { name: '续写笔记' });
-    expect(within(dialog).getByRole('textbox', { name: '收藏正文编辑器' })).toHaveTextContent(
+    expect(await within(dialog).findByRole('textbox', { name: '收藏正文编辑器' })).toHaveTextContent(
       '来源一本地草稿',
     );
     expect(within(dialog).queryByRole('button', { name: '移除项目 项目A' })).toBeNull();
@@ -319,7 +317,7 @@ describe('v0.7 follow-up notes', () => {
 
     await ui.click(await screen.findByRole('button', { name: '续写' }));
     const dialog = await screen.findByRole('dialog', { name: '续写笔记' });
-    const editor = within(dialog).getByRole('textbox', { name: '收藏正文编辑器' });
+    const editor = await within(dialog).findByRole('textbox', { name: '收藏正文编辑器' });
     act(() => editor.focus());
     pasteText(editor, '离线重试文本');
 
@@ -350,7 +348,7 @@ describe('v0.7 follow-up notes', () => {
     const dialog2 = await screen.findByRole('dialog', { name: '续写笔记' });
     const latestS1 = await api.getCollection(s1);
     await api.trashCollection(s1, { base_resource_version: latestS1.resource_version });
-    const editor2 = within(dialog2).getByRole('textbox', { name: '收藏正文编辑器' });
+    const editor2 = await within(dialog2).findByRole('textbox', { name: '收藏正文编辑器' });
     act(() => editor2.focus());
     pasteText(editor2, '来源被删后的草稿');
     await ui.click(within(dialog2).getByRole('button', { name: '保存收藏' }));
