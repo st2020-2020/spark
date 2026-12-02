@@ -399,7 +399,7 @@ describe('Platform AI organization & UI states', () => {
     expect(getOrgSpy).not.toHaveBeenCalled();
   }, 12000);
 
-  it.each(['linked', 'no_match'] as const)('keeps valid partial web results (%s) without offering another run', async (outcome) => {
+  it.each(['linked', 'no_match', undefined] as const)('keeps valid partial web results (%s) without offering another run', async (outcome) => {
     const api = createTestAdapter();
     await api.login({ email: 'admin@spark.local', password: 'SparkAdmin1234!' });
     await api.updatePreferences({ ai_enabled: true, consent_version: 'spark-ai-extension-archive-v1' });
