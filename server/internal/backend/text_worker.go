@@ -865,7 +865,9 @@ func (w *TextWorker) complete(ctx context.Context, r runSnapshot, route AIRoute,
 	var imageArchive, webArchive string
 	if input.webArchive {
 		webArchive = archive
-		if webArchive == "" && !staleProject && out.ErrorCode == "" {
+		// Older servers can file a no_match from its tags when the detail is
+		// opened. Leave the outcome unset if validation discarded a candidate.
+		if webArchive == "" && !staleProject && out.ErrorCode == "" && result.validationCode == "" {
 			webArchive = "no_match"
 		}
 	} else {

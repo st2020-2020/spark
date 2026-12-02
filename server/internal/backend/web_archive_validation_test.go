@@ -143,8 +143,11 @@ func TestWebArchiveInvalidFilingDoesNotFallBackToAcceptedTags(t *testing.T) {
 			}
 			if tc.state == "partial" {
 				if tags := row["tags"].([]any); len(tags) != 1 || tags[0].(map[string]any)["path"] != "园艺养护" ||
-					org["web_archive_status"] != "no_match" || org["web_archive_recovery_available"] == true {
+					org["web_archive_recovery_available"] == true {
 					t.Fatal("partial validation lost the independent tag or offered a paid retry")
+				}
+				if org["web_archive_status"] != nil {
+					t.Fatal("incomplete filing must not advertise an outcome usable by older servers for backfill")
 				}
 				extensionError(t, owner.do("POST", "/collections/"+id+"/organization/web-archive/apply",
 					map[string]any{"base_decision_version": row["decision_version"]}, uuid.NewString()), 409, "project_backfill_unavailable")
@@ -204,7 +207,7 @@ func TestWebArchiveProjectReuseAndFilingThresholds(t *testing.T) {
 			if tc.wantID == "" {
 				stage := org["stages"].([]any)[0].(map[string]any)
 				if org["status"] != "partial" || stage["error_code"] != "web_archive_invalid_topic_candidate" ||
-					org["web_archive_status"] != "no_match" || len(projects) != 0 || org["project_backfill_available"] == true {
+					org["web_archive_status"] != nil || len(projects) != 0 || org["project_backfill_available"] == true {
 					t.Fatal("an overlong new topic was accepted or enabled tag fallback")
 				}
 				return
