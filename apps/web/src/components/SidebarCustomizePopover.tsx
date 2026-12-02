@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { RotateCcw, Search, Star } from 'lucide-react';
+import { useMobileBackLayer } from '../lib/mobileBack';
 
 export interface CustomizePopoverItem {
   id: string;
@@ -52,6 +53,11 @@ export function SidebarCustomizePopover({
   onQueryChangeRef.current = onQueryChange;
   const anchorElRef = useRef(anchorRef);
   anchorElRef.current = anchorRef;
+  const dismiss = () => {
+    onCloseRef.current();
+    anchorElRef.current.current?.focus?.();
+  };
+  useMobileBackLayer(open, dismiss);
 
   useEffect(() => {
     if (!open) {
@@ -75,8 +81,7 @@ export function SidebarCustomizePopover({
       if (event.isComposing || event.keyCode === 229) return;
       event.preventDefault();
       event.stopPropagation();
-      onCloseRef.current();
-      anchorElRef.current.current?.focus?.();
+      dismiss();
     };
     document.addEventListener('mousedown', onPointerDown);
     window.addEventListener('keydown', onKeyDown, true);

@@ -25,12 +25,20 @@ import { useAuth } from '../context/AuthContext';
 import { useOrganizationEvents } from '../context/OrganizationEventsContext';
 import { confirmLeavingImageDraft } from '../lib/drafts';
 import { handleMenuKeyDown } from '../lib/menuKeyboard';
+import { useMobileBackLayer } from '../lib/mobileBack';
 import {
   canAnimateMotion,
   prefersReducedMotion,
   SHEET_EXIT_MS,
   useSheetSwipeDismiss,
 } from '../lib/motion';
+import {
+  canOpenMobileDrafts,
+  hasLocalDraftsEntry,
+  isMobileHost,
+  notifyMobileAuthChanged,
+  openMobileLocalDrafts,
+} from '../lib/mobileBridge';
 import { projectToneClass } from '../lib/projectTone';
 import { useCollectionCounts } from '../lib/counts';
 import { formatShortcut, isTouchDevice } from '../lib/shortcuts';
@@ -85,6 +93,8 @@ export function AppShell({
   const drawerExitTimerRef = useRef<number | null>(null);
   const desktopProjectCustomizeBtnRef = useRef<HTMLButtonElement | null>(null);
   const drawerProjectCustomizeBtnRef = useRef<HTMLButtonElement | null>(null);
+  useMobileBackLayer(drawerOpen || drawerRendered, () => setDrawerOpen(false));
+  useMobileBackLayer(accountMenuOpen, () => setAccountMenuOpen(false));
 
   useEffect(() => {
     setSidebarPrefs(loadSidebarPrefs(user?.id));
@@ -196,6 +206,10 @@ export function AppShell({
     activeItems.length === 0 &&
     anyProjectsQuery.isSuccess &&
     anyProjectsQuery.data.items.length === 0;
+
+  useEffect(() => {
+    notifyMobileAuthChanged(Boolean(user?.id));
+  }, [user?.id]);
 
   useEffect(() => {
     setDrawerOpen(false);
@@ -363,7 +377,10 @@ export function AppShell({
   // The part before "@" is enough to recognise the account; the full address is in the tooltip.
   const accountName = user?.email?.split('@')[0] || '账号';
   const isInbox = location.pathname === '/inbox';
-  const androidWorkspace = navigator.userAgent.split(/\s+/).includes('SparkAndroid/2');
+  const mobileWorkspace = isMobileHost();
+  const localDraftsEntry = hasLocalDraftsEntry();
+  const nativeDrafts = canOpenMobileDrafts();
+  const hideSubpageTopbar = !isInbox && (nativeDrafts || (!mobileWorkspace && localDraftsEntry));
   // A note opened from a list belongs to that list: keep the list's tab lit instead of jumping
   // to "全部收藏" just because the detail route lives under /collections.
   const routeSection = (path: string) => path.split('?')[0].split('/')[1] ?? '';
@@ -500,10 +517,13 @@ export function AppShell({
             </li>
           );
         })}
-        {androidWorkspace && (
+        {localDraftsEntry && (
           <li className="sp-nav-item">
             {/* A document navigation deliberately reaches the Android WebViewClient. */}
-            <a href="/android/local-drafts" className="sp-nav-link" onClick={() => setDrawerOpen(false)}>
+            <a href="/android/local-drafts" className="sp-nav-link" onClick={(event) => {
+              if (nativeDrafts && openMobileLocalDrafts()) event.preventDefault();
+              setDrawerOpen(false);
+            }}>
               <Smartphone size={17} strokeWidth={2} aria-hidden="true" />
               <span>本机草稿</span>
             </a>
@@ -641,7 +661,7 @@ export function AppShell({
   };
 
   return (
-    <div className={`sp-app-root${androidWorkspace && !isInbox ? ' sp-app-root--android-subpage' : ''}`}>
+    <div className={`sp-app-root${hideSubpageTopbar ? ' sp-app-root--android-subpage' : ''}`}>
       {api.isTestAdapter && (
         <div className="sp-adapter-banner" role="status">
           <span>测试适配器模式（仅本地内存模拟，非真实后端；邮件 / 模型未连接真实服务）</span>
@@ -802,6 +822,11 @@ export function AppShell({
         </aside>
 
         <main key={location.pathname} className="sp-main-column sp-page-stage" data-nav={pageMotion}>
+          {mobileWorkspace && !isInbox && (
+            <nav className="sp-row" aria-label="页内导航">
+              <Link className="sp-btn--quiet" to="/inbox">返回收件箱</Link>
+            </nav>
+          )}
           {children}
         </main>
       </div>

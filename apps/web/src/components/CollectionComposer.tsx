@@ -30,6 +30,7 @@ import {
   type FollowUpSource,
 } from '../lib/followUp';
 import { generateIdempotencyKey, generateUuid } from '../lib/idempotency';
+import { useMobileBackLayer } from '../lib/mobileBack';
 import { shortcutHintText } from '../lib/shortcuts';
 import { MAX_ATTACHMENTS_PER_COLLECTION, useImageUploader } from '../lib/uploads';
 import { AIConsentModal } from './AIConsentModal';
@@ -223,6 +224,12 @@ export function CollectionComposer({
   const composerRef = useRef<HTMLDivElement | null>(null);
   const projectPickerRef = useRef<HTMLDivElement | null>(null);
   const projectTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const dismissProjectPicker = () => {
+    const active = document.activeElement;
+    setProjectPickerOpen(false);
+    if (projectPickerRef.current?.contains(active)) projectTriggerRef.current?.focus();
+  };
+  useMobileBackLayer(projectPickerOpen, dismissProjectPicker);
   const projectSearchInputRef = useRef<HTMLInputElement | null>(null);
   const saveBtnRef = useRef<HTMLButtonElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -257,11 +264,7 @@ export function CollectionComposer({
       if (event.key === 'Escape') {
         event.preventDefault();
         event.stopPropagation();
-        const active = document.activeElement;
-        setProjectPickerOpen(false);
-        if (projectPickerRef.current?.contains(active)) {
-          projectTriggerRef.current?.focus();
-        }
+        dismissProjectPicker();
       }
     };
     document.addEventListener('mousedown', onClickOutside);

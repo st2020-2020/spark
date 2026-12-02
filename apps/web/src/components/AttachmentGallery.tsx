@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, X } from 'lucide-react';
 import type { Attachment } from '../api/types';
 import { formatBytes } from '../lib/format';
+import { useMobileBackLayer } from '../lib/mobileBack';
 import { canAnimateMotion, MODAL_EXIT_MS } from '../lib/motion';
 import { AttachmentImage } from './AttachmentImage';
 
@@ -24,6 +25,7 @@ export function AttachmentGallery({
   const exitTimerRef = useRef<number | null>(null);
   const dialogRef = useRef<HTMLDivElement | null>(null);
   const prevFocusedRef = useRef<HTMLElement | null>(null);
+  useMobileBackLayer(activeIndex !== null || renderedIndex !== null, () => setActiveIndex(null));
 
   useEffect(() => {
     if (exitTimerRef.current !== null) {

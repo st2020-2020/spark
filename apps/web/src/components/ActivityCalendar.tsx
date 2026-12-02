@@ -4,6 +4,7 @@ import { ChevronDown, ChevronLeft, ChevronRight } from 'lucide-react';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { useApi } from '../context/ApiContext';
 import { useAuth } from '../context/AuthContext';
+import { useMobileBackLayer } from '../lib/mobileBack';
 import { monthStart, useLocalCalendar, validDate } from '../lib/revisit';
 
 // Calendar labels are plain dates; UTC keeps the arithmetic free of local DST shifts.
@@ -145,6 +146,11 @@ export function ActivityCalendar({ onNavigate }: { onNavigate?: () => void }) {
   const wrapRef = useRef<HTMLElement | null>(null);
   const toggleRef = useRef<HTMLButtonElement | null>(null);
   const popoverId = useId();
+  const closePopover = () => {
+    setOpen(false);
+    toggleRef.current?.focus();
+  };
+  useMobileBackLayer(open, closePopover);
 
   // The header's streak reads the same twelve weeks the popover opens on, so both agree.
   const windowStart = addDays(mondayOf(today), -(WEEKS - 1) * 7);
@@ -174,8 +180,7 @@ export function ActivityCalendar({ onNavigate }: { onNavigate?: () => void }) {
       if (event.key !== 'Escape' || event.isComposing) return;
       // Stop here so an enclosing drawer stays open; only the popover closes.
       event.stopPropagation();
-      setOpen(false);
-      toggleRef.current?.focus();
+      closePopover();
     };
     document.addEventListener('mousedown', onPointerDown);
     window.addEventListener('keydown', onKey, true);
