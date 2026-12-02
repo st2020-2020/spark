@@ -116,6 +116,7 @@ interface StoredUpload extends Upload {
 
 interface StoredAttachmentMeta {
   id: string;
+  upload_id: string;
   user_id: string;
   filename: string;
   mime_type: string;
@@ -1859,6 +1860,7 @@ export function createTestAdapter(): TestAdapter {
         const attId = generateUuid();
         attachments.set(attId, {
           id: attId,
+          upload_id: uid,
           user_id: user.id,
           filename: up.filename,
           mime_type: up.mime_type ?? 'image/png',
@@ -2036,7 +2038,9 @@ export function createTestAdapter(): TestAdapter {
       const user = requireUser(false);
       const col = collections.find((c) => c.id === id && c.user_id === user.id);
       if (!col) throw new ApiError({ status: 404, code: 'not_found', message: '收藏不存在' });
-      return toPublicCollection(col);
+      const detail = toPublicCollection(col);
+      detail.attachments = detail.attachments.map(a => ({ ...a, upload_id: attachments.get(a.id)?.upload_id }));
+      return detail;
     },
 
     async updateCollection(id, body) {
@@ -2124,6 +2128,7 @@ export function createTestAdapter(): TestAdapter {
           const attId = generateUuid();
           attachments.set(attId, {
             id: attId,
+            upload_id: uid,
             user_id: user.id,
             filename: up.filename,
             mime_type: up.mime_type ?? 'image/png',

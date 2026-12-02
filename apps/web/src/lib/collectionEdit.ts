@@ -28,6 +28,7 @@ export interface EditDraft extends EditContent {
   imageSelectionBase?: string[];
   additions?: MentionChoice[];
   images?: DraftImage[];
+  savedUploadIds?: string[];
 }
 
 export function contentOf(col: Collection): EditContent {
@@ -65,6 +66,32 @@ export function compareEdit(draft: EditDraft, cloud: EditContent, choices: EditC
     return [{ field, localChanged, cloudChanged, same, hasBase, selectable, reselectImages,
       choice: reselectImages && choice === 'local' ? undefined : choice }];
   });
+}
+
+// Match only against the active attachments returned by a fresh detail GET for this edit.
+export function reconcileEditImages(draft: EditDraft, images: DraftImage[], latest: Collection) {
+  const previous = new Set(draft.savedUploadIds);
+  const requested = new Set(images.map(image => image.uploadId));
+  const saved = latest.attachments.filter(a => a.upload_id && (previous.has(a.upload_id) || requested.has(a.upload_id)));
+  const savedUploadIds = saved.flatMap(a => a.upload_id ? [a.upload_id] : []);
+  const pending = images.filter(image => !image.uploadId || !savedUploadIds.includes(image.uploadId));
+  const next = { ...draft, images: pending, savedUploadIds };
+  const cloud = contentOf(latest);
+  if (saved.length) {
+    const appended = saved.filter(a => a.upload_id && !previous.has(a.upload_id));
+    const appendedIds = new Set(appended.map(a => a.id));
+    const baseOrder = draft.imageSelectionBase ?? draft.base?.keptAttachmentIds;
+    // An acknowledged append can accompany a successful reorder. Adopt the current
+    // cloud order only if our prior selection was untouched or is already satisfied.
+    if (equal(draft.keptAttachmentIds, baseOrder) ||
+        equal(draft.keptAttachmentIds, cloud.keptAttachmentIds.filter(id => !appendedIds.has(id)))) {
+      next.keptAttachmentIds = cloud.keptAttachmentIds;
+      next.imageSelectionBase = cloud.keptAttachmentIds;
+    }
+  }
+  const complete = saved.length > 0 && !pending.length && !draft.additions?.length &&
+    !compareEdit(next, cloud, {}, pending).some(row => row.selectable);
+  return { draft: next, savedUploadIds, pending, complete };
 }
 
 export function editPatch(draft: EditDraft, fields: Set<EditField>, version: number, uploads: string[]): CollectionUpdate {

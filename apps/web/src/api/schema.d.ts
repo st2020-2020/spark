@@ -1565,6 +1565,11 @@ export interface components {
         Attachment: {
             /** Format: uuid */
             id: string;
+            /**
+             * Format: uuid
+             * @description 当前收藏详情中该附件绑定的上传 ID，用于核对已保存的上传。附件操作使用 id。旧服务或其他响应可省略。
+             */
+            readonly upload_id?: string;
             filename: string;
             mime_type: string;
             size_bytes: number;
