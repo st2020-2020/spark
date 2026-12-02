@@ -102,7 +102,11 @@ func (h *Host) Handler() http.Handler {
 		if err != nil {
 			return nil, err
 		}
-		return response{"session": sess.Public(time.Now()), "counts": counts, "edit_counts": editCounts, "origin": h.API.BaseURL(), "palette": h.Store.GetPref("palette", "mint"), "mode": h.Store.GetPref("mode", "system"), "capture_key": h.Store.GetPref("capture_key", "Option+Space"), "screenshot_key": h.Store.GetPref("screenshot_key", "Option+Shift+4")}, nil
+		draftCount, err := h.Store.CountEditDrafts(h.API.BaseURL(), sess.AccountID)
+		if err != nil {
+			return nil, err
+		}
+		return response{"session": sess.Public(time.Now()), "counts": counts, "edit_counts": editCounts, "draft_count": draftCount, "origin": h.API.BaseURL(), "palette": h.Store.GetPref("palette", "mint"), "mode": h.Store.GetPref("mode", "system"), "capture_key": h.Store.GetPref("capture_key", "Option+Space"), "screenshot_key": h.Store.GetPref("screenshot_key", "Option+Shift+4")}, nil
 	})
 	route("POST /local/session/login", h.login)
 	accountRoute := func(pattern string, fn func(auth.StoredSession, *http.Request) (any, error)) {
@@ -162,6 +166,9 @@ func (h *Host) Handler() http.Handler {
 	accountRoute("GET /local/edits", func(s auth.StoredSession, r *http.Request) (any, error) {
 		return h.Store.ListPendingEdits(h.API.BaseURL(), s.AccountID)
 	})
+	accountRoute("GET /local/drafts", func(s auth.StoredSession, r *http.Request) (any, error) {
+		return h.Store.ListEditDrafts(h.API.BaseURL(), s.AccountID)
+	})
 	accountRoute("DELETE /local/outbox/{id}", func(s auth.StoredSession, r *http.Request) (any, error) {
 		err := h.Store.DeleteOutboxItem(s.AccountID, r.PathValue("id"))
 		if err == nil {
@@ -215,8 +222,12 @@ func (h *Host) Handler() http.Handler {
 		if err != nil {
 			return nil, err
 		}
+		editDraft, hasEditDraft, err := h.Store.GetEditDraft(origin, s.AccountID, id)
+		if err != nil {
+			return nil, err
+		}
 		if s.Public(time.Now()).Expired || r.URL.Query().Get("local") == "1" {
-			return h.cachedDetailWithEdit(s.AccountID, id, pendingEdit, hasPendingEdit)
+			return h.cachedDetailWithEdit(s.AccountID, id, pendingEdit, hasPendingEdit, editDraft, hasEditDraft)
 		}
 		c, err := h.remoteDetail(r, s, id)
 		if err == nil {
@@ -228,12 +239,15 @@ func (h *Host) Handler() http.Handler {
 			if hasPendingEdit {
 				resp["pending_edit"] = pendingEdit
 			}
+			if hasEditDraft {
+				resp["edit_draft"] = editDraft
+			}
 			return resp, nil
 		}
 		var missing problem
 		if errors.As(err, &missing) {
-			if missing.status == http.StatusNotFound && hasPendingEdit {
-				if errors.Is(err, errRemoteCollectionMissing) {
+			if missing.status == http.StatusNotFound && (hasPendingEdit || hasEditDraft) {
+				if hasPendingEdit && errors.Is(err, errRemoteCollectionMissing) {
 					changed, err := h.Store.MarkEditMissingOnRead(origin, s.AccountID, id, pendingEdit.IdempotencyKey, time.Now().UTC())
 					if err != nil {
 						return nil, err
@@ -246,14 +260,103 @@ func (h *Host) Handler() http.Handler {
 				if err != nil {
 					return nil, err
 				}
-				return h.cachedDetailWithEdit(s.AccountID, id, current, found)
+				curDraft, foundDraft, err := h.Store.GetEditDraft(origin, s.AccountID, id)
+				if err != nil {
+					return nil, err
+				}
+				return h.cachedDetailWithEdit(s.AccountID, id, current, found, curDraft, foundDraft)
 			}
 			return nil, err
 		}
 		if ae, ok := api.AsAPIError(err); ok && ae.Status != 429 && ae.Status != 401 && ae.Status < 500 {
 			return nil, err
 		}
-		return h.cachedDetailWithEdit(s.AccountID, id, pendingEdit, hasPendingEdit)
+		return h.cachedDetailWithEdit(s.AccountID, id, pendingEdit, hasPendingEdit, editDraft, hasEditDraft)
+	})
+	accountRoute("PUT /local/collections/{id}/draft", func(s auth.StoredSession, r *http.Request) (any, error) {
+		if !h.Captures.Begin() {
+			return nil, problem{503, "Spark 正在退出"}
+		}
+		defer h.Captures.Done()
+		id := r.PathValue("id")
+		if _, err := uuid.Parse(id); err != nil {
+			return nil, problem{400, "收藏编号无效"}
+		}
+		var req struct {
+			BaseContentVersion  int     `json:"base_content_version"`
+			BaseResourceVersion int64   `json:"base_resource_version"`
+			BaseManualTitle     string  `json:"base_manual_title"`
+			BaseIntent          string  `json:"base_intent"`
+			BasePlainText       string  `json:"base_plain_text"`
+			BaseOriginalURL     string  `json:"base_original_url"`
+			BaseHasAttachments  bool    `json:"base_has_attachments"`
+			BasePlainEditable   bool    `json:"base_plain_editable"`
+			ManualTitle         string  `json:"manual_title"`
+			Intent              string  `json:"intent"`
+			PlainText           *string `json:"plain_text"`
+			DraftSessionID      string  `json:"draft_session_id"`
+			DraftSeq            int64   `json:"draft_seq"`
+		}
+		if err := decode(r, &req); err != nil {
+			return nil, err
+		}
+		if req.BaseContentVersion < 1 {
+			return nil, problem{409, store.ErrEditNoFullDetail.Error()}
+		}
+		frozenBase := api.Collection{
+			ID:              id,
+			ContentVersion:  req.BaseContentVersion,
+			ResourceVersion: req.BaseResourceVersion,
+			ManualTitle:     req.BaseManualTitle,
+			Intent:          req.BaseIntent,
+			PlainText:       req.BasePlainText,
+			OriginalURL:     req.BaseOriginalURL,
+		}
+		if req.BaseHasAttachments {
+			frozenBase.Attachments = []api.Attachment{{ID: "cached-attachment"}}
+		}
+		draft, saved, stale, err := h.Store.SaveEditDraft(h.API.BaseURL(), s.AccountID, store.SaveEditDraftInput{
+			Base:              frozenBase,
+			BasePlainEditable: req.BasePlainEditable,
+			ManualTitle:       req.ManualTitle,
+			Intent:            req.Intent,
+			PlainText:         req.PlainText,
+			DraftSessionID:    req.DraftSessionID,
+			DraftSeq:          req.DraftSeq,
+		}, time.Now().UTC())
+		if err != nil {
+			return nil, mapEditError(err)
+		}
+		if stale {
+			return response{"saved": false, "stale": true}, nil
+		}
+		if !saved {
+			return response{"saved": false}, nil
+		}
+		return response{"saved": true, "draft": draft}, nil
+	})
+	accountRoute("DELETE /local/collections/{id}/draft", func(s auth.StoredSession, r *http.Request) (any, error) {
+		if !h.Captures.Begin() {
+			return nil, problem{503, "Spark 正在退出"}
+		}
+		defer h.Captures.Done()
+		id := r.PathValue("id")
+		if _, err := uuid.Parse(id); err != nil {
+			return nil, problem{400, "收藏编号无效"}
+		}
+		sessionID := r.URL.Query().Get("session")
+		if sessionID == "" && r.ContentLength > 0 {
+			var req struct {
+				DraftSessionID string `json:"draft_session_id"`
+			}
+			if err := decode(r, &req); err == nil {
+				sessionID = req.DraftSessionID
+			}
+		}
+		if _, err := h.Store.DiscardEditDraft(h.API.BaseURL(), s.AccountID, id, sessionID, time.Now().UTC()); err != nil {
+			return nil, mapEditError(err)
+		}
+		return response{"discarded": true}, nil
 	})
 	accountRoute("PATCH /local/collections/{id}", func(s auth.StoredSession, r *http.Request) (any, error) {
 		if !h.Captures.Begin() {
@@ -276,6 +379,7 @@ func (h *Host) Handler() http.Handler {
 			ManualTitle         *string `json:"manual_title"`
 			Intent              *string `json:"intent"`
 			PlainText           *string `json:"plain_text"`
+			DraftSessionID      string  `json:"draft_session_id"`
 		}
 		if err := decode(r, &req); err != nil {
 			return nil, err
@@ -298,6 +402,7 @@ func (h *Host) Handler() http.Handler {
 		saveIn.ManualTitle = req.ManualTitle
 		saveIn.Intent = req.Intent
 		saveIn.PlainText = req.PlainText
+		saveIn.DraftSessionID = req.DraftSessionID
 		saveIn.InitialState = initState
 
 		if req.BaseContentVersion < 1 {
@@ -461,6 +566,78 @@ func (h *Host) Handler() http.Handler {
 			return nil, problem{400, "未知的冲突处理操作"}
 		}
 	})
+	accountRoute("POST /local/edits/{id}/save-as-new", func(s auth.StoredSession, r *http.Request) (any, error) {
+		if !h.Captures.Begin() {
+			return nil, problem{503, "Spark 正在退出"}
+		}
+		defer h.Captures.Done()
+		id := r.PathValue("id")
+		if _, err := uuid.Parse(id); err != nil {
+			return nil, problem{400, "收藏编号无效"}
+		}
+		var req struct {
+			SourceKind               string `json:"source_kind"`
+			ActionKey                string `json:"action_key"`
+			ExpectedPendingUpdatedAt string `json:"expected_pending_updated_at"`
+			ExpectedDraftSessionID   string `json:"expected_draft_session_id"`
+			ExpectedDraftSeq         int64  `json:"expected_draft_seq"`
+			ManualTitle              string `json:"manual_title"`
+			Intent                   string `json:"intent"`
+			RawText                  string `json:"raw_text"`
+		}
+		if err := decode(r, &req); err != nil {
+			return nil, err
+		}
+		sourceKind := req.SourceKind
+		if sourceKind == "" {
+			sourceKind = "pending_edit"
+		}
+		origin := h.API.BaseURL()
+		now := time.Now().UTC()
+
+		confirmedDeleted := false
+		if sourceKind == "edit_draft" {
+			tombstoned, err := h.Store.HasCollectionTombstone(origin, s.AccountID, id)
+			if err != nil {
+				return nil, err
+			}
+			_, hasDetail, err := h.Store.GetCachedCollectionDetail(s.AccountID, id)
+			if err != nil {
+				return nil, err
+			}
+			_, hasSummary, err := h.Store.GetCachedCollectionSummary(s.AccountID, id)
+			if err != nil {
+				return nil, err
+			}
+			confirmedDeleted = tombstoned || (!hasDetail && !hasSummary)
+		}
+
+		outboxState := store.OutboxLocalSaved
+		if s.Public(now).Expired {
+			outboxState = store.OutboxAuthPaused
+		}
+		item, replayed, err := h.Store.SaveDeletedAsNewNote(origin, s.AccountID, store.SaveDeletedAsNewInput{
+			SourceKind:               sourceKind,
+			SourceCollectionID:       id,
+			ActionKey:                req.ActionKey,
+			ExpectedPendingUpdatedAt: req.ExpectedPendingUpdatedAt,
+			ExpectedDraftSessionID:   req.ExpectedDraftSessionID,
+			ExpectedDraftSeq:         req.ExpectedDraftSeq,
+			ManualTitle:              req.ManualTitle,
+			Intent:                   req.Intent,
+			RawText:                  req.RawText,
+			ConfirmedDeleted:         confirmedDeleted,
+			InitialState:             outboxState,
+		}, now)
+		if err != nil {
+			return nil, mapEditError(err)
+		}
+		if !replayed && item.State == store.OutboxLocalSaved {
+			h.Engine.Trigger()
+		}
+		h.Change()
+		return response{"item": item, "replayed": replayed, "outbox_missing": item.State == ""}, nil
+	})
 	accountRoute("GET /local/image/{id}", func(s auth.StoredSession, r *http.Request) (any, error) {
 		id := r.PathValue("id")
 		if _, e := uuid.Parse(id); e != nil {
@@ -502,11 +679,16 @@ func (h *Host) Handler() http.Handler {
 			}
 		}
 		switch act := r.PathValue("action"); act {
-		case "hide", "main", "panel", "screenshot", "settings", "resize":
+		case "hide", "main", "panel", "screenshot", "settings", "resize", "flush-done", "flush-failed":
 			if act == "resize" {
 				id = r.URL.Query().Get("height")
+			} else if act == "flush-done" || act == "flush-failed" {
+				id = r.URL.Query().Get("token")
 			}
-			return nil, h.Action(act, id)
+			if h.Action != nil {
+				return nil, h.Action(act, id)
+			}
+			return nil, nil
 		case "web":
 			path := "/inbox"
 			if id != "" {
@@ -612,7 +794,7 @@ func (h *Host) Handler() http.Handler {
 	return m
 }
 
-func (h *Host) cachedDetailWithEdit(account, id string, pendingEdit store.PendingEdit, hasPendingEdit bool) (any, error) {
+func (h *Host) cachedDetailWithEdit(account, id string, pendingEdit store.PendingEdit, hasPendingEdit bool, editDraft store.EditDraft, hasEditDraft bool) (any, error) {
 	c, ok, err := h.Store.GetCachedCollectionDetail(account, id)
 	if err != nil {
 		return nil, err
@@ -627,6 +809,9 @@ func (h *Host) cachedDetailWithEdit(account, id string, pendingEdit store.Pendin
 		if hasPendingEdit {
 			resp["pending_edit"] = pendingEdit
 		}
+		if hasEditDraft {
+			resp["edit_draft"] = editDraft
+		}
 		return resp, nil
 	}
 	s, ok, err := h.Store.GetCachedCollectionSummary(account, id)
@@ -634,8 +819,15 @@ func (h *Host) cachedDetailWithEdit(account, id string, pendingEdit store.Pendin
 		return nil, err
 	}
 	if !ok {
-		if hasPendingEdit {
-			return response{"pending_edit": pendingEdit, "deleted": true, "offline": true}, nil
+		if hasPendingEdit || hasEditDraft {
+			resp := response{"deleted": true, "offline": true}
+			if hasPendingEdit {
+				resp["pending_edit"] = pendingEdit
+			}
+			if hasEditDraft {
+				resp["edit_draft"] = editDraft
+			}
+			return resp, nil
 		}
 		return nil, problem{404, "本机尚未缓存这条收藏的详情"}
 	}
@@ -663,6 +855,9 @@ func (h *Host) cachedDetailWithEdit(account, id string, pendingEdit store.Pendin
 	if hasPendingEdit {
 		resp["pending_edit"] = pendingEdit
 	}
+	if hasEditDraft {
+		resp["edit_draft"] = editDraft
+	}
 	return resp, nil
 }
 
@@ -671,9 +866,11 @@ func mapEditError(err error) error {
 	case errors.Is(err, store.ErrEditNoFullDetail),
 		errors.Is(err, store.ErrEditInFlight),
 		errors.Is(err, store.ErrEditConflictPending),
-		errors.Is(err, store.ErrEditConflictStale):
+		errors.Is(err, store.ErrEditConflictStale),
+		errors.Is(err, store.ErrSaveAsNewNotDeleted):
 		return problem{409, err.Error()}
-	case errors.Is(err, store.ErrRichDocumentReadOnly):
+	case errors.Is(err, store.ErrRichDocumentReadOnly),
+		errors.Is(err, store.ErrSaveAsNewEmptyBody):
 		return problem{422, err.Error()}
 	case errors.Is(err, store.ErrEditNoChanges):
 		return problem{400, err.Error()}

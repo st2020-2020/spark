@@ -11,6 +11,7 @@ import { BookOpen, Check, Copy, Link2, Pencil, RotateCw } from 'lucide-react';
 import {
   active,
   bridge,
+  editDraftTitle,
   message,
   pendingEditTitle,
   type State,
@@ -19,7 +20,12 @@ import {
   detailText,
   phase,
 } from './bridge';
-import { EditStatusPanel, NoteEditor } from './EditNote';
+import {
+  CollapsedDraftBanner,
+  DeletedDraftPanel,
+  EditStatusPanel,
+  NoteEditor,
+} from './EditNote';
 
 export function Jar() {
   return (
@@ -331,6 +337,8 @@ export function Preview({
   editable = false,
   state,
   onStateChange,
+  onDraftChange,
+  onOpenRecord,
 }: {
   req: Request;
   id: string;
@@ -338,6 +346,8 @@ export function Preview({
   editable?: boolean;
   state?: State;
   onStateChange?: () => void;
+  onDraftChange?: () => void;
+  onOpenRecord?: (id: string) => void;
 }) {
   const [d, set] = useState<Detail>(),
     [err, bad] = useState(''),
@@ -346,6 +356,7 @@ export function Preview({
     [editing, setEditing] = useState(false);
   const loadedID = useRef('');
   const editingRef = useRef(false);
+  const autoOpenedDraftRef = useRef('');
   editingRef.current = editing;
 
   useEffect(() => {
@@ -363,6 +374,7 @@ export function Preview({
     const idChanged = loadedID.current !== id;
     if (idChanged) {
       loadedID.current = id;
+      autoOpenedDraftRef.current = '';
       set(undefined);
       setEditing(false);
     }
@@ -373,12 +385,24 @@ export function Preview({
       undefined,
       c.signal,
     )
-      .then(set)
+      .then((next) => {
+        set(next);
+        if (
+          editable &&
+          !next.deleted &&
+          next.collection &&
+          next.edit_draft &&
+          autoOpenedDraftRef.current !== id
+        ) {
+          autoOpenedDraftRef.current = id;
+          setEditing(true);
+        }
+      })
       .catch((e) => {
         if (!c.signal.aborted && idChanged) bad(message(e));
       });
     return () => c.abort();
-  }, [id, req, version, localOnly]);
+  }, [id, req, version, localOnly, editable]);
 
   if (err)
     return (
@@ -391,27 +415,52 @@ export function Preview({
 
   const item = d.item,
     col = d.collection,
-    pe = d.pending_edit;
+    pe = d.pending_edit,
+    draft = d.edit_draft;
 
-  if (d.deleted && pe && !col) {
+  const handleSavedAsNew = (newOutboxID: string, hasSiblingRemaining: boolean) => {
+    onStateChange?.();
+    if (!hasSiblingRemaining && newOutboxID && onOpenRecord) {
+      onOpenRecord(newOutboxID);
+    } else {
+      retry((v) => v + 1);
+    }
+  };
+
+  if (d.deleted && !col && (pe || draft)) {
     return (
       <article className="detail">
         <small>云端已删除</small>
-        <h2>{pendingEditTitle(pe)}</h2>
-        <EditStatusPanel
-          req={req}
-          id={id}
-          edit={pe}
-          state={state}
-          deleted
-          canEditInline={false}
-          onStartEdit={() => {}}
-          onResolved={() => {
-            onStateChange?.();
-            retry((v) => v + 1);
-          }}
-          onStateChange={onStateChange}
-        />
+        <h2>{pe ? pendingEditTitle(pe) : editDraftTitle(draft!)}</h2>
+        {pe && (
+          <EditStatusPanel
+            req={req}
+            id={id}
+            edit={pe}
+            state={state}
+            deleted
+            canEditInline={false}
+            onStartEdit={() => {}}
+            onResolved={() => {
+              onStateChange?.();
+              retry((v) => v + 1);
+            }}
+            onStateChange={onStateChange}
+            onSavedAsNew={(newID) => handleSavedAsNew(newID, !!draft)}
+          />
+        )}
+        {draft && (
+          <DeletedDraftPanel
+            req={req}
+            id={id}
+            draft={draft}
+            onDiscarded={() => {
+              (onDraftChange ?? onStateChange)?.();
+              retry((v) => v + 1);
+            }}
+            onSavedAsNew={(newID) => handleSavedAsNew(newID, !!pe)}
+          />
+        )}
       </article>
     );
   }
@@ -423,7 +472,7 @@ export function Preview({
     editable &&
     !item &&
     !!col &&
-    !!d.has_full_detail &&
+    (!!d.has_full_detail || !!draft) &&
     (!pe || (pe.state === 'pending' && !pe.ever_sent));
 
   return (
@@ -432,9 +481,12 @@ export function Preview({
         {item ? phase[item.state] : d.offline ? '离线缓存' : '已同步'}
       </small>
       <h2>
-        {col?.display_title || item?.raw_text.split('\n')[0] || '图片收藏'}
+        {col?.display_title ||
+          item?.manual_title ||
+          item?.raw_text.split('\n')[0] ||
+          '图片收藏'}
       </h2>
-      {editable && !item && col && !d.has_full_detail && !pe && (
+      {editable && !item && col && !d.has_full_detail && !pe && !draft && (
         <Notice text="离线缓存仅含摘要，联网打开完整详情后才可编辑（不能使用摘要替代全文）。">
           <button type="button" onClick={() => retry((v) => v + 1)}>
             重新加载
@@ -447,8 +499,22 @@ export function Preview({
           id={id}
           collection={col}
           pendingEdit={pe}
-          plainEditable={!!d.plain_editable}
-          onCancel={() => setEditing(false)}
+          editDraft={draft}
+          plainEditable={draft ? draft.base_plain_editable : !!d.plain_editable}
+          onCancel={() => {
+            autoOpenedDraftRef.current = id;
+            setEditing(false);
+            (onDraftChange ?? onStateChange)?.();
+            retry((v) => v + 1);
+          }}
+          onDiscardDraft={() => {
+            setEditing(false);
+            (onDraftChange ?? onStateChange)?.();
+            retry((v) => v + 1);
+          }}
+          onDraftChanged={() => {
+            (onDraftChange ?? onStateChange)?.();
+          }}
           onSaved={() => {
             setEditing(false);
             onStateChange?.();
@@ -457,6 +523,18 @@ export function Preview({
         />
       ) : (
         <>
+          {draft && (
+            <CollapsedDraftBanner
+              req={req}
+              id={id}
+              draft={draft}
+              onResumeEdit={() => setEditing(true)}
+              onDiscarded={() => {
+                (onDraftChange ?? onStateChange)?.();
+                retry((v) => v + 1);
+              }}
+            />
+          )}
           {pe && (
             <EditStatusPanel
               req={req}
@@ -471,6 +549,7 @@ export function Preview({
                 retry((v) => v + 1);
               }}
               onStateChange={onStateChange}
+              onSavedAsNew={(newID) => handleSavedAsNew(newID, !!draft)}
             />
           )}
           <p className="multiline">{body}</p>

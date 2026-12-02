@@ -758,7 +758,7 @@ func (e *Engine) processItem(ctx context.Context, sess auth.StoredSession, item 
 			UploadIDs:  uploadIDs,
 			ProjectIDs: item.ProjectIDs,
 			TagIDs:     item.TagIDs,
-			AIExcluded: false,
+			AIExcluded: item.AIExcluded,
 		}
 		req.Intent = item.Intent
 		if item.OriginalURL != "" {

@@ -79,7 +79,86 @@ func run() error {
 	var app *application.App
 	var panel, book *application.WebviewWindow
 	var openBook func(string)
-	app = application.New(application.Options{Name: "Spark", Description: "灵光手帐", LogLevel: slog.LevelWarn, OnShutdown: func() { host.Captures.Shutdown(cancel) },
+	var flushMu sync.Mutex
+	var flushSeq uint64
+	flushWaiters := map[string]chan bool{}
+	var waitingBook, allowedClose *application.WebviewWindow
+	quitAfterFlush := false
+	quitFlushDone := false
+	completeFlush := func(token string, saved bool) {
+		flushMu.Lock()
+		ch, ok := flushWaiters[token]
+		if ok {
+			delete(flushWaiters, token)
+		}
+		flushMu.Unlock()
+		if ok {
+			ch <- saved
+		}
+	}
+	requestBookClose := func(w *application.WebviewWindow, quit bool) {
+		if waitingBook == w {
+			quitAfterFlush = quitAfterFlush || quit
+			return
+		}
+		waitingBook, quitAfterFlush = w, quit
+		flushMu.Lock()
+		flushSeq++
+		token := strconv.FormatUint(flushSeq, 10)
+		ch := make(chan bool, 1)
+		flushWaiters[token] = ch
+		flushMu.Unlock()
+		signal(w, "spark-flush-drafts", map[string]string{"token": token})
+		go func() {
+			// Allow SQLite's five-second busy timeout to finish before asking the user.
+			timer := time.NewTimer(6 * time.Second)
+			defer timer.Stop()
+			var saved bool
+			select {
+			case saved = <-ch:
+			case <-timer.C:
+				flushMu.Lock()
+				delete(flushWaiters, token)
+				flushMu.Unlock()
+			}
+			application.InvokeAsync(func() {
+				if waitingBook != w {
+					return
+				}
+				finish := func() {
+					waitingBook = nil
+					if quitAfterFlush {
+						quitFlushDone = book == w
+						app.Quit()
+					} else if book == w {
+						allowedClose = w
+						w.Close()
+					}
+				}
+				if saved || book != w {
+					finish()
+					return
+				}
+				dialog := app.Dialog.Warning().AttachToWindow(w).
+					SetTitle("尚未确认草稿已保存").
+					SetMessage("可以返回手帐重试或复制文字。强制关闭可能丢失最后输入的内容。")
+				dialog.AddButton("返回手帐").SetAsDefault().SetAsCancel().OnClick(func() {
+					application.InvokeAsync(func() { waitingBook = nil })
+				})
+				dialog.AddButton("放弃未暂存的输入并关闭").OnClick(func() { application.InvokeAsync(finish) })
+				dialog.Show()
+			})
+		}()
+	}
+	app = application.New(application.Options{Name: "Spark", Description: "灵光手帐", LogLevel: slog.LevelWarn,
+		ShouldQuit: func() bool {
+			if book == nil || quitFlushDone {
+				return true
+			}
+			requestBookClose(book, true)
+			return false
+		},
+		OnShutdown:     func() { host.Captures.Shutdown(cancel) },
 		Assets:         application.AssetOptions{Handler: mux, DisableLogging: true},
 		Mac:            application.MacOptions{ActivationPolicy: application.ActivationPolicyAccessory},
 		SingleInstance: &application.SingleInstanceOptions{UniqueID: service, OnSecondInstanceLaunch: func(application.SecondInstanceData) { application.InvokeAsync(func() { openBook("") }) }},
@@ -152,23 +231,33 @@ func run() error {
 			current := book
 			closingFullscreen := false
 			current.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {
-				if current.IsFullscreen() {
-					e.Cancel()
-					closingFullscreen = true
-					current.UnFullscreen()
-					return
-				}
-				application.InvokeAsync(func() {
-					if book == current {
-						book = nil
-						native.SetDockVisible(false)
+				application.InvokeSync(func() {
+					if book != current {
+						return
 					}
+					if current.IsFullscreen() {
+						e.Cancel()
+						closingFullscreen = true
+						current.UnFullscreen()
+						return
+					}
+					if allowedClose != current && !quitFlushDone {
+						e.Cancel()
+						requestBookClose(current, false)
+						return
+					}
+					book = nil
+					allowedClose = nil
+					native.SetDockVisible(false)
 				})
 			})
-			current.OnWindowEvent(events.Mac.WindowDidExitFullScreen, func(e *application.WindowEvent) {
-				if closingFullscreen {
-					current.Close()
-				}
+			current.OnWindowEvent(events.Mac.WindowDidExitFullScreen, func(*application.WindowEvent) {
+				application.InvokeAsync(func() {
+					if closingFullscreen && book == current {
+						closingFullscreen = false
+						current.Close()
+					}
+				})
 			})
 		} else if id != "" {
 			signal(book, "spark-detail", id)
@@ -305,6 +394,8 @@ func run() error {
 				panelHeight = min(560, max(n, 80))
 				native.ResizePanel(panel.NativeWindow(), panelHeight)
 			})
+		case "flush-done", "flush-failed":
+			completeFlush(arg, act == "flush-done")
 		}
 		return nil
 	}

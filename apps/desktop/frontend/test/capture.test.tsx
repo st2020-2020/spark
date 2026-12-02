@@ -1236,3 +1236,381 @@ it('旧会话 scope_required 可在原位展开登录并支持取消保留草稿
     screen.getByRole('button', { name: '重新登录以启用编辑' }),
   ).toBeTruthy();
 });
+
+it('编辑自动暂存仅写本机不发 PATCH；收起失败保留输入，成功才收起；窗口退出信号在 250ms 内立即落盘', async () => {
+  const putCalls: Record<string, unknown>[] = [];
+  const patchCalls: unknown[] = [];
+  let failPut = true;
+  let pendingWrite: Promise<void> | undefined;
+  let storedDraft: Record<string, unknown> | undefined;
+  const flushDoneCalls: string[] = [];
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
+    flushDoneCalls.push(String(input));
+    return new Response(null, { status: 204 });
+  }) as typeof fetch;
+
+  try {
+    const draftHost: Request = async (path, method, body) => {
+      if (path === 'collections/draft-1/draft' && method === 'PUT') {
+        const b = body as Record<string, unknown>;
+        putCalls.push(b);
+        if (failPut) throw new Error('磁盘暂存失败');
+        if (pendingWrite) await pendingWrite;
+        storedDraft = {
+          account_id: 'a',
+          collection_id: 'draft-1',
+          base_content_version: b.base_content_version,
+          base_resource_version: b.base_resource_version,
+          base_manual_title: b.base_manual_title,
+          base_intent: b.base_intent,
+          base_plain_text: b.base_plain_text,
+          base_original_url: b.base_original_url,
+          base_has_attachments: b.base_has_attachments,
+          base_plain_editable: b.base_plain_editable,
+          manual_title: b.manual_title,
+          intent: b.intent,
+          plain_text: b.plain_text ?? '',
+          draft_session_id: b.draft_session_id,
+          draft_seq: b.draft_seq,
+          created_at: '2026-12-02T00:00:00Z',
+          updated_at: '2026-12-02T00:00:00Z',
+        };
+        return { saved: true, draft: storedDraft } as never;
+      }
+      if (path === 'collections/draft-1' && method === 'PATCH') {
+        patchCalls.push(body);
+        return { saved: true } as never;
+      }
+      if (path.startsWith('collections/draft-1')) {
+        return {
+          has_full_detail: true,
+          plain_editable: true,
+          collection: {
+            id: 'draft-1',
+            display_title: '原标题',
+            manual_title: '原标题',
+            intent: '原用途',
+            content_version: 1,
+            resource_version: 10,
+            created_at: '2026-12-02T00:00:00Z',
+            document: {
+              content: {
+                type: 'doc',
+                content: [
+                  {
+                    type: 'paragraph',
+                    content: [{ type: 'text', text: '原正文' }],
+                  },
+                ],
+              },
+            },
+          },
+          edit_draft: storedDraft,
+        } as never;
+      }
+      return [] as never;
+    };
+
+    render(<Preview req={draftHost} id="draft-1" editable state={state} />);
+    fireEvent.click(await screen.findByRole('button', { name: '编辑' }));
+    const bodyBox = screen.getByRole('textbox', {
+      name: '编辑正文',
+    }) as HTMLTextAreaElement;
+    fireEvent.change(bodyBox, { target: { value: '末个输入未满 250ms' } });
+
+    // Close keeping draft when PUT fails MUST NOT close and MUST keep typed input!
+    fireEvent.click(screen.getByRole('button', { name: '收起（保留草稿）' }));
+    await screen.findByText(/本机暂存失败，已保留当前输入/);
+    expect(
+      (screen.getByRole('textbox', { name: '编辑正文' }) as HTMLTextAreaElement)
+        .value,
+    ).toBe('末个输入未满 250ms');
+    expect(patchCalls.length).toBe(0);
+
+    act(() => {
+      window.dispatchEvent(
+        new CustomEvent('spark-flush-drafts', { detail: { token: 'close-1' } }),
+      );
+    });
+    await waitFor(() =>
+      expect(flushDoneCalls).toContain('/local/window/flush-failed?token=close-1'),
+    );
+    expect(flushDoneCalls).not.toContain('/local/window/flush-done?token=close-1');
+    expect(bodyBox.value).toBe('末个输入未满 250ms');
+
+    failPut = false;
+    let finishWrite!: () => void;
+    pendingWrite = new Promise<void>((resolve) => { finishWrite = resolve; });
+    act(() => {
+      window.dispatchEvent(
+        new CustomEvent('spark-flush-drafts', { detail: { token: 'close-2' } }),
+      );
+    });
+    fireEvent.change(bodyBox, { target: { value: '落盘期间又输入了一个字' } });
+    finishWrite();
+    pendingWrite = undefined;
+    await waitFor(() =>
+      expect(flushDoneCalls).toContain('/local/window/flush-failed?token=close-2'),
+    );
+
+    fireEvent.change(bodyBox, { target: { value: '关窗前最后一次按键' } });
+    act(() => {
+      window.dispatchEvent(
+        new CustomEvent('spark-flush-drafts', { detail: { token: 'quit-1' } }),
+      );
+    });
+    await waitFor(() =>
+      expect(flushDoneCalls).toContain('/local/window/flush-done?token=quit-1'),
+    );
+    expect(putCalls[putCalls.length - 1]).toMatchObject({
+      plain_text: '关窗前最后一次按键',
+    });
+    expect(patchCalls.length).toBe(0);
+
+    // Now closing keeping draft succeeds and reveals collapsed draft banner!
+    fireEvent.click(screen.getByRole('button', { name: '收起（保留草稿）' }));
+    await screen.findByRole('region', { name: '未提交草稿状态' });
+    expect(screen.getByRole('button', { name: '继续编辑' })).toBeTruthy();
+    expect(patchCalls.length).toBe(0);
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+});
+
+it('手帐正常入口可打开未提交草稿并自动恢复，舍弃草稿携带 session 删除', async () => {
+  const deletePaths: string[] = [];
+  let hasDraft = true;
+  const bookHost: Request = async (path, method) => {
+    if (path === 'drafts') {
+      return (
+        hasDraft
+          ? [
+              {
+                account_id: 'a',
+                collection_id: 'd-2',
+                base_content_version: 1,
+                base_manual_title: '旧标题',
+                base_intent: '',
+                base_plain_text: '旧正文',
+                base_plain_editable: true,
+                manual_title: '未提交草稿标题',
+                intent: '',
+                plain_text: '恢复后的草稿正文',
+                draft_session_id: 'prev-sess',
+                draft_seq: 3,
+                created_at: '2026-12-02T00:00:00Z',
+                updated_at: '2026-12-02T00:00:00Z',
+              },
+            ]
+          : []
+      ) as never;
+    }
+    if (path.startsWith('collections/d-2/draft') && method === 'DELETE') {
+      deletePaths.push(path);
+      hasDraft = false;
+      return { discarded: true } as never;
+    }
+    if (path.startsWith('collections/d-2')) {
+      return {
+        has_full_detail: true,
+        plain_editable: true,
+        collection: {
+          id: 'd-2',
+          display_title: '云端新标题 v2',
+          manual_title: '云端新标题 v2',
+          content_version: 2,
+          created_at: '2026-12-02T00:00:00Z',
+          plain_text: '旧正文',
+        },
+        edit_draft: hasDraft
+          ? {
+              account_id: 'a',
+              collection_id: 'd-2',
+              base_content_version: 1,
+              base_manual_title: '旧标题',
+              base_intent: '',
+              base_plain_text: '旧正文',
+              base_plain_editable: true,
+              manual_title: '未提交草稿标题',
+              intent: '',
+              plain_text: '恢复后的草稿正文',
+              draft_session_id: 'prev-sess',
+              draft_seq: 3,
+              created_at: '2026-12-02T00:00:00Z',
+              updated_at: '2026-12-02T00:00:00Z',
+            }
+          : undefined,
+      } as never;
+    }
+    if (path.startsWith('collections/page')) return { items: [] } as never;
+    if (path === 'clipboard') return { available: false } as never;
+    return [] as never;
+  };
+
+  render(
+    <Book
+      state={{ ...state, draft_count: 1 }}
+      req={bookHost}
+      refresh={() => {}}
+    />,
+  );
+  const draftRegion = await screen.findByRole('region', { name: '未提交草稿' });
+  fireEvent.click(
+    within(draftRegion).getByRole('button', { name: /未提交草稿标题/ }),
+  );
+  await screen.findByText(/已恢复本机暂存草稿（未提交）/);
+  expect(
+    (screen.getByRole('textbox', { name: '编辑正文' }) as HTMLTextAreaElement)
+      .value,
+  ).toBe('恢复后的草稿正文');
+  expect(screen.getByText(/云端已更新到 v2（当前编辑基线 v1）/)).toBeTruthy();
+
+  fireEvent.click(screen.getByRole('button', { name: '舍弃草稿' }));
+  await waitFor(() => expect(deletePaths.length).toBe(1));
+  expect(deletePaths[0]).toMatch(/^collections\/d-2\/draft\?session=/);
+});
+
+it('云端已删改稿另存为新笔记默认仅预填本人改动、空正文禁提交且失败保留预览输入', async () => {
+  const saveCalls: Record<string, unknown>[] = [];
+  let failOnce = true;
+  const delHost: Request = async (path, method, body) => {
+    if (path === 'edits/del-title-only/save-as-new' && method === 'POST') {
+      saveCalls.push(body as Record<string, unknown>);
+      if (failOnce) {
+        failOnce = false;
+        throw new Error('模拟保存失败');
+      }
+      return {
+        item: { id: 'new-copy-1', state: 'local_saved', ai_excluded: true },
+        replayed: false,
+      } as never;
+    }
+    if (path.startsWith('collections/del-title-only')) {
+      return {
+        deleted: true,
+        pending_edit: {
+          account_id: 'a',
+          collection_id: 'del-title-only',
+          base_content_version: 1,
+          base_manual_title: '云端原标题',
+          base_intent: '云端原用途',
+          base_plain_text: '这是未改动的云端基线全文，绝不能自动预填进另存预览',
+          has_manual_title: true,
+          manual_title: '仅修改的新标题',
+          has_intent: false,
+          intent: '云端原用途',
+          has_document: false,
+          plain_text: '这是未改动的云端基线全文，绝不能自动预填进另存预览',
+          state: 'deleted_conflict',
+          ever_sent: true,
+          attempt_count: 1,
+          created_at: '2026-12-02T00:00:00Z',
+          updated_at: '2026-12-02T00:05:00Z',
+        },
+      } as never;
+    }
+    return [] as never;
+  };
+
+  render(<Preview req={delHost} id="del-title-only" editable state={state} />);
+  fireEvent.click(await screen.findByRole('button', { name: '另存为新笔记' }));
+  const titleBox = screen.getByRole('textbox', {
+    name: '新笔记标题',
+  }) as HTMLInputElement;
+  const intentBox = screen.getByRole('textbox', {
+    name: '新笔记用途',
+  }) as HTMLInputElement;
+  const bodyBox = screen.getByRole('textbox', {
+    name: '新笔记正文',
+  }) as HTMLTextAreaElement;
+
+  // ONLY locally changed manual_title is prefilled; unchanged intent & cloud baseline body MUST stay empty!
+  expect(titleBox.value).toBe('仅修改的新标题');
+  expect(intentBox.value).toBe('');
+  expect(bodyBox.value).toBe('');
+
+  const confirmBtn = screen.getByRole('button', {
+    name: '确认另存为新笔记',
+  }) as HTMLButtonElement;
+  expect(confirmBtn.disabled).toBe(true);
+
+  fireEvent.change(bodyBox, { target: { value: '用户补写确认的新正文' } });
+  expect(confirmBtn.disabled).toBe(false);
+
+  // First attempt fails -> edited preview input MUST remain intact!
+  fireEvent.click(confirmBtn);
+  await screen.findByText('模拟保存失败');
+  expect(bodyBox.value).toBe('用户补写确认的新正文');
+
+  // Second attempt succeeds with same action_key and source generation guard!
+  fireEvent.click(confirmBtn);
+  await waitFor(() => expect(saveCalls.length).toBe(2));
+  expect(saveCalls[0].action_key).toBe(saveCalls[1].action_key);
+  expect(saveCalls[1]).toMatchObject({
+    source_kind: 'pending_edit',
+    expected_pending_updated_at: '2026-12-02T00:05:00Z',
+    manual_title: '仅修改的新标题',
+    intent: '',
+    raw_text: '用户补写确认的新正文',
+  });
+});
+
+it('未提交草稿遇到云端已删仍可另存为新笔记并携带草稿代次', async () => {
+  const saveCalls: Record<string, unknown>[] = [];
+  const delDraftHost: Request = async (path, method, body) => {
+    if (path === 'edits/del-draft-1/save-as-new' && method === 'POST') {
+      saveCalls.push(body as Record<string, unknown>);
+      return {
+        item: { id: 'new-draft-copy', state: 'local_saved', ai_excluded: true },
+        replayed: false,
+      } as never;
+    }
+    if (path.startsWith('collections/del-draft-1')) {
+      return {
+        deleted: true,
+        edit_draft: {
+          account_id: 'a',
+          collection_id: 'del-draft-1',
+          base_content_version: 1,
+          base_manual_title: '原标题',
+          base_intent: '',
+          base_plain_text: '原正文',
+          base_original_url: 'https://source-original.example.test/should-not-copy',
+          base_has_attachments: true,
+          base_plain_editable: true,
+          manual_title: '原标题',
+          intent: '',
+          plain_text: '  本人新写的草稿正文  ',
+          draft_session_id: 'sid-del-9',
+          draft_seq: 4,
+          created_at: '2026-12-02T00:00:00Z',
+          updated_at: '2026-12-02T00:06:00Z',
+        },
+      } as never;
+    }
+    return [] as never;
+  };
+
+  render(<Preview req={delDraftHost} id="del-draft-1" editable state={state} />);
+  await screen.findByText(/原笔记已在云端移入回收站或永久删除/);
+  fireEvent.click(screen.getByRole('button', { name: '另存为新笔记' }));
+  // Unchanged title is NOT prefilled; changed body IS prefilled verbatim without source URL!
+  expect(
+    (screen.getByRole('textbox', { name: '新笔记标题' }) as HTMLInputElement)
+      .value,
+  ).toBe('');
+  expect(
+    (screen.getByRole('textbox', { name: '新笔记正文' }) as HTMLTextAreaElement)
+      .value,
+  ).toBe('  本人新写的草稿正文  ');
+  fireEvent.click(screen.getByRole('button', { name: '确认另存为新笔记' }));
+  await waitFor(() => expect(saveCalls.length).toBe(1));
+  expect(saveCalls[0]).toMatchObject({
+    source_kind: 'edit_draft',
+    expected_draft_session_id: 'sid-del-9',
+    expected_draft_seq: 4,
+    manual_title: '',
+    raw_text: '  本人新写的草稿正文  ',
+  });
+});

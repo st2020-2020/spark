@@ -77,6 +77,7 @@ type SaveEditInput struct {
 	ManualTitle       *string
 	Intent            *string
 	PlainText         *string
+	DraftSessionID    string
 	InitialState      EditState
 	CloudSnapshot     *api.Collection
 	LastErrorCode     string
@@ -235,11 +236,17 @@ func (s *Store) SavePendingEdit(origin, accountID string, in SaveEditInput, now 
 	}
 
 	if !hasTitle && !hasIntent && !hasDoc {
+		if err := clearAndFenceEditDraftTx(tx, origin, accountID, in.Base.ID, in.DraftSessionID, now); err != nil {
+			return PendingEdit{}, false, err
+		}
 		if found {
 			if _, err := tx.Exec(`DELETE FROM pending_edits WHERE origin=? AND account_id=? AND collection_id=?`, origin, accountID, in.Base.ID); err != nil {
 				return PendingEdit{}, false, err
 			}
 			return PendingEdit{}, false, tx.Commit()
+		}
+		if err := tx.Commit(); err != nil {
+			return PendingEdit{}, false, err
 		}
 		return PendingEdit{}, false, ErrEditNoChanges
 	}
@@ -312,6 +319,10 @@ func (s *Store) SavePendingEdit(origin, accountID string, in SaveEditInput, now 
 		in.LastErrorCode, in.LastErrorMessage, snapJSON,
 		createdAtStr, nowStr,
 	); err != nil {
+		return PendingEdit{}, false, err
+	}
+
+	if err := clearAndFenceEditDraftTx(tx, origin, accountID, in.Base.ID, in.DraftSessionID, now); err != nil {
 		return PendingEdit{}, false, err
 	}
 

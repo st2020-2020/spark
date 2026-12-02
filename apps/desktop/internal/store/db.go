@@ -85,7 +85,7 @@ func migrateSchema(conn *sql.DB) error {
 	if err := conn.QueryRow(`PRAGMA user_version`).Scan(&userVersion); err != nil {
 		return err
 	}
-	if userVersion >= 3 {
+	if userVersion >= 4 {
 		return nil
 	}
 	tx, err := conn.Begin()
@@ -148,7 +148,22 @@ func migrateSchema(conn *sql.DB) error {
 		}
 	}
 
-	if _, err := tx.Exec(`PRAGMA user_version = 3`); err != nil {
+	if userVersion < 4 {
+		hasAIExcluded, err := hasColumn(tx, "outbox_items", "ai_excluded")
+		if err != nil {
+			return err
+		}
+		if !hasAIExcluded {
+			if _, err := tx.Exec(`ALTER TABLE outbox_items ADD COLUMN ai_excluded INTEGER NOT NULL DEFAULT 0`); err != nil {
+				return err
+			}
+		}
+		if _, err := tx.Exec(v014EditRecoveryDDL); err != nil {
+			return err
+		}
+	}
+
+	if _, err := tx.Exec(`PRAGMA user_version = 4`); err != nil {
 		return err
 	}
 	return tx.Commit()
@@ -196,6 +211,53 @@ CREATE TABLE IF NOT EXISTS pending_edits (
 );
 
 CREATE INDEX IF NOT EXISTS idx_pending_edits_due ON pending_edits(origin, account_id, state, next_retry_at);
+`
+
+const v014EditRecoveryDDL = `
+CREATE TABLE IF NOT EXISTS edit_drafts (
+	origin TEXT NOT NULL,
+	account_id TEXT NOT NULL,
+	collection_id TEXT NOT NULL,
+	base_content_version INTEGER NOT NULL,
+	base_resource_version INTEGER NOT NULL DEFAULT 0,
+	base_manual_title TEXT NOT NULL DEFAULT '',
+	base_intent TEXT NOT NULL DEFAULT '',
+	base_plain_text TEXT NOT NULL DEFAULT '',
+	base_original_url TEXT NOT NULL DEFAULT '',
+	base_has_attachments INTEGER NOT NULL DEFAULT 0,
+	base_plain_editable INTEGER NOT NULL DEFAULT 0,
+	manual_title TEXT NOT NULL DEFAULT '',
+	intent TEXT NOT NULL DEFAULT '',
+	plain_text TEXT NOT NULL DEFAULT '',
+	draft_session_id TEXT NOT NULL DEFAULT '',
+	draft_seq INTEGER NOT NULL DEFAULT 0,
+	created_at TEXT NOT NULL,
+	updated_at TEXT NOT NULL,
+	PRIMARY KEY (origin, account_id, collection_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_edit_drafts_account_updated ON edit_drafts(origin, account_id, updated_at DESC);
+
+CREATE TABLE IF NOT EXISTS edit_draft_fences (
+	origin TEXT NOT NULL,
+	account_id TEXT NOT NULL,
+	collection_id TEXT NOT NULL,
+	draft_session_id TEXT NOT NULL,
+	min_seq INTEGER NOT NULL DEFAULT 9223372036854775807,
+	closed_at TEXT NOT NULL,
+	PRIMARY KEY (origin, account_id, collection_id, draft_session_id)
+);
+
+CREATE TABLE IF NOT EXISTS edit_save_as_new_receipts (
+	origin TEXT NOT NULL,
+	account_id TEXT NOT NULL,
+	action_key TEXT NOT NULL,
+	source_kind TEXT NOT NULL,
+	source_collection_id TEXT NOT NULL,
+	outbox_id TEXT NOT NULL,
+	created_at TEXT NOT NULL,
+	PRIMARY KEY (origin, account_id, action_key)
+);
 `
 
 func hasColumn(tx *sql.Tx, table, column string) (bool, error) {
@@ -292,6 +354,7 @@ CREATE TABLE IF NOT EXISTS outbox_items (
 	manual_title TEXT NOT NULL DEFAULT '',
 	project_ids_json TEXT NOT NULL DEFAULT '[]',
 	tag_ids_json TEXT NOT NULL DEFAULT '[]',
+	ai_excluded INTEGER NOT NULL DEFAULT 0,
 	idempotency_key TEXT NOT NULL,
 	frozen_request_json TEXT NOT NULL DEFAULT '',
 	state TEXT NOT NULL CHECK(state IN ('local_saved', 'syncing', 'synced', 'needs_review', 'auth_paused')),

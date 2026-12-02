@@ -42,6 +42,7 @@ export type State = {
   session: Session;
   counts: Partial<Record<Phase, number>>;
   edit_counts?: Partial<Record<EditPhase, number>>;
+  draft_count?: number;
   origin: string;
   palette: string;
   mode: string;
@@ -62,6 +63,8 @@ export type Outbox = {
   raw_text: string;
   intent?: string;
   original_url?: string;
+  manual_title?: string;
+  ai_excluded?: boolean;
   last_error_message?: string;
   state: Phase;
   created_at: string;
@@ -127,11 +130,32 @@ export type PendingEdit = {
   created_at: string;
   updated_at: string;
 };
+export type EditDraft = {
+  origin?: string;
+  account_id: string;
+  collection_id: string;
+  base_content_version: number;
+  base_resource_version?: number;
+  base_manual_title: string;
+  base_intent: string;
+  base_plain_text: string;
+  base_original_url?: string;
+  base_has_attachments?: boolean;
+  base_plain_editable: boolean;
+  manual_title: string;
+  intent: string;
+  plain_text: string;
+  draft_session_id: string;
+  draft_seq: number;
+  created_at: string;
+  updated_at: string;
+};
 export type Detail = {
   item?: Outbox;
   offline?: boolean;
   collection?: CollectionDetail;
   pending_edit?: PendingEdit;
+  edit_draft?: EditDraft;
   has_full_detail?: boolean;
   plain_editable?: boolean;
   deleted?: boolean;
@@ -192,6 +216,81 @@ export function pendingEditDraftText(edit: PendingEdit): string {
   }
   return parts.join('\n\n');
 }
+export function editDraftTitle(draft: EditDraft): string {
+  if (draft.manual_title.trim()) return draft.manual_title.trim();
+  if (draft.base_manual_title.trim()) return draft.base_manual_title.trim();
+  const text = (
+    draft.base_plain_editable ? draft.plain_text : draft.base_plain_text
+  ).trim();
+  if (text) return text.split('\n')[0];
+  return '未提交草稿';
+}
+export function editDraftChangedFields(draft: EditDraft) {
+  const hasTitle = draft.manual_title !== draft.base_manual_title;
+  const hasIntent = draft.intent !== draft.base_intent;
+  const hasBody =
+    draft.base_plain_editable && draft.plain_text !== draft.base_plain_text;
+  return { hasTitle, hasIntent, hasBody };
+}
+export function editDraftCopyText(draft: EditDraft): string {
+  const { hasTitle, hasIntent, hasBody } = editDraftChangedFields(draft);
+  const parts: string[] = [];
+  if (hasTitle) {
+    parts.push(`标题：${draft.manual_title || '（已清空）'}`);
+  }
+  if (hasIntent) {
+    parts.push(`用途：${draft.intent || '（已清空）'}`);
+  }
+  if (hasBody) {
+    parts.push(draft.plain_text);
+  }
+  if (parts.length === 0) {
+    if (draft.manual_title) parts.push(`标题：${draft.manual_title}`);
+    if (draft.intent) parts.push(`用途：${draft.intent}`);
+    if (draft.base_plain_editable && draft.plain_text) {
+      parts.push(draft.plain_text);
+    }
+  }
+  return parts.join('\n\n');
+}
+export type DraftFlushHandler = () => Promise<boolean>;
+const draftFlushHandlers = new Set<DraftFlushHandler>();
+let draftFlushListenerBound = false;
+
+export function registerDraftFlushHandler(fn: DraftFlushHandler): () => void {
+  ensureDraftFlushListener();
+  draftFlushHandlers.add(fn);
+  return () => {
+    draftFlushHandlers.delete(fn);
+  };
+}
+
+export function ensureDraftFlushListener() {
+  if (draftFlushListenerBound || typeof window === 'undefined') return;
+  draftFlushListenerBound = true;
+  window.addEventListener('spark-flush-drafts', async (event: Event) => {
+    const token =
+      (event as CustomEvent<{ token?: string }>).detail?.token ?? '';
+    if (!token) return;
+    const results = await Promise.allSettled(
+      [...draftFlushHandlers].map(async (flush) => flush()),
+    );
+    const saved = results.every((r) => r.status === 'fulfilled' && r.value === true);
+    const action = saved ? 'flush-done' : 'flush-failed';
+    try {
+      await fetch('/local/window/' + action + '?token=' + encodeURIComponent(token), {
+        method: 'POST',
+        keepalive: true,
+        headers: { 'X-Spark-Desktop': '1' },
+      });
+    } catch {
+      // Without a receipt the native window stays open for recovery.
+    }
+  });
+}
+
+ensureDraftFlushListener();
+
 export type Request = <T>(
   path: string,
   method?: string,

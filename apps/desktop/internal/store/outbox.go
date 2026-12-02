@@ -52,6 +52,7 @@ type EnqueueInput struct {
 	ManualTitle string
 	ProjectIDs  []string
 	TagIDs      []string
+	AIExcluded  bool
 	Attachments []PendingAttachmentInput
 }
 
@@ -85,6 +86,7 @@ type OutboxItem struct {
 	ManualTitle       string             `json:"manual_title,omitempty"`
 	ProjectIDs        []string           `json:"project_ids"`
 	TagIDs            []string           `json:"tag_ids"`
+	AIExcluded        bool               `json:"ai_excluded,omitempty"`
 	IdempotencyKey    string             `json:"-"`
 	FrozenRequestJSON string             `json:"-"`
 	State             OutboxState        `json:"state"`
@@ -199,12 +201,12 @@ func (s *Store) EnqueueCapture(in EnqueueInput, now time.Time) (OutboxItem, erro
 	_, err = tx.Exec(`
 		INSERT INTO outbox_items (
 			id, account_id, raw_text, intent, original_url, manual_title,
-			project_ids_json, tag_ids_json, idempotency_key, frozen_request_json,
+			project_ids_json, tag_ids_json, ai_excluded, idempotency_key, frozen_request_json,
 			state, ever_sent, created_at, updated_at
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?, 0, ?, ?)`,
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?, 0, ?, ?)`,
 		collectionID, in.AccountID, in.RawText, in.Intent,
 		rawURL, strings.TrimSpace(in.ManualTitle),
-		string(projJSON), string(tagJSON), idemKey,
+		string(projJSON), string(tagJSON), boolToInt(in.AIExcluded), idemKey,
 		string(OutboxLocalSaved), ts, ts,
 	)
 	if err != nil {
@@ -240,7 +242,7 @@ func (s *Store) EnqueueCapture(in EnqueueInput, now time.Time) (OutboxItem, erro
 func (s *Store) GetOutboxItem(accountID, id string) (OutboxItem, bool, error) {
 	row := s.db.QueryRow(`
 		SELECT id, account_id, raw_text, intent, original_url, manual_title,
-		       project_ids_json, tag_ids_json, idempotency_key, frozen_request_json,
+		       project_ids_json, tag_ids_json, ai_excluded, idempotency_key, frozen_request_json,
 		       state, ever_sent, first_sent_at, last_attempt_at, next_retry_at,
 		       attempt_count, last_error_code, last_error_message, created_at, updated_at
 		FROM outbox_items WHERE account_id=? AND id=?`, accountID, id)
@@ -275,7 +277,7 @@ func (s *Store) listOutbox(accountID string, limit int, pendingOnly bool) ([]Out
 	}
 	rows, err := s.db.Query(`
 		SELECT id, account_id, raw_text, intent, original_url, manual_title,
-		       project_ids_json, tag_ids_json, idempotency_key, frozen_request_json,
+		       project_ids_json, tag_ids_json, ai_excluded, idempotency_key, frozen_request_json,
 		       state, ever_sent, first_sent_at, last_attempt_at, next_retry_at,
 		       attempt_count, last_error_code, last_error_message, created_at, updated_at
 		FROM outbox_items WHERE account_id=? AND (?=0 OR state!='synced') ORDER BY created_at DESC LIMIT ?`, accountID, pendingOnly, limit)
@@ -314,7 +316,7 @@ func (s *Store) ListDueOutbox(accountID string, now time.Time) ([]OutboxItem, er
 	nowStr := now.UTC().Format(time.RFC3339Nano)
 	rows, err := s.db.Query(`
 		SELECT id, account_id, raw_text, intent, original_url, manual_title,
-		       project_ids_json, tag_ids_json, idempotency_key, frozen_request_json,
+		       project_ids_json, tag_ids_json, ai_excluded, idempotency_key, frozen_request_json,
 		       state, ever_sent, first_sent_at, last_attempt_at, next_retry_at,
 		       attempt_count, last_error_code, last_error_message, created_at, updated_at
 		FROM outbox_items
@@ -582,18 +584,19 @@ func (s *Store) listOutboxAttachments(accountID, outboxID string) ([]OutboxAttac
 func scanOutboxItem(scanner interface{ Scan(...any) error }) (OutboxItem, error) {
 	var item OutboxItem
 	var projJSON, tagJSON, stateStr string
-	var everSentInt int
+	var aiExcludedInt, everSentInt int
 	var firstSentStr, lastAttStr, nextRetryStr, createdStr, updatedStr string
 	if err := scanner.Scan(
 		&item.ID, &item.AccountID, &item.RawText, &item.Intent,
 		&item.OriginalURL, &item.ManualTitle,
-		&projJSON, &tagJSON, &item.IdempotencyKey, &item.FrozenRequestJSON,
+		&projJSON, &tagJSON, &aiExcludedInt, &item.IdempotencyKey, &item.FrozenRequestJSON,
 		&stateStr, &everSentInt, &firstSentStr, &lastAttStr, &nextRetryStr,
 		&item.AttemptCount, &item.LastErrorCode, &item.LastErrorMessage,
 		&createdStr, &updatedStr,
 	); err != nil {
 		return OutboxItem{}, err
 	}
+	item.AIExcluded = aiExcludedInt != 0
 	item.State = OutboxState(stateStr)
 	item.EverSent = everSentInt != 0
 	item.FirstSentAt = parseTimeOpt(firstSentStr)
