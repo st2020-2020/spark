@@ -590,3 +590,11 @@
   color: var(--sp-muted); font-size: var(--sp-text-sm);
 }
 .sp-saved-url-hint a { color: var(--sp-primary); }
+
+.sp-edit-difference {
+  min-width: 0; margin: 12px 0; padding: 10px; border: 1px solid var(--sp-border);
+  border-radius: var(--sp-radius-control);
+}
+.sp-edit-difference legend { font-weight: 600; }
+.sp-edit-choices { flex-wrap: wrap; gap: 8px 16px; margin-top: 8px; }
+.sp-edit-choices label { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; }

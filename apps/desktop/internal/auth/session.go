@@ -82,3 +82,38 @@ func (s *Sessions) Expire(token string) (bool, error) {
 	s.current = next
 	return true, nil
 }
+
+// UpdateCanEdit persists the server-reported edit capability tri-state for the active
+// token when it changes, without affecting a concurrently replaced session.
+func (s *Sessions) UpdateCanEdit(token string, canEdit *bool) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if token == "" || s.current.Token != token {
+		return false, nil
+	}
+	if boolPtrEqual(s.current.CanEdit, canEdit) {
+		return false, nil
+	}
+	next := s.current
+	if canEdit != nil {
+		v := *canEdit
+		next.CanEdit = &v
+	} else {
+		next.CanEdit = nil
+	}
+	if err := s.backing.Save(next); err != nil {
+		return false, err
+	}
+	s.current = next
+	return true, nil
+}
+
+func boolPtrEqual(a, b *bool) bool {
+	if a == nil && b == nil {
+		return true
+	}
+	if a == nil || b == nil {
+		return false
+	}
+	return *a == *b
+}

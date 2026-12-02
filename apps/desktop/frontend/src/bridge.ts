@@ -4,6 +4,7 @@ export type Session = {
   account_label?: string;
   expires_at?: string;
   expired?: boolean;
+  can_edit?: boolean;
 };
 export type Phase =
   | 'local_saved'
@@ -18,9 +19,29 @@ export const phase: Record<Phase, string> = {
   needs_review: '需人工核对',
   auth_paused: '会话失效 · 已暂停',
 };
+export type EditPhase =
+  | 'pending'
+  | 'syncing'
+  | 'conflict'
+  | 'deleted_conflict'
+  | 'auth_paused'
+  | 'scope_required'
+  | 'unsupported'
+  | 'needs_review';
+export const editPhase: Record<EditPhase, string> = {
+  pending: '本机改稿 · 待同步',
+  syncing: '正在同步改稿',
+  conflict: '云端有新版本 · 待处理冲突',
+  deleted_conflict: '云端已删除 · 本机改稿已保留',
+  auth_paused: '会话失效 · 改稿已暂停',
+  scope_required: '需重新登录以启用编辑',
+  unsupported: '当前服务端未开放桌面编辑',
+  needs_review: '改稿需人工核对',
+};
 export type State = {
   session: Session;
   counts: Partial<Record<Phase, number>>;
+  edit_counts?: Partial<Record<EditPhase, number>>;
   origin: string;
   palette: string;
   mode: string;
@@ -69,17 +90,51 @@ export type Summary = {
   projects?: { project_id: string; name: string; decision: string }[];
   tags?: { tag_id: string; path: string; decision: string }[];
 };
+export type CollectionDetail = Summary & {
+  manual_title?: string;
+  plain_text?: string;
+  document?: { content: DocNode };
+  intent?: string;
+  content_version?: number;
+  resource_version?: number;
+  deleted_at?: string;
+  attachments?: { id: string; filename: string }[];
+  organization?: { summary?: string; status: string };
+  image_notes?: { text: string }[];
+};
+export type PendingEdit = {
+  origin?: string;
+  account_id: string;
+  collection_id: string;
+  base_content_version: number;
+  base_resource_version?: number;
+  base_manual_title: string;
+  base_intent: string;
+  base_plain_text: string;
+  has_manual_title: boolean;
+  manual_title: string;
+  has_intent: boolean;
+  intent: string;
+  has_document: boolean;
+  plain_text: string;
+  state: EditPhase;
+  ever_sent: boolean;
+  attempt_count: number;
+  last_error_code?: string;
+  last_error_message?: string;
+  cloud_snapshot?: CollectionDetail;
+  cloud_plain_editable?: boolean;
+  created_at: string;
+  updated_at: string;
+};
 export type Detail = {
   item?: Outbox;
   offline?: boolean;
-  collection?: Summary & {
-    plain_text?: string;
-    document?: { content: DocNode };
-    intent?: string;
-    attachments?: { id: string; filename: string }[];
-    organization?: { summary?: string; status: string };
-    image_notes?: { text: string }[];
-  };
+  collection?: CollectionDetail;
+  pending_edit?: PendingEdit;
+  has_full_detail?: boolean;
+  plain_editable?: boolean;
+  deleted?: boolean;
 };
 type DocNode = { type: string; text?: string; content?: DocNode[] };
 export function plain(n?: DocNode): string {
@@ -97,15 +152,45 @@ export function plain(n?: DocNode): string {
     ''
   );
 }
+export function collectionPlainText(c?: CollectionDetail): string {
+  if (!c) return '';
+  if (c.document?.content) return plain(c.document.content);
+  return c.plain_text || '';
+}
 export function detailText(d: Detail) {
   return {
-    body:
-      d.item?.raw_text ||
-      plain(d.collection?.document?.content) ||
-      d.collection?.plain_text ||
-      '',
+    body: d.item?.raw_text || collectionPlainText(d.collection),
     url: d.item?.original_url || d.collection?.original_url || '',
   };
+}
+export function pendingEditTitle(edit: PendingEdit): string {
+  if (edit.has_manual_title && edit.manual_title.trim()) {
+    return edit.manual_title.trim();
+  }
+  if (edit.base_manual_title.trim()) {
+    return edit.base_manual_title.trim();
+  }
+  const text = (edit.has_document ? edit.plain_text : edit.base_plain_text).trim();
+  if (text) return text.split('\n')[0];
+  return '待同步改稿';
+}
+export function pendingEditDraftText(edit: PendingEdit): string {
+  const parts: string[] = [];
+  if (edit.has_manual_title) {
+    parts.push(`标题：${edit.manual_title || '（已清空）'}`);
+  }
+  if (edit.has_intent) {
+    parts.push(`用途：${edit.intent || '（已清空）'}`);
+  }
+  if (edit.has_document) {
+    parts.push(edit.plain_text);
+  }
+  if (parts.length === 0) {
+    if (edit.base_manual_title) parts.push(`标题：${edit.base_manual_title}`);
+    if (edit.base_intent) parts.push(`用途：${edit.base_intent}`);
+    if (edit.base_plain_text) parts.push(edit.base_plain_text);
+  }
+  return parts.join('\n\n');
 }
 export type Request = <T>(
   path: string,

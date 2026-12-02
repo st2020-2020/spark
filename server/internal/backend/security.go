@@ -24,10 +24,11 @@ import (
 )
 
 type signedIn struct {
-	ID, Token, CSRF string
-	Kind            string
-	Expires         time.Time
-	User            userView
+	ID, Token, CSRF    string
+	Kind               string
+	CanEditCollections bool
+	Expires            time.Time
+	User               userView
 }
 type userView struct {
 	ID               string `json:"id"`

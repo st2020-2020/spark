@@ -240,14 +240,18 @@ describe('Spark Web key flows', () => {
     await user.click(screen.getByRole('button', { name: '编辑' }));
     await user.type(screen.getByLabelText('用途说明'), '补充本地草稿');
 
+    const patch = vi.spyOn(adapter, 'updateCollection');
     adapter.simulateExternalCollectionEdit(created.id, '来自另一设备的更新段落');
+    const cloudDocument = structuredClone((await adapter.getCollection(created.id)).document);
 
     await user.click(screen.getByRole('button', { name: '保存修改' }));
     await screen.findByText(/检测到内容版本冲突/);
     expect((screen.getByLabelText('用途说明') as HTMLTextAreaElement).value).toContain('补充本地草稿');
 
-    await user.click(screen.getByRole('button', { name: /基于服务器 v2 覆盖提交/ }));
-    await screen.findByText(/补充本地草稿/);
+    await user.click(screen.getByRole('button', { name: /按以上选择保存（云端 v2）/ }));
+    await waitFor(() => expect(screen.queryByRole('button', { name: '保存修改' })).toBeNull());
+    expect((await adapter.getCollection(created.id)).document).toEqual(cloudDocument);
+    expect(patch.mock.calls.at(-1)?.[1]).toEqual({ base_content_version: 2, intent: '离线冲突处理可以参考补充本地草稿' });
 
     await user.click(getSidebar().getByRole('link', { name: '全部收藏' }));
     await user.type(screen.getByLabelText('搜索收藏'), '冲突处理');

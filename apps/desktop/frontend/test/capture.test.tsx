@@ -867,3 +867,372 @@ it('后台增量同步触发 spark-state 时，打开的快搜自动刷新结果
   await screen.findByText('橘树同步票·已更新');
   expect(screen.queryByText('橘树同步票')).toBeNull();
 });
+
+
+it('登录页在提交密码前明确披露编辑授权范围', () => {
+  render(
+    <Login
+      state={{ ...state, session: { connected: false } }}
+      onSuccess={() => {}}
+    />,
+  );
+  const scopeNotice = screen.getByText(/登录此设备将同时授权本机保存、读取及编辑你的 Spark 笔记/);
+  const submitButton = screen.getByRole('button', { name: '登录' });
+  expect(
+    scopeNotice.compareDocumentPosition(submitButton) &
+      Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+});
+
+it('编辑纯文本笔记冻结打开时的 v1 基线，后台刷新不重置输入也不以未看过的 v2 自动提交', async () => {
+  let cacheVersion = 1;
+  const patchCalls: unknown[] = [];
+  const editHost: Request = async (path, method, body) => {
+    if (path === 'collections/note-1' && method === 'PATCH') {
+      patchCalls.push(body);
+      return { saved: true } as never;
+    }
+    if (path.startsWith('collections/note-1')) {
+      return {
+        has_full_detail: true,
+        plain_editable: true,
+        collection: {
+          id: 'note-1',
+          display_title: cacheVersion === 1 ? '初始 v1 标题' : '云端 v2 标题',
+          manual_title: cacheVersion === 1 ? '初始 v1 标题' : '云端 v2 标题',
+          intent: '旧用途',
+          content_version: cacheVersion,
+          resource_version: cacheVersion * 10,
+          created_at: '2026-12-01T00:00:00Z',
+          document: {
+            content: {
+              type: 'doc',
+              content: [
+                {
+                  type: 'paragraph',
+                  content: [{ type: 'text', text: '第一段' }],
+                },
+              ],
+            },
+          },
+        },
+      } as never;
+    }
+    return [] as never;
+  };
+  render(<Preview req={editHost} id="note-1" editable state={state} />);
+  fireEvent.click(await screen.findByRole('button', { name: '编辑' }));
+  const titleInput = screen.getByRole('textbox', {
+    name: '编辑标题',
+  }) as HTMLInputElement;
+  fireEvent.change(titleInput, { target: { value: '本机基于 v1 的标题' } });
+
+  // Simulate background cache update to v2 + spark-state re-render while user is editing!
+  cacheVersion = 2;
+  act(() => {
+    window.dispatchEvent(new Event('spark-state'));
+  });
+  expect(titleInput.value).toBe('本机基于 v1 的标题');
+
+  fireEvent.click(screen.getByRole('button', { name: '保存修改' }));
+  await waitFor(() => expect(patchCalls.length).toBe(1));
+  expect(patchCalls[0]).toMatchObject({
+    base_content_version: 1,
+    base_manual_title: '初始 v1 标题',
+    manual_title: '本机基于 v1 的标题',
+  });
+});
+
+it('富文本笔记正文只读并引导网页版，仅摘要离线缓存禁止替代全文编辑', async () => {
+  const patchCalls: unknown[] = [];
+  const richHost: Request = async (path, method, body) => {
+    if (path === 'collections/rich-1' && method === 'PATCH') {
+      patchCalls.push(body);
+      return { saved: true } as never;
+    }
+    if (path.startsWith('collections/rich-1')) {
+      return {
+        has_full_detail: true,
+        plain_editable: false,
+        collection: {
+          id: 'rich-1',
+          display_title: '富文本标题',
+          manual_title: '富文本标题',
+          intent: '旧用途',
+          content_version: 2,
+          created_at: '2026-12-01T00:00:00Z',
+          plain_text: '含加粗与链接的正文',
+        },
+      } as never;
+    }
+    if (path.startsWith('collections/summary-1')) {
+      return {
+        offline: true,
+        has_full_detail: false,
+        plain_editable: false,
+        collection: {
+          id: 'summary-1',
+          display_title: '仅摘要笔记',
+          plain_text: '截断摘要',
+          created_at: '2026-12-01T00:00:00Z',
+        },
+      } as never;
+    }
+    return [] as never;
+  };
+
+  const { rerender } = render(
+    <Preview req={richHost} id="rich-1" editable state={state} />,
+  );
+  fireEvent.click(await screen.findByRole('button', { name: '编辑' }));
+  expect(screen.queryByRole('textbox', { name: '编辑正文' })).toBeNull();
+  expect(screen.getByText(/正文为富文本或包含链接/)).toBeTruthy();
+  expect(screen.getByRole('button', { name: '在网页版打开 ↗' })).toBeTruthy();
+  fireEvent.change(screen.getByRole('textbox', { name: '编辑标题' }), {
+    target: { value: '只改富文本标题' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: '保存修改' }));
+  await waitFor(() => expect(patchCalls.length).toBe(1));
+  expect(patchCalls[0]).not.toHaveProperty('plain_text');
+
+  rerender(<Preview req={richHost} id="summary-1" editable state={state} />);
+  await screen.findByText(/离线缓存仅含摘要/);
+  expect(screen.queryByRole('button', { name: '编辑' })).toBeNull();
+});
+
+it('D-0021 同字段冲突必须显式选择且二次 409 重置选择，两端一致不阻塞', async () => {
+  let cloudVer = 2;
+  let updatedAt = '2026-12-01T01:00:00Z';
+  const resolveCalls: unknown[] = [];
+  const conflictHost: Request = async (path, method, body) => {
+    if (path === 'edits/col-c/resolve' && method === 'POST') {
+      resolveCalls.push(body);
+      // Simulate second 409 advancing cloud to v3!
+      cloudVer = 3;
+      updatedAt = '2026-12-01T02:00:00Z';
+      return { resolved: true } as never;
+    }
+    if (path.startsWith('collections/col-c')) {
+      return {
+        has_full_detail: true,
+        plain_editable: true,
+        collection: {
+          id: 'col-c',
+          display_title: `云端标题 v${cloudVer}`,
+          manual_title: `云端标题 v${cloudVer}`,
+          intent: '一致用途',
+          content_version: cloudVer,
+          created_at: '2026-12-01T00:00:00Z',
+          plain_text: '原正文',
+        },
+        pending_edit: {
+          account_id: 'a',
+          collection_id: 'col-c',
+          base_content_version: 1,
+          base_manual_title: '初始标题',
+          base_intent: '旧用途',
+          base_plain_text: '原正文',
+          has_manual_title: true,
+          manual_title: '本机标题',
+          has_intent: true,
+          intent: '一致用途',
+          has_document: true,
+          plain_text: '仅本机修改的正文',
+          state: 'conflict',
+          ever_sent: false,
+          attempt_count: 1,
+          cloud_plain_editable: true,
+          cloud_snapshot: {
+            id: 'col-c',
+            display_title: `云端标题 v${cloudVer}`,
+            manual_title: `云端标题 v${cloudVer}`,
+            intent: '一致用途',
+            content_version: cloudVer,
+            created_at: '2026-12-01T00:00:00Z',
+            plain_text: '原正文',
+          },
+          created_at: '2026-12-01T00:00:00Z',
+          updated_at: updatedAt,
+        },
+      } as never;
+    }
+    return [] as never;
+  };
+
+  render(<Preview req={conflictHost} id="col-c" editable state={state} />);
+  await screen.findByText('双方均已修改 · 请选择');
+  expect(screen.getByText('两端一致')).toBeTruthy();
+  expect(screen.getByText('仅本机修改')).toBeTruthy();
+
+  const submitBtn = screen.getByRole('button', {
+    name: '按云端最新版提交所选修改',
+  }) as HTMLButtonElement;
+  const keepCloudBtn = screen.getByRole('button', {
+    name: '保留云端版本',
+  }) as HTMLButtonElement;
+  // Both-modified title MUST NOT be pre-selected -> submit disabled, keep cloud enabled!
+  expect(submitBtn.disabled).toBe(true);
+  expect(keepCloudBtn.disabled).toBe(false);
+
+  // Explicitly pick local title -> submit enables!
+  fireEvent.click(screen.getByRole('radio', { name: '标题采用本机改稿' }));
+  expect(submitBtn.disabled).toBe(false);
+  fireEvent.click(submitBtn);
+  await waitFor(() => expect(resolveCalls.length).toBe(1));
+  expect(resolveCalls[0]).toEqual({
+    action: 'reapply',
+    base_content_version: 2,
+    keep_manual_title: true,
+    keep_intent: false,
+    keep_document: true,
+  });
+
+  // After second 409 advances cloud_snapshot to v3, both-modified choice resets back to unselected!
+  await screen.findAllByText('云端标题 v3');
+  expect(
+    (
+      screen.getByRole('button', {
+        name: '按云端最新版提交所选修改',
+      }) as HTMLButtonElement
+    ).disabled,
+  ).toBe(true);
+});
+
+it('云端已删笔记的本机改稿可从正常手帐待处理入口取回与复制，不复活云端', async () => {
+  const copied: unknown[] = [];
+  const deletedHost: Request = async (path, method, body) => {
+    if (path === 'edits') {
+      return [
+        {
+          account_id: 'a',
+          collection_id: 'del-1',
+          base_content_version: 1,
+          base_manual_title: '已删笔记',
+          base_intent: '',
+          base_plain_text: '旧正文',
+          has_manual_title: true,
+          manual_title: '抢救回来的标题',
+          has_intent: false,
+          intent: '',
+          has_document: true,
+          plain_text: '完整未丢的离线正文',
+          state: 'deleted_conflict',
+          ever_sent: true,
+          attempt_count: 1,
+          created_at: '2026-12-01T00:00:00Z',
+          updated_at: '2026-12-01T00:00:00Z',
+        },
+      ] as never;
+    }
+    if (path.startsWith('collections/del-1')) {
+      return {
+        deleted: true,
+        pending_edit: {
+          account_id: 'a',
+          collection_id: 'del-1',
+          base_content_version: 1,
+          base_manual_title: '已删笔记',
+          base_intent: '',
+          base_plain_text: '旧正文',
+          has_manual_title: true,
+          manual_title: '抢救回来的标题',
+          has_intent: false,
+          intent: '',
+          has_document: true,
+          plain_text: '完整未丢的离线正文',
+          state: 'deleted_conflict',
+          ever_sent: true,
+          attempt_count: 1,
+          created_at: '2026-12-01T00:00:00Z',
+          updated_at: '2026-12-01T00:00:00Z',
+        },
+      } as never;
+    }
+    if (path === 'clipboard/copy' && method === 'POST') {
+      copied.push(body);
+      return {} as never;
+    }
+    if (path.startsWith('collections/page')) return { items: [] } as never;
+    if (path === 'clipboard') return { available: false } as never;
+    return [] as never;
+  };
+
+  render(
+    <Book
+      state={{ ...state, edit_counts: { deleted_conflict: 1 } }}
+      req={deletedHost}
+      refresh={() => {}}
+    />,
+  );
+  const pendingRegion = await screen.findByRole('region', {
+    name: '待处理改稿',
+  });
+  fireEvent.click(within(pendingRegion).getByRole('button', { name: /抢救回来的标题/ }));
+  await screen.findByText('完整未丢的离线正文');
+  expect(
+    screen.queryByRole('button', { name: '按云端最新版提交所选修改' }),
+  ).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: '复制本机改稿' }));
+  await waitFor(() => expect(copied.length).toBe(1));
+  expect(String((copied[0] as { text: string }).text)).toContain(
+    '完整未丢的离线正文',
+  );
+});
+
+it('旧会话 scope_required 可在原位展开登录并支持取消保留草稿', async () => {
+  const scopeHost: Request = async (path) => {
+    if (path.startsWith('collections/scope-1')) {
+      return {
+        has_full_detail: true,
+        plain_editable: true,
+        collection: {
+          id: 'scope-1',
+          display_title: '旧会话笔记',
+          manual_title: '旧会话笔记',
+          content_version: 1,
+          created_at: '2026-12-01T00:00:00Z',
+          plain_text: '原文',
+        },
+        pending_edit: {
+          account_id: 'a',
+          collection_id: 'scope-1',
+          base_content_version: 1,
+          base_manual_title: '旧会话笔记',
+          base_intent: '',
+          base_plain_text: '原文',
+          has_manual_title: true,
+          manual_title: '待授权提交的标题',
+          has_intent: false,
+          intent: '',
+          has_document: false,
+          plain_text: '原文',
+          state: 'scope_required',
+          ever_sent: false,
+          attempt_count: 0,
+          created_at: '2026-12-01T00:00:00Z',
+          updated_at: '2026-12-01T00:00:00Z',
+        },
+      } as never;
+    }
+    return [] as never;
+  };
+
+  render(
+    <Preview
+      req={scopeHost}
+      id="scope-1"
+      editable
+      state={{ ...state, session: { ...state.session, can_edit: false } }}
+    />,
+  );
+  fireEvent.click(
+    await screen.findByRole('button', { name: '重新登录以启用编辑' }),
+  );
+  expect(
+    screen.getByText(/登录此设备将同时授权本机保存、读取及编辑你的 Spark 笔记/),
+  ).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: '稍后再说' }));
+  expect(
+    screen.getByRole('button', { name: '重新登录以启用编辑' }),
+  ).toBeTruthy();
+});

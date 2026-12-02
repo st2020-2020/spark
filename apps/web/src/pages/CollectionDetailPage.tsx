@@ -1,3 +1,5 @@
+import { compareEdit, contentOf, draftFromCollection, editPatch, type EditChoices, type EditDraft } from '../lib/collectionEdit';
+import { EditConflictFields } from '../components/EditConflictFields';
 import { MoreProjectChoices, useProjectChoices } from '../components/ProjectChoices';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
@@ -28,7 +30,6 @@ import type {
   Extraction,
   ExtractionList,
   ExpectedProjectSuggestion,
-  SparkDocument,
 } from '../api/types';
 import { ApiError, getFriendlyErrorMessage, isApiErrorCode } from '../api/errors';
 import { AIConsentModal, allowsImageFiling, allowsWebArchive } from '../components/AIConsentModal';
@@ -44,7 +45,7 @@ import { RichTextEditor } from '../components/RichTextEditor';
 import { SafeDocumentView } from '../components/SafeDocumentView';
 import { EmptyState, ErrorBanner, LoadingState } from '../components/StateBlocks';
 import { UploadQueueTray } from '../components/UploadQueueTray';
-import { MentionPicker, type MentionChoice } from '../components/MentionPicker';
+import { MentionPicker } from '../components/MentionPicker';
 import { CollectionTags } from '../components/Tags';
 import { CollectionThreadTimeline } from '../components/CollectionThreadTimeline';
 import { ImageNotes } from '../components/ImageNotes';
@@ -59,7 +60,6 @@ import {
   extractFirstHttpUrl,
   countUnicodeChars,
   derivePlainText,
-  inspectSparkDocumentSupport,
   isValidHttpUrl,
 } from '../lib/document';
 import { captureAuthSession, isSameAuthSession, type AuthSessionSnapshot } from '../lib/authSession';
@@ -141,30 +141,12 @@ function getBackfillAttemptMap(api: object, userId: string): Map<string, Backfil
   return map;
 }
 
-interface EditDraft {
-  baseContentVersion: number;
-  baseDecisionVersion?: number;
-  additions?: MentionChoice[];
-  document: SparkDocument;
-  intent: string;
-  originalUrl: string;
-  manualTitle: string;
-  keptAttachmentIds: string[];
-}
-
-function draftFromCollection(col: Collection): EditDraft {
-  return {
-    baseContentVersion: col.content_version, baseDecisionVersion: col.decision_version,
-    document: col.document, intent: col.intent, originalUrl: col.original_url ?? '', manualTitle: col.manual_title ?? '',
-    keptAttachmentIds: [...col.attachments].sort((a,b) => a.position - b.position).map(a => a.id),
-  };
-}
-
 function draftFields(draft: EditDraft, col: Collection) {
   const fields = [draft.manualTitle && '标题：' + draft.manualTitle, draft.intent && '用途：' + draft.intent,
     draft.originalUrl && '来源：' + draft.originalUrl];
   if (draft.keptAttachmentIds.length) fields.push('附件：' + draft.keptAttachmentIds.map(id =>
-    col.attachments.find(a => a.id === id)?.filename ?? '已移除附件 ' + id).join('、'));
+    col.attachments.find(a => a.id === id)?.filename ?? draft.attachmentNames?.[id] ?? '已移除附件 ' + id).join('、'));
+  if (draft.images?.length) fields.push('新增图片：' + draft.images.map(image => image.name).join('、'));
   if (draft.additions?.length) fields.push('待保存关联：' + draft.additions.map(a => a.kind + a.name).join('、'));
   return fields.filter(Boolean);
 }
@@ -190,6 +172,11 @@ export function CollectionDetailPage() {
   const [editDraft, setEditDraft] = useState<EditDraft | null>(null);
   const [editError, setEditError] = useState<string | null>(null);
   const [conflictServerDoc, setConflictServerDoc] = useState<Collection | null>(null);
+  const conflictHeadingRef = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    if (conflictServerDoc) conflictHeadingRef.current?.focus();
+  }, [conflictServerDoc]);
+  const [editChoices, setEditChoices] = useState<EditChoices>({});
   const [editorResetToken, setEditorResetToken] = useState(0);
   const [decisionError, setDecisionError] = useState<string | null>(null);
   const [selectedProjectToAdd, setSelectedProjectToAdd] = useState('');
@@ -246,6 +233,13 @@ export function CollectionDetailPage() {
     existingCount: editDraft?.keptAttachmentIds.length ?? 0,
     accountKey: userId,
   });
+
+  const editImages = useMemo(() => editUploader.items.map(image => ({
+    name: image.name, size: image.size, uploadId: image.restored || image.status === 'ready' ? image.uploadId : undefined,
+  })), [editUploader.items]);
+  const differences = conflictServerDoc && editDraft ? compareEdit(editDraft, contentOf(conflictServerDoc), editChoices, editImages) : [];
+  const unresolved = differences.some(row => row.selectable && !row.choice);
+  const useNewImages = !conflictServerDoc || differences.some(row => row.field === 'uploads' && row.choice === 'local');
 
   const collectionQuery = useQuery({
     queryKey: ['collection', id],
@@ -311,11 +305,23 @@ export function CollectionDetailPage() {
 
   const projectsQuery = useProjectChoices();
 
+  const needsDraftRevision = !!(isEditing && conflictServerDoc && editDraft && !editDraft.base);
   const revisionsQuery = useQuery({
     queryKey: ['collection-revisions', id],
     queryFn: () => api.listRevisions(id, { limit: 30 }),
-    enabled: revisionsOpen && Boolean(id),
+    enabled: (revisionsOpen || needsDraftRevision) && Boolean(id),
   });
+
+  useEffect(() => {
+    if (!needsDraftRevision) return;
+    const revision = revisionsQuery.data?.items.find(item => item.content_version === editDraft?.baseContentVersion);
+    if (!revision) return;
+    setEditDraft(draft => draft && !draft.base && draft.baseContentVersion === revision.content_version
+      ? { ...draft, base: { document: revision.document, manualTitle: revision.manual_title ?? '', intent: revision.intent,
+          originalUrl: revision.original_url ?? '', keptAttachmentIds: revision.attachment_ids } }
+      : draft);
+    setEditChoices({});
+  }, [needsDraftRevision, revisionsQuery.data, editDraft?.baseContentVersion]);
 
   const collection = collectionQuery.data;
 
@@ -596,14 +602,20 @@ export function CollectionDetailPage() {
 
   useEffect(() => {
     if (!userId || !isEditing || !editDraft) return;
-    saveDraft(userId, editDraftScope, editDraft);
-  }, [userId, editDraftScope, isEditing, editDraft]);
+    const result = saveDraft(userId, editDraftScope, { ...editDraft, images: editImages });
+    if (!result.ok) setEditError(result.error ?? '本地草稿未保存，请复制内容后再离开。');
+  }, [userId, editDraftScope, isEditing, editDraft, editImages]);
 
   const startEditing = (col: Collection) => {
-    editUploader.clearAll();
     const restored = loadDraft<EditDraft>(userId, editDraftScope);
     if (restored.error) { pushToast({ message: restored.error, tone: 'error' }); return; }
-    setEditDraft(restored.data ?? draftFromCollection(col));
+    const fresh = draftFromCollection(col);
+    const draft = restored.data ? { ...restored.data,
+      base: restored.data.base ?? (restored.data.baseContentVersion === col.content_version ? fresh.base : undefined),
+    } : fresh;
+    editUploader.restoreDraftImages(draft.images);
+    setEditDraft(draft);
+    setEditChoices({});
     setConflictServerDoc(restored.data && restored.data.baseContentVersion !== col.content_version ? col : null);
     setEditError(null);
     setEditorResetToken((n) => n + 1);
@@ -626,7 +638,7 @@ export function CollectionDetailPage() {
   const cancelEditing = (keepDraft = false) => {
     if (keepDraft && editDraft) {
       if (editUploader.items.length && !confirmLeavingImageDraft()) return;
-      const result = saveDraft(userId, editDraftScope, editDraft);
+      const result = saveDraft(userId, editDraftScope, { ...editDraft, images: editImages });
       if (!result.ok) { setEditError(result.error ?? '草稿尚未保存。'); return; }
     }
     editUploader.clearAll();
@@ -648,58 +660,33 @@ export function CollectionDetailPage() {
   const saveEditMutation = useMutation({
     mutationFn: async ({ session, overrideBaseVersion }: { session: AuthSessionSnapshot; overrideBaseVersion?: number }) => {
       const checkOwner = () => {
-        if (!isSameAuthSession(session)) throw new DOMException('会话已更改', 'AbortError');
+        if (!mountedRef.current || !isSameAuthSession(session)) throw new DOMException('会话已更改', 'AbortError');
       };
       checkOwner();
       if (!editDraft || !collection) throw new Error('编辑状态不可用');
-      if (editCharCount > MAX_TEXT_AND_INTENT_CHARS) {
+      const conflict = overrideBaseVersion !== undefined ? conflictServerDoc : null;
+      if (overrideBaseVersion !== undefined && conflict?.content_version !== overrideBaseVersion) throw new Error('请重新核对云端版本。');
+      const reference = conflict ? contentOf(conflict) : editDraft.base ?? contentOf(collection);
+      const rows = compareEdit(editDraft, reference, conflict ? editChoices : {}, editImages);
+      if (rows.some(row => row.selectable && !row.choice)) throw new Error('请先选择要保留的字段。');
+      const fields = new Set(rows.filter(row => row.choice === 'local').map(row => row.field));
+      const patch = editPatch(editDraft, fields, overrideBaseVersion ?? editDraft.baseContentVersion, editUploader.readyUploadIds);
+      const plain = derivePlainText(patch.document ?? reference.document);
+      if (countUnicodeChars(plain) + countUnicodeChars(patch.intent ?? reference.intent) > MAX_TEXT_AND_INTENT_CHARS) {
         throw new Error(`正文与用途说明合计不能超过 ${MAX_TEXT_AND_INTENT_CHARS} 字`);
       }
-      const keptIds = overrideBaseVersion !== undefined && conflictServerDoc
-        ? draftFromCollection(conflictServerDoc).keptAttachmentIds : editDraft.keptAttachmentIds;
-      const trimmedUrl = editDraft.originalUrl.trim();
-      if (trimmedUrl && !isValidHttpUrl(trimmedUrl)) {
-        throw new Error('来源网址仅支持无凭据的 http:// 或 https:// 地址');
+      const url = patch.original_url ?? reference.originalUrl;
+      if (url && !isValidHttpUrl(url)) throw new Error('来源网址仅支持无凭据的 http:// 或 https:// 地址');
+      if (fields.has('uploads') && (editUploader.hasInFlight || editUploader.hasFailed)) {
+        throw new Error('请等待图片就绪，或移除后重新选择。');
       }
-      const docSupport = inspectSparkDocumentSupport(editDraft.document);
-      const plain = derivePlainText(editDraft.document).trim();
-      if (editUploader.hasInFlight) {
-        throw new Error('请等待新增图片上传完成或取消后再保存。');
-      }
-      if (editUploader.hasFailed) {
-        throw new Error('存在上传失败的图片，请重试或移除后再保存。');
-      }
-      if (
-        !plain &&
-        !trimmedUrl &&
-        keptIds.length === 0 &&
-        editUploader.readyUploadIds.length === 0
-      ) {
-        throw new Error('正文、有效网址或图片附件至少保留一项');
-      }
-      if (
-        keptIds.length + editUploader.readyUploadIds.length >
-        MAX_ATTACHMENTS_PER_COLLECTION
-      ) {
-        throw new Error(`每条收藏最多只能包含 ${MAX_ATTACHMENTS_PER_COLLECTION} 张图片。`);
-      }
+      const imageCount = (patch.attachment_ids ?? reference.keptAttachmentIds).length + (patch.upload_ids?.length ?? 0);
+      if (!plain.trim() && !url && !imageCount) throw new Error('正文、有效网址或图片附件至少保留一项');
+      if (imageCount > MAX_ATTACHMENTS_PER_COLLECTION) throw new Error(`合并后最多保留 ${MAX_ATTACHMENTS_PER_COLLECTION} 张图片，请重新选择。`);
 
-      // Body and association decisions have independent version checks in the API.
       const additions = editDraft.additions ?? [];
-      const sameBody = editDraft.baseContentVersion === collection.content_version &&
-        JSON.stringify(editDraft.document) === JSON.stringify(collection.document) &&
-        editDraft.intent.trim() === collection.intent && trimmedUrl === (collection.original_url ?? '') &&
-        editDraft.manualTitle.trim() === (collection.manual_title ?? '') && !editUploader.readyUploadIds.length &&
-        JSON.stringify(editDraft.keptAttachmentIds) === JSON.stringify(collection.attachments.map(a => a.id));
-      let saved = sameBody && additions.length ? collection : await api.updateCollection(collection.id, {
-        base_content_version: overrideBaseVersion ?? editDraft.baseContentVersion,
-        document: docSupport.supported ? editDraft.document : undefined,
-        intent: editDraft.intent.trim(),
-        original_url: trimmedUrl,
-        manual_title: editDraft.manualTitle.trim(),
-        attachment_ids: keptIds,
-        upload_ids: editUploader.readyUploadIds,
-      });
+      let saved = !conflict && Object.keys(patch).length === 1 && additions.length ? collection :
+        await api.updateCollection(collection.id, patch);
       checkOwner();
       if (!additions.length) return saved;
       let remaining = additions;
@@ -720,16 +707,17 @@ export function CollectionDetailPage() {
         const actual = await collectionQuery.refetch();
         checkOwner();
         editUploader.clearAll();
-        setEditDraft(d => d && ({ ...d, baseContentVersion: saved.content_version,
-          document: saved.document,
-          keptAttachmentIds: saved.attachments.map(a => a.id), additions: remaining,
-          baseDecisionVersion: actual.data?.decision_version ?? version }));
+        setConflictServerDoc(null);
+        setEditChoices({});
+        setEditDraft({ ...draftFromCollection(saved), additions: remaining,
+          baseDecisionVersion: actual.data?.decision_version ?? version });
+        setEditorResetToken(n => n + 1);
         throw new Error('正文已保存，部分关联尚未保存。请核对关联后重试。' + getFriendlyErrorMessage(err));
       }
       return saved;
     },
     onSuccess: (updated, { session }) => {
-      if (!isSameAuthSession(session)) return;
+      if (!mountedRef.current || !isSameAuthSession(session)) return;
       editUploader.clearAll();
       queryClient.setQueryData(['collection', id], updated);
       setIsEditing(false);
@@ -746,13 +734,16 @@ export function CollectionDetailPage() {
       void queryClient.invalidateQueries({ queryKey: ['project-collections'] });
     },
     onError: async (err, { session }) => {
-      if (!isSameAuthSession(session)) return;
+      if (!mountedRef.current || !isSameAuthSession(session)) return;
       setEditError(getFriendlyErrorMessage(err));
       if (isApiErrorCode(err, 'content_conflict')) {
         const latest = await collectionQuery.refetch();
-        if (!isSameAuthSession(session)) return;
-        if (latest.isSuccess) setConflictServerDoc(latest.data);
-        else setEditError('服务器版本读取失败。本地草稿已保留，可重新进入编辑获取最新版本。');
+        if (!mountedRef.current || !isSameAuthSession(session)) return;
+        if (latest.isSuccess) {
+          editUploader.recheckReadyUploads();
+          setEditChoices({});
+          setConflictServerDoc(latest.data);
+        } else setEditError('服务器版本读取失败。本地草稿已保留，可重新进入编辑获取最新版本。');
       }
     },
   });
@@ -1619,33 +1610,25 @@ export function CollectionDetailPage() {
 
               {conflictServerDoc && (
                 <div className="sp-conflict">
-                  <h2 className="sp-conflict-title">
+                  <h2 ref={conflictHeadingRef} tabIndex={-1} className="sp-conflict-title">
                     检测到内容版本冲突（服务器已更新至 v{conflictServerDoc.content_version}）
                   </h2>
-                  <p className="sp-help">草稿基于 v{editDraft.baseContentVersion}，请比较两份内容。覆盖提交会保留服务器当前附件并追加本次新增图片。</p>
-                  <div className="sp-conflict-grid">
-                    <div className="sp-conflict-pane" role="region" aria-label="服务器版本" tabIndex={0}>
-                      <span className="sp-label">
-                        服务器最新版本 (v{conflictServerDoc.content_version})
-                      </span>
-                      <SafeDocumentView document={conflictServerDoc.document} />
-                      {draftFields(draftFromCollection(conflictServerDoc), conflictServerDoc).map(field => <p key={field} className="sp-help sp-break-anywhere">{field}</p>)}
-                      {conflictServerDoc.projects.some(p => p.decision !== 'rejected') && <p className="sp-help">项目：{conflictServerDoc.projects.filter(p => p.decision !== 'rejected').map(p => p.name).join('、')}</p>}
-                      {conflictServerDoc.tags.some(t => t.decision !== 'rejected') && <p className="sp-help">标签：{conflictServerDoc.tags.filter(t => t.decision !== 'rejected').map(t => t.path).join('、')}</p>}
-                    </div>
-                    <div className="sp-conflict-pane" role="region" aria-label="本地草稿" tabIndex={0}>
-                      <span className="sp-label">你的本地草稿</span>
-                      <SafeDocumentView document={editDraft.document} />
-                      {draftFields(editDraft, conflictServerDoc).map(field => <p key={field} className="sp-help sp-break-anywhere">{field}</p>)}
-                    </div>
-                  </div>
+                  <EditConflictFields draft={editDraft} latest={conflictServerDoc} images={editImages}
+                    choices={editChoices} disabled={saveEditMutation.isPending}
+                    onChoose={(field, source) => setEditChoices(previous => ({ ...previous, [field]: source }))}
+                    onReselectImages={() => {
+                      const ids = contentOf(conflictServerDoc).keptAttachmentIds;
+                      setEditDraft({ ...editDraft, keptAttachmentIds: ids, imageSelectionBase: ids,
+                        attachmentNames: { ...editDraft.attachmentNames, ...draftFromCollection(conflictServerDoc).attachmentNames } });
+                      setEditChoices(previous => ({ ...previous, keptAttachmentIds: undefined }));
+                    }} />
                   <div className="sp-row sp-conflict-actions">
                     <button
                       type="button"
                       className="sp-btn sp-btn--sm"
                       onClick={async () => {
                         try {
-                          await navigator.clipboard.writeText([derivePlainText(editDraft.document), ...draftFields(editDraft, conflictServerDoc)].join('\n'));
+                          await navigator.clipboard.writeText([derivePlainText(editDraft.document), ...draftFields({ ...editDraft, images: editImages }, conflictServerDoc)].join('\n'));
                           pushToast({ message: '已复制本地草稿' });
                         } catch { setEditError('复制失败。可选中本地草稿文字复制，或保留草稿稍后处理。'); }
                       }}
@@ -1655,10 +1638,10 @@ export function CollectionDetailPage() {
                     <button
                       type="button"
                       className="sp-btn sp-btn--sm sp-btn--primary"
-                      disabled={saveEditMutation.isPending || creatingTag || editUploader.hasInFlight || editUploader.hasFailed}
+                      disabled={unresolved || (needsDraftRevision && revisionsQuery.isFetching) || saveEditMutation.isPending || creatingTag || (useNewImages && (editUploader.hasInFlight || editUploader.hasFailed))}
                       onClick={() => saveEditMutation.mutate({ session: captureAuthSession(), overrideBaseVersion: conflictServerDoc.content_version })}
                     >
-                      基于服务器 v{conflictServerDoc.content_version} 覆盖提交
+                      按以上选择保存（云端 v{conflictServerDoc.content_version}）
                     </button>
                     <button
                       type="button"
@@ -1680,7 +1663,7 @@ export function CollectionDetailPage() {
 
               <div className="sp-field">
                 <span className="sp-label">正文与图片</span>
-                <div className="sp-detail-editor" data-pending-images={editUploader.items.length || undefined}>
+                <div className="sp-detail-editor" data-pending-images={editUploader.items.filter(image => image.status !== 'ready').length || undefined}>
                   <RichTextEditor
                     suggestions={editor => <MentionPicker editor={editor} onBusy={setCreatingTag} onChoose={choice =>
                       setEditDraft(d => {
@@ -1734,7 +1717,7 @@ export function CollectionDetailPage() {
                         </button>)}</div> : null}
                       <UploadQueueTray
                         keptAttachments={editDraft.keptAttachmentIds
-                          .map((aid) => collection.attachments.find((a) => a.id === aid))
+                          .map((aid) => (conflictServerDoc ?? collection).attachments.find((a) => a.id === aid))
                           .filter((a): a is Attachment => Boolean(a))}
                         pendingItems={editUploader.items}
                         validationError={editUploader.validationError}

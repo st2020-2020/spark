@@ -85,7 +85,7 @@ func migrateSchema(conn *sql.DB) error {
 	if err := conn.QueryRow(`PRAGMA user_version`).Scan(&userVersion); err != nil {
 		return err
 	}
-	if userVersion >= 2 {
+	if userVersion >= 3 {
 		return nil
 	}
 	tx, err := conn.Begin()
@@ -94,56 +94,109 @@ func migrateSchema(conn *sql.DB) error {
 	}
 	defer tx.Rollback()
 
-	hasResVer, err := hasColumn(tx, "cached_collections", "resource_version")
-	if err != nil {
-		return err
-	}
-	if !hasResVer {
-		if _, err := tx.Exec(`ALTER TABLE cached_collections ADD COLUMN resource_version INTEGER NOT NULL DEFAULT 0`); err != nil {
+	if userVersion < 2 {
+		hasResVer, err := hasColumn(tx, "cached_collections", "resource_version")
+		if err != nil {
 			return err
+		}
+		if !hasResVer {
+			if _, err := tx.Exec(`ALTER TABLE cached_collections ADD COLUMN resource_version INTEGER NOT NULL DEFAULT 0`); err != nil {
+				return err
+			}
+			if _, err := tx.Exec(`
+				UPDATE cached_collections
+				SET resource_version = COALESCE(
+					CASE
+						WHEN NULLIF(detail_json, '') IS NOT NULL AND json_valid(detail_json)
+						THEN CAST(json_extract(detail_json, '$.resource_version') AS INTEGER)
+					END,
+					CASE
+						WHEN NULLIF(summary_json, '') IS NOT NULL AND json_valid(summary_json)
+						THEN CAST(json_extract(summary_json, '$.resource_version') AS INTEGER)
+					END,
+					0
+				)
+				WHERE resource_version = 0`); err != nil {
+				return err
+			}
 		}
 		if _, err := tx.Exec(`
-			UPDATE cached_collections
-			SET resource_version = COALESCE(
-				CASE
-					WHEN NULLIF(detail_json, '') IS NOT NULL AND json_valid(detail_json)
-					THEN CAST(json_extract(detail_json, '$.resource_version') AS INTEGER)
-				END,
-				CASE
-					WHEN NULLIF(summary_json, '') IS NOT NULL AND json_valid(summary_json)
-					THEN CAST(json_extract(summary_json, '$.resource_version') AS INTEGER)
-				END,
-				0
-			)
-			WHERE resource_version = 0`); err != nil {
+			CREATE TABLE IF NOT EXISTS sync_state (
+				origin TEXT NOT NULL,
+				account_id TEXT NOT NULL,
+				cursor TEXT NOT NULL DEFAULT '',
+				initialized INTEGER NOT NULL DEFAULT 0,
+				updated_at TEXT NOT NULL DEFAULT '',
+				PRIMARY KEY (origin, account_id)
+			);
+			CREATE TABLE IF NOT EXISTS sync_tombstones (
+				origin TEXT NOT NULL,
+				account_id TEXT NOT NULL,
+				id TEXT NOT NULL,
+				deleted_version INTEGER NOT NULL DEFAULT 0,
+				deleted_at TEXT NOT NULL DEFAULT '',
+				PRIMARY KEY (origin, account_id, id)
+			);
+		`); err != nil {
 			return err
 		}
 	}
-	if _, err := tx.Exec(`
-		CREATE TABLE IF NOT EXISTS sync_state (
-			origin TEXT NOT NULL,
-			account_id TEXT NOT NULL,
-			cursor TEXT NOT NULL DEFAULT '',
-			initialized INTEGER NOT NULL DEFAULT 0,
-			updated_at TEXT NOT NULL DEFAULT '',
-			PRIMARY KEY (origin, account_id)
-		);
-		CREATE TABLE IF NOT EXISTS sync_tombstones (
-			origin TEXT NOT NULL,
-			account_id TEXT NOT NULL,
-			id TEXT NOT NULL,
-			deleted_version INTEGER NOT NULL DEFAULT 0,
-			deleted_at TEXT NOT NULL DEFAULT '',
-			PRIMARY KEY (origin, account_id, id)
-		);
-	`); err != nil {
-		return err
+
+	if userVersion < 3 {
+		if _, err := tx.Exec(pendingEditsDDL); err != nil {
+			return err
+		}
 	}
-	if _, err := tx.Exec(`PRAGMA user_version = 2`); err != nil {
+
+	if _, err := tx.Exec(`PRAGMA user_version = 3`); err != nil {
 		return err
 	}
 	return tx.Commit()
 }
+
+const pendingEditsDDL = `
+CREATE TABLE IF NOT EXISTS pending_edits (
+	origin TEXT NOT NULL,
+	account_id TEXT NOT NULL,
+	collection_id TEXT NOT NULL,
+	base_content_version INTEGER NOT NULL,
+	base_resource_version INTEGER NOT NULL DEFAULT 0,
+	base_manual_title TEXT NOT NULL DEFAULT '',
+	base_intent TEXT NOT NULL DEFAULT '',
+	base_plain_text TEXT NOT NULL DEFAULT '',
+	has_manual_title INTEGER NOT NULL DEFAULT 0,
+	manual_title TEXT NOT NULL DEFAULT '',
+	has_intent INTEGER NOT NULL DEFAULT 0,
+	intent TEXT NOT NULL DEFAULT '',
+	has_document INTEGER NOT NULL DEFAULT 0,
+	plain_text TEXT NOT NULL DEFAULT '',
+	idempotency_key TEXT NOT NULL,
+	frozen_request_json TEXT NOT NULL DEFAULT '',
+	state TEXT NOT NULL CHECK(state IN (
+		'pending',
+		'syncing',
+		'conflict',
+		'deleted_conflict',
+		'auth_paused',
+		'scope_required',
+		'unsupported',
+		'needs_review'
+	)),
+	ever_sent INTEGER NOT NULL DEFAULT 0,
+	first_sent_at TEXT NOT NULL DEFAULT '',
+	last_attempt_at TEXT NOT NULL DEFAULT '',
+	next_retry_at TEXT NOT NULL DEFAULT '',
+	attempt_count INTEGER NOT NULL DEFAULT 0,
+	last_error_code TEXT NOT NULL DEFAULT '',
+	last_error_message TEXT NOT NULL DEFAULT '',
+	cloud_snapshot_json TEXT NOT NULL DEFAULT '',
+	created_at TEXT NOT NULL,
+	updated_at TEXT NOT NULL,
+	PRIMARY KEY (origin, account_id, collection_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_pending_edits_due ON pending_edits(origin, account_id, state, next_retry_at);
+`
 
 func hasColumn(tx *sql.Tx, table, column string) (bool, error) {
 	rows, err := tx.Query(`PRAGMA table_info(` + table + `)`)

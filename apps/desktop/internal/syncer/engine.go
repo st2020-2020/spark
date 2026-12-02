@@ -28,6 +28,8 @@ const (
 // BackendClient is the minimal strict whitelist interface needed by Engine.
 type BackendClient interface {
 	CreateCollectionRaw(ctx context.Context, session auth.StoredSession, idempotencyKey string, frozenJSON []byte) (api.Collection, bool, error)
+	UpdateCollectionRaw(ctx context.Context, session auth.StoredSession, id, idempotencyKey string, frozenJSON []byte) (api.Collection, bool, error)
+	GetDesktopSession(ctx context.Context, session auth.StoredSession) (api.DesktopSession, error)
 	GetCollection(ctx context.Context, session auth.StoredSession, id string) (api.Collection, error)
 	GetSyncChanges(ctx context.Context, session auth.StoredSession, cursor string, limit int) (api.SyncChangesPage, error)
 	ListCollections(ctx context.Context, session auth.StoredSession, scope, projectID, tagID, cursor string, limit int) (api.CollectionPage, error)
@@ -122,9 +124,16 @@ func (e *Engine) pauseExpired(token string, now time.Time) (bool, error) {
 		if current.Token != token || !current.Public(now).Expired {
 			return nil
 		}
-		var err error
-		changed, err = e.store.PauseAccountQueueOn401(current.AccountID, "desktop_session_expired", "桌面会话已失效，请重新登录后再同步。", now)
-		return err
+		outboxChanged, err := e.store.PauseAccountQueueOn401(current.AccountID, "desktop_session_expired", "桌面会话已失效，请重新登录后再同步。", now)
+		if err != nil {
+			return err
+		}
+		editsChanged, err := e.store.PauseAccountEditsOn401(current.Origin, current.AccountID, "desktop_session_expired", "桌面会话已失效，请重新登录后再同步。", now)
+		if err != nil {
+			return err
+		}
+		changed = outboxChanged || editsChanged
+		return nil
 	})
 	return changed, err
 }
@@ -156,7 +165,9 @@ func (e *Engine) RequestSync() {
 // Run starts the background outbox + cache refresh loop until ctx is cancelled.
 func (e *Engine) Run(ctx context.Context) {
 	if sess, err := e.creds.Load(); err == nil && sess.AccountID != "" {
-		_ = e.store.ResetInterruptedSyncing(sess.AccountID, e.now())
+		now := e.now()
+		_ = e.store.ResetInterruptedSyncing(sess.AccountID, now)
+		_ = e.store.ResetInterruptedSyncingEdits(sess.Origin, sess.AccountID, now)
 	}
 	ticker := time.NewTicker(8 * time.Second)
 	defer ticker.Stop()
@@ -209,6 +220,7 @@ func (e *Engine) Run(ctx context.Context) {
 	for {
 		now := e.now()
 		var switched bool
+		var switchedSess auth.StoredSession
 		err := e.creds.WithCurrent(func(s auth.StoredSession) error {
 			if s.Token == lastToken || !s.Public(now).Connected {
 				return nil
@@ -216,14 +228,21 @@ func (e *Engine) Run(ctx context.Context) {
 			if err := e.store.ResumeAuthPaused(s.AccountID, now); err != nil {
 				return err
 			}
+			if _, err := e.store.ResumeAccountEdits(s.Origin, s.AccountID, s.CanEdit, now); err != nil {
+				return err
+			}
 			lastToken = s.Token
 			switched = true
+			switchedSess = s
 			return nil
 		})
 		if err != nil {
 			slog.Warn("无法恢复当前账号的发件箱", "error", err)
 		}
 		if switched {
+			if switchedSess.CanEdit == nil {
+				_ = e.RefreshSessionCapability(ctx, switchedSess)
+			}
 			e.RequestSync()
 			e.RequestCatalog()
 		}
@@ -260,25 +279,25 @@ func (e *Engine) SyncOnce(ctx context.Context) {
 	}
 
 	items, err := e.store.ListDueOutbox(sess.AccountID, now)
-	if err != nil || len(items) == 0 {
-		return
+	if err == nil {
+		for _, item := range items {
+			if ctx.Err() != nil {
+				return
+			}
+			// Re-check active session before every item so an account switch mid-tick never crosses queues.
+			curSess, err := e.creds.Load()
+			if err != nil || curSess.Token != sess.Token || !curSess.Public(e.now()).Connected {
+				return
+			}
+			if stop := e.processItem(ctx, curSess, item); stop {
+				e.notifyChange()
+				return
+			}
+			e.notifyChange()
+		}
 	}
 
-	for _, item := range items {
-		if ctx.Err() != nil {
-			return
-		}
-		// Re-check active session before every item so an account switch mid-tick never crosses queues.
-		curSess, err := e.creds.Load()
-		if err != nil || curSess.Token != sess.Token || !curSess.Public(e.now()).Connected {
-			return
-		}
-		if stop := e.processItem(ctx, curSess, item); stop {
-			e.notifyChange()
-			return
-		}
-		e.notifyChange()
-	}
+	e.SyncPendingEdits(ctx)
 }
 
 // RefreshRemoteCache pulls incremental collection changes (with legacy fallback)
@@ -296,6 +315,9 @@ func (e *Engine) RefreshRemoteCache(ctx context.Context) error {
 		return &api.APIError{Status: http.StatusUnauthorized, Code: "desktop_session_expired", Message: "桌面会话已到期，请重新登录。"}
 	}
 
+	if err := e.RefreshSessionCapability(ctx, sess); isUnauthorized(err) {
+		return err
+	}
 	if _, err := e.SyncChanges(ctx, true); err != nil {
 		return err
 	}

@@ -103,6 +103,19 @@ func (c *Client) doJSON(
 	reqBody any,
 	respTarget any,
 ) (int, http.Header, error) {
+	return c.doJSONWithHeaders(ctx, method, path, session, idempotencyKey, nil, reqBody, respTarget)
+}
+
+func (c *Client) doJSONWithHeaders(
+	ctx context.Context,
+	method string,
+	path string,
+	session *auth.StoredSession,
+	idempotencyKey string,
+	extraHeaders map[string]string,
+	reqBody any,
+	respTarget any,
+) (int, http.Header, error) {
 	var bodyReader io.Reader
 	if reqBody != nil {
 		switch v := reqBody.(type) {
@@ -124,9 +137,12 @@ func (c *Client) doJSON(
 		return 0, nil, err
 	}
 	req.Header.Set("Accept", "application/json")
-	req.Header.Set("User-Agent", "SparkDesktop/0.12 (macOS)")
+	req.Header.Set("User-Agent", "SparkDesktop/0.13 (macOS)")
 	if reqBody != nil {
 		req.Header.Set("Content-Type", "application/json")
+	}
+	for k, v := range extraHeaders {
+		req.Header.Set(k, v)
 	}
 	if session != nil {
 		if err := c.authorize(req, *session); err != nil {
@@ -207,9 +223,17 @@ func parseAPIError(status int, headers http.Header, raw []byte) *APIError {
 
 // --- Desktop Pairing & Session ---
 
+// DesktopEditScopeHeader explicitly requests an edit-capable desktop session during
+// in-app email+password login. Legacy v0.12 servers safely ignore unknown headers.
+const (
+	DesktopEditScopeHeader = "X-Spark-Desktop-Capabilities"
+	DesktopEditScopeValue  = "collections:edit"
+)
+
 func (c *Client) Login(ctx context.Context, input LoginRequest) (DesktopTokenResult, error) {
 	var out DesktopTokenResult
-	status, _, err := c.doJSON(ctx, http.MethodPost, "/desktop/login", nil, "", input, &out)
+	headers := map[string]string{DesktopEditScopeHeader: DesktopEditScopeValue}
+	status, _, err := c.doJSONWithHeaders(ctx, http.MethodPost, "/desktop/login", nil, "", headers, input, &out)
 	if status >= 200 && status < 300 && (status != 200 || err != nil || out.Token == "") {
 		return DesktopTokenResult{}, &APIError{Status: 502, Code: "invalid_login_response"}
 	}
@@ -235,6 +259,18 @@ func (c *Client) CreateCollectionRaw(ctx context.Context, session auth.StoredSes
 	status, headers, err := c.doJSON(ctx, http.MethodPost, "/collections", &session, idempotencyKey, json.RawMessage(frozenJSON), &out)
 	if err == nil && (status != http.StatusCreated || out.ID == "") {
 		return out, false, errors.New("收藏回执不完整")
+	}
+	replayed := strings.EqualFold(headers.Get("Idempotent-Replayed"), "true")
+	return out, replayed, err
+}
+
+// UpdateCollectionRaw sends a pre-frozen CollectionUpdate JSON payload via PATCH /api/v1/collections/{id}
+// with its stable Idempotency-Key so retries never create duplicate revisions.
+func (c *Client) UpdateCollectionRaw(ctx context.Context, session auth.StoredSession, id, idempotencyKey string, frozenJSON []byte) (Collection, bool, error) {
+	var out Collection
+	status, headers, err := c.doJSON(ctx, http.MethodPatch, "/collections/"+url.PathEscape(id), &session, idempotencyKey, json.RawMessage(frozenJSON), &out)
+	if err == nil && (status != http.StatusOK || out.ID == "") {
+		return out, false, errors.New("收藏编辑回执不完整")
 	}
 	replayed := strings.EqualFold(headers.Get("Idempotent-Replayed"), "true")
 	return out, replayed, err

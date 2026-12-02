@@ -156,8 +156,8 @@ func TestMigrateV1ToV2PreservesSummaryOnlyDetailAndOutbox(t *testing.T) {
 		t.Fatalf("upgrade v1 -> v2 failed: %v", err)
 	}
 	var uv int
-	if err := st.db.QueryRow(`PRAGMA user_version`).Scan(&uv); err != nil || uv != 2 {
-		t.Fatalf("expected user_version=2 after upgrade, got %d (err=%v)", uv, err)
+	if err := st.db.QueryRow(`PRAGMA user_version`).Scan(&uv); err != nil || uv != 3 {
+		t.Fatalf("expected user_version=3 after upgrade, got %d (err=%v)", uv, err)
 	}
 	var rv1, rv2 int64
 	if err := st.db.QueryRow(`SELECT resource_version FROM cached_collections WHERE account_id='acc-A' AND id='col-summary-only'`).Scan(&rv1); err != nil || rv1 != 0 {
@@ -180,8 +180,8 @@ func TestMigrateV1ToV2PreservesSummaryOnlyDetailAndOutbox(t *testing.T) {
 		t.Fatalf("reopen v2 failed: %v", err)
 	}
 	defer st2.Close()
-	if err := st2.db.QueryRow(`PRAGMA user_version`).Scan(&uv); err != nil || uv != 2 {
-		t.Fatalf("expected user_version=2 on reopen, got %d (err=%v)", uv, err)
+	if err := st2.db.QueryRow(`PRAGMA user_version`).Scan(&uv); err != nil || uv != 3 {
+		t.Fatalf("expected user_version=3 on reopen, got %d (err=%v)", uv, err)
 	}
 	items, err := st2.ListCachedCollections("acc-A", "", 50)
 	if err != nil || len(items) != 2 {

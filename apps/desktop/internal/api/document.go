@@ -65,6 +65,39 @@ func BuildDocument(plain string) SparkDocument {
 	}
 }
 
+// BuildPlainParagraphDocument converts plain text into a valid Spark Document v1
+// without collapsing whitespace-only lines or multiple empty paragraphs. Used for
+// lossless plain-text editing (including notes with attachments or URLs whose body
+// legitimately contains only whitespace or blank paragraphs).
+func BuildPlainParagraphDocument(plain string) SparkDocument {
+	normalized := strings.ReplaceAll(plain, "\r\n", "\n")
+	normalized = strings.ReplaceAll(normalized, "\r", "\n")
+	lines := strings.Split(normalized, "\n")
+	blocks := make([]BlockNode, 0, len(lines))
+	for _, line := range lines {
+		if line == "" {
+			blocks = append(blocks, BlockNode{Type: "paragraph"})
+			continue
+		}
+		blocks = append(blocks, BlockNode{
+			Type: "paragraph",
+			Content: []InlineNode{
+				{Type: "text", Text: line},
+			},
+		})
+	}
+	if len(blocks) == 0 {
+		blocks = []BlockNode{{Type: "paragraph"}}
+	}
+	return SparkDocument{
+		SchemaVersion: 1,
+		Content: DocumentRoot{
+			Type:    "doc",
+			Content: blocks,
+		},
+	}
+}
+
 // PlainText keeps inline runs together and separates nested block nodes.
 func (doc *SparkDocument) PlainText() string {
 	if doc == nil {
@@ -92,6 +125,46 @@ func nodeText(kind string, content []InlineNode) string {
 		}
 	}
 	return text.String()
+}
+
+// IsPlainParagraphDocument reports whether doc consists strictly of plain-text
+// paragraphs (no lists, hard breaks, attrs, CR/LF/NUL inside text nodes, or inline
+// marks such as bold, highlight, or links) so plain-text editing on macOS is lossless.
+func IsPlainParagraphDocument(doc *SparkDocument) bool {
+	if doc == nil || doc.SchemaVersion != 1 || doc.Content.Type != "doc" || len(doc.Content.Content) == 0 {
+		return false
+	}
+	for _, block := range doc.Content.Content {
+		if block.Type != "paragraph" || len(block.Attrs) > 0 {
+			return false
+		}
+		for _, node := range block.Content {
+			if node.Type != "text" || node.Text == "" || len(node.Marks) > 0 || len(node.Attrs) > 0 || len(node.Content) > 0 {
+				return false
+			}
+			if strings.ContainsAny(node.Text, "\r\n\x00") {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// ValidateEditInput validates desktop collection edit inputs against server constraints.
+func ValidateEditInput(manualTitle, intent, plainText, originalURL string, hasAttachments bool) error {
+	if strings.ContainsRune(manualTitle, 0) || strings.ContainsRune(intent, 0) || strings.ContainsRune(plainText, 0) {
+		return errors.New("内容包含无效控制字符。")
+	}
+	if utf8.RuneCountInString(manualTitle) > 200 {
+		return errors.New("标题最多 200 字。")
+	}
+	if utf8.RuneCountInString(plainText)+utf8.RuneCountInString(intent) > MaxContentRunes {
+		return errors.New("正文与用途说明合计不能超过 50,000 字。")
+	}
+	if strings.TrimSpace(plainText) == "" && strings.TrimSpace(originalURL) == "" && !hasAttachments {
+		return errors.New("正文、网址与图片不能同时为空。")
+	}
+	return nil
 }
 
 // ExtractFirstURL extracts the first valid HTTP(S) URL without embedded credentials.

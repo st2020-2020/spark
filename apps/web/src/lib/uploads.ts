@@ -165,6 +165,16 @@ function revokePreviewUrl(url: string): void {
   }
 }
 
+function restoreItems(images?: DraftImage[]): PendingUploadItem[] {
+  if (!Array.isArray(images)) return [];
+  return images.slice(0, MAX_ATTACHMENTS_PER_COLLECTION).map(image => ({
+    localId: generateUuid(), name: image.name, size: image.size, uploadId: image.uploadId,
+    restored: true, previewUrl: '', progress: 0, requestKey: '',
+    status: image.uploadId ? 'verifying' : 'failed',
+    error: image.uploadId ? undefined : '上次上传未完成，请移除后重新选择图片。',
+  }));
+}
+
 export function useImageUploader(
   api: SparkApi,
   optionsOrExistingCount: number | UseImageUploaderOptions = 0,
@@ -183,13 +193,7 @@ export function useImageUploader(
   // The composer is keyed by account/project. Only this mount's draft may seed its queue.
   const [initialItems] = useState<PendingUploadItem[]>(() => {
     const images = typeof optionsOrExistingCount === 'object' ? optionsOrExistingCount.draftImages : undefined;
-    if (!Array.isArray(images)) return [];
-    return images.slice(0, MAX_ATTACHMENTS_PER_COLLECTION).map(image => ({
-      localId: generateUuid(), name: image.name, size: image.size, uploadId: image.uploadId,
-      restored: true, previewUrl: '', progress: 0, requestKey: '',
-      status: image.uploadId ? 'verifying' : 'failed',
-      error: image.uploadId ? undefined : '上次上传未完成，请移除后重新选择图片。',
-    }));
+    return restoreItems(images);
   });
   const draftCollectionId = typeof optionsOrExistingCount === 'object' ? optionsOrExistingCount.draftCollectionId : undefined;
   const [items, setItems] = useState<PendingUploadItem[]>(initialItems);
@@ -231,14 +235,14 @@ export function useImageUploader(
     };
   }, [abortAllControllers]);
 
-  const checkRestored = useCallback(async (item: PendingUploadItem) => {
+  const checkSavedUpload = useCallback(async (item: PendingUploadItem) => {
     if (!item.uploadId) return;
     const epoch = epochRef.current;
     const update = (patch: Partial<PendingUploadItem>) => {
       if (epoch === epochRef.current) setItems(previous =>
         previous.map(row => row.localId === item.localId ? { ...row, ...patch } : row));
     };
-    update({ status: 'verifying', error: undefined });
+    update({ status: 'verifying', restored: true, file: undefined, error: undefined });
     try {
       const upload = await api.getUpload(item.uploadId);
       if (epoch !== epochRef.current) return;
@@ -247,6 +251,8 @@ export function useImageUploader(
       if (upload.status === 'attached' && draftCollectionId) {
         await api.getCollection(draftCollectionId);
         update({ status: 'ready', alreadyAttached: true });
+      } else if (upload.status === 'attached') {
+        update({ status: 'failed', errorCode: undefined, error: '这张图片已经绑定。请核对云端图片，若已保存，可以移除这条待添加记录。' });
       } else if (upload.status === 'ready') {
         update({ status: 'ready', size: upload.size_bytes ?? item.size });
       } else {
@@ -260,8 +266,8 @@ export function useImageUploader(
   }, [api, draftCollectionId]);
 
   useEffect(() => {
-    for (const item of initialItems) if (item.uploadId) void checkRestored(item);
-  }, [checkRestored, initialItems]);
+    for (const item of initialItems) if (item.uploadId) void checkSavedUpload(item);
+  }, [checkSavedUpload, initialItems]);
 
   const runUpload = useCallback(
     async (item: PendingUploadItem, mimeType: AllowedImageMime) => {
@@ -412,7 +418,7 @@ export function useImageUploader(
       const target = itemsRef.current.find((i) => i.localId === localId);
       if (!target) return;
       if (!target.file) {
-        if (target.restored && target.uploadId) void checkRestored(target);
+        if (target.restored && target.uploadId) void checkSavedUpload(target);
         return;
       }
       const check = validateImageFile(target.file);
@@ -422,7 +428,7 @@ export function useImageUploader(
       }
       void runUpload(target, check.mimeType);
     },
-    [runUpload, checkRestored],
+    [runUpload, checkSavedUpload],
   );
 
   const cancelItem = useCallback((localId: string) => {
@@ -470,6 +476,19 @@ export function useImageUploader(
     setValidationError(null);
   }, [abortAllControllers]);
 
+  const restoreDraftImages = (images?: DraftImage[]) => {
+    clearAll();
+    const restored = restoreItems(images);
+    setItems(restored);
+    for (const item of restored) if (item.uploadId) void checkSavedUpload(item);
+  };
+
+  const recheckReadyUploads = () => {
+    for (const item of itemsRef.current) {
+      if (item.status === 'ready') void checkSavedUpload(item);
+    }
+  };
+
   const clearValidationError = useCallback(() => {
     setValidationError(null);
   }, []);
@@ -492,6 +511,8 @@ export function useImageUploader(
     removeItem,
     moveItem,
     clearAll,
+    restoreDraftImages,
+    recheckReadyUploads,
     clearValidationError,
   };
 }
