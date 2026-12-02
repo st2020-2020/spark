@@ -50,12 +50,16 @@ func TestWebArchiveRequestDisablesThinkingOnlyOnOfficialFlash(t *testing.T) {
 }
 
 func TestWebArchiveSettledRecovery(t *testing.T) {
-	for _, legacy := range []bool{true, false} {
-		name := "diagnosed truncation"
-		if legacy {
-			name = "legacy settled format failure"
-		}
-		t.Run(name, func(t *testing.T) {
+	for _, scenario := range []struct {
+		name, finish, content, runCode string
+		ledgerCode                     *string
+		legacy                         bool
+	}{
+		{"legacy provider format failure", "content_filter", "", "invalid_model_output", new("invalid_model_output"), true},
+		{"diagnosed truncation", "length", `{"title":"not complete`, modelOutputTruncated, new(modelOutputTruncated), false},
+		{"settled generation validation failure", "stop", `{"title":"","tag_candidates":[],"project_candidates":[]}`, "invalid_model_output", nil, false},
+	} {
+		t.Run(scenario.name, func(t *testing.T) {
 			app, base := testBackend(t)
 			app.Organizer.Enabled = true
 			admin := imageTestAccount(t, app, base, "web-recovery-budget")
@@ -73,12 +77,7 @@ func TestWebArchiveSettledRecovery(t *testing.T) {
 					t.Error("model saw unexpected source material")
 				}
 				if calls.Add(1) == 1 {
-					if legacy {
-						// Old run format failures with known usage carried this code on both rows.
-						modelReply(w, "content_filter", "", map[string]int{"prompt_tokens": 2048, "completion_tokens": 2048})
-					} else {
-						modelReply(w, "length", `{"title":"not complete`, map[string]int{"prompt_tokens": 2048, "completion_tokens": 2048})
-					}
+					modelReply(w, scenario.finish, scenario.content, map[string]int{"prompt_tokens": 2048, "completion_tokens": 2048})
 					return
 				}
 				modelReply(w, "stop", `{"title":"温室滴灌手册","tag_candidates":[],"project_candidates":[],"topic_candidate":{"name":"温室滴灌","reason":"同一主题","evidence":[{"source_id":"page_title","quote":"温室滴灌"}]}}`,
@@ -103,19 +102,23 @@ func TestWebArchiveSettledRecovery(t *testing.T) {
 			}, uuid.NewString(), headers).want(t, 201)
 			row := waitOrganization(t, owner.apiClient, id, "failed")
 			original := row["organization"].(map[string]any)["run_id"]
-			wantCode := modelOutputTruncated
-			if legacy {
-				wantCode = "invalid_model_output"
+			if scenario.legacy {
 				if _, err := app.Pool.Exec(t.Context(), `UPDATE organization_runs SET web_archive_decision_version=NULL WHERE user_id=$1 AND id=$2`, owner.uid, original); err != nil {
 					t.Fatal(err)
 				}
 			}
-			if row["organization"].(map[string]any)["error_code"] != wantCode {
+			if row["organization"].(map[string]any)["error_code"] != scenario.runCode {
 				t.Fatal("unexpected original failure status")
 			}
 			org := owner.do("GET", path+"/organization", nil, "").want(t, 200)
 			if org["web_archive_recovery_available"] != true || org["web_archive_retry_available"] != false || calls.Load() != 1 {
 				t.Fatal("read did not report the settled failure as eligible")
+			}
+			if scenario.ledgerCode == nil {
+				stage := org["stages"].([]any)[0].(map[string]any)
+				if stage["error_code"] != "web_archive_invalid_title" || stage["status"] != "failed" || org["generated_title"] != nil {
+					t.Fatal("the failed generation did not keep its diagnostic without applying a title")
+				}
 			}
 			for _, endpoint := range []string{"/organization", "/organization/web-archive"} {
 				if run := owner.do("POST", path+endpoint, nil, uuid.NewString()).want(t, 202)["run_id"]; run != original {
@@ -184,9 +187,9 @@ func TestWebArchiveSettledRecovery(t *testing.T) {
 			owner.do("POST", recoverPath, requeue, uuid.NewString()).want(t, 409)
 			var originalCount, recoveryCount int
 			err = app.Pool.QueryRow(t.Context(), `SELECT
-				count(*) FILTER (WHERE run_id=$2 AND state='settled' AND error_code=$4 AND actual_units=6144),
+				count(*) FILTER (WHERE run_id=$2 AND state='settled' AND error_code IS NOT DISTINCT FROM $4::text AND actual_units=6144),
 				count(*) FILTER (WHERE run_id=$3 AND state='settled' AND error_code IS NULL AND actual_units=221)
-				FROM usage_reservations WHERE user_id=$1`, owner.uid, original, recovery, wantCode).Scan(&originalCount, &recoveryCount)
+				FROM usage_reservations WHERE user_id=$1`, owner.uid, original, recovery, scenario.ledgerCode).Scan(&originalCount, &recoveryCount)
 			if err != nil || originalCount != 1 || recoveryCount != 1 || calls.Load() != 2 {
 				t.Fatalf("expected exactly two independent settlements: %d,%d calls=%d err=%v", originalCount, recoveryCount, calls.Load(), err)
 			}

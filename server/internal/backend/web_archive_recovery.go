@@ -39,9 +39,13 @@ func webArchiveRecoveryTarget(ctx context.Context, q querier, row collectionRow)
 		      AND NOT EXISTS (SELECT 1 FROM usage_reservations b WHERE (b.user_id,b.run_id)=(r.user_id,r.id)))
 		    OR
 		    (r.web_archive_recovery_of IS NULL AND r.status='failed'
-		      AND (r.error_code=$6 OR (r.error_code='invalid_model_output' AND r.web_archive_decision_version IS NULL))
 		      AND EXISTS (SELECT 1 FROM usage_reservations b WHERE (b.user_id,b.run_id)=(r.user_id,r.id)
-		        AND b.state='settled' AND b.error_code=r.error_code AND b.input_tokens>=0 AND b.output_tokens>0 AND b.actual_units IS NOT NULL)
+		        AND b.state='settled' AND b.input_tokens>=0 AND b.output_tokens>0 AND b.actual_units IS NOT NULL
+		        AND ((r.error_code=$6 AND b.error_code=r.error_code)
+		          OR (r.error_code='invalid_model_output' AND r.web_archive_decision_version IS NULL AND b.error_code=r.error_code)
+		          OR (r.error_code='invalid_model_output' AND b.error_code IS NULL AND r.attempts=1 AND b.attempt_no=1
+		            AND NOT EXISTS (SELECT 1 FROM usage_reservations extra
+		              WHERE (extra.user_id,extra.run_id)=(b.user_id,b.run_id) AND extra.id<>b.id))))
 		      AND NOT EXISTS (SELECT 1 FROM usage_reservations b WHERE (b.user_id,b.run_id)=(r.user_id,r.id)
 		        AND b.state IN ('reserved','uncertain'))
 		      AND NOT EXISTS (SELECT 1 FROM organization_runs recovery
