@@ -153,7 +153,7 @@ describe('v0.3-T04 multi-image upload & presentation', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(/单张图片不能超过 5 MiB/);
 
     // Paste valid image into editor
-    const editor = screen.getByRole('textbox', { name: '收藏正文编辑器' });
+    const editor = await screen.findByRole('textbox', { name: '收藏正文编辑器' });
     const pastedImg = makeImageFile('pasted.webp', 'image/webp', 120);
     fireEvent.paste(editor, {
       clipboardData: {
@@ -256,7 +256,7 @@ describe('v0.3-T04 multi-image upload & presentation', () => {
     const user = userEvent.setup();
     const { adapter } = await loginAsAdmin(user);
 
-    const editor = screen.getByRole('textbox', { name: '收藏正文编辑器' });
+    const editor = await screen.findByRole('textbox', { name: '收藏正文编辑器' });
     await user.click(editor);
     await user.type(editor, '这条文字需要在上传失败时继续保留');
 

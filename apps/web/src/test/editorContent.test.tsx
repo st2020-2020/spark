@@ -4,7 +4,7 @@ import type { SparkDocument } from '../api/types';
 import { RichTextEditor } from '../components/RichTextEditor';
 import { loadDraft, saveDraft } from '../lib/drafts';
 
-it('allows only document attributes when opening a saved draft, resetting content and pasting HTML', () => {
+it('allows only document attributes when opening a saved draft, resetting content and pasting HTML', async () => {
   const document = (text: string) => ({
     schema_version: 1,
     content: { type: 'doc', content: [{ type: 'paragraph', content: [{
@@ -19,8 +19,9 @@ it('allows only document attributes when opening a saved draft, resetting conten
   });
   const onChange = vi.fn();
   const { rerender } = render(<RichTextEditor value={draft.document} onChange={onChange} />);
+  const editor = await screen.findByRole('textbox', { name: '收藏正文编辑器' });
   function check(text: string) {
-    const link = within(screen.getByRole('textbox', { name: '收藏正文编辑器' })).getByRole('link', { name: text });
+    const link = within(editor).getByRole('link', { name: text });
     expect(link).toHaveAttribute('href', 'https://example.test/note');
     expect(link).not.toHaveClass('imported-theme');
     expect(link).not.toHaveAttribute('target', 'reader');
@@ -28,7 +29,6 @@ it('allows only document attributes when opening a saved draft, resetting conten
   check('草稿链接');
   rerender(<RichTextEditor value={document('详情链接') as SparkDocument} resetToken={1} onChange={onChange} />);
   check('详情链接');
-  const editor = screen.getByRole('textbox', { name: '收藏正文编辑器' });
   fireEvent.paste(editor, { clipboardData: {
     files: [], items: [], types: ['text/html', 'text/plain'],
     getData: (type: string) => type === 'text/html'

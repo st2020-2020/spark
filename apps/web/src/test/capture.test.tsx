@@ -115,7 +115,7 @@ describe('capture and recall', () => {
       await a.createTag({ name: '校对' }, 'detail-tag');
     });
     await userEvent.click(await screen.findByRole('button', { name: '编辑' }));
-    const editor = screen.getByRole('textbox', { name: '收藏正文编辑器' });
+    const editor = await screen.findByRole('textbox', { name: '收藏正文编辑器' });
     act(() => editor.focus());
     paste(editor, '新段落 #校');
     await screen.findByRole('option', { name: '#校对' });
@@ -142,7 +142,7 @@ describe('capture and recall', () => {
         intent: '原用途', tag_ids: [], project_ids: [], upload_ids: [] }, 'seed');
     });
     await ui.click(await screen.findByRole('button', { name: '编辑' }));
-    const editor = screen.getByRole('textbox', { name: '收藏正文编辑器' });
+    const editor = await screen.findByRole('textbox', { name: '收藏正文编辑器' });
     const long = '一段草稿。'.repeat(600) + '最后一句';
     act(() => editor.focus());
     paste(editor, long + ' #留');
@@ -158,7 +158,7 @@ describe('capture and recall', () => {
     render(<MemoryRouter initialEntries={[path]}><AppProviders api={api}><AppRoutes /></AppProviders></MemoryRouter>);
     await ui.click(await screen.findByRole('button', { name: '编辑' }));
     await screen.findByRole('heading', { name: /内容版本冲突.*v2/ });
-    expect(screen.getByRole('textbox', { name: '收藏正文编辑器' })).toHaveTextContent(long);
+    expect(await screen.findByRole('textbox', { name: '收藏正文编辑器' })).toHaveTextContent(long);
     await ui.click(screen.getByRole('button', { name: '复制本地草稿' }));
     const copied = await navigator.clipboard.readText();
     for (const field of [long, '本地用途', '本地标题', 'https://example.test/local', '#留存']) expect(copied).toContain(field);
@@ -173,7 +173,7 @@ describe('capture and recall', () => {
     await screen.findByRole('button', { name: /按以上选择保存（云端 v3）/ });
     expect(screen.getByDisplayValue('本地用途')).toBeVisible();
     await ui.click(screen.getByRole('button', { name: '放弃本地修改' }));
-    expect(screen.getByRole('textbox', { name: '收藏正文编辑器' })).toHaveTextContent('再次更新');
+    expect(await screen.findByRole('textbox', { name: '收藏正文编辑器' })).toHaveTextContent('再次更新');
     expect(write).toHaveBeenCalledTimes(1);
     expect((await api.getCollection(id)).content_version).toBe(3);
   });
