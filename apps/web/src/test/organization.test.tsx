@@ -1516,6 +1516,68 @@ describe('organization display helpers', () => {
     expect(screen.getByRole('heading', { name: '刚编辑保存的新标题' })).toBeInTheDocument();
   });
 
+  it.each(['detail', 'card'])('retains recovery eligibility after marking an unread web note read from the %s', async entry => {
+    const api = createTestAdapter();
+    const user = userEvent.setup();
+    await api.login({ email: 'admin@spark.local', password: 'SparkAdmin1234!' });
+    await api.updatePreferences({ ai_enabled: true, consent_version: 'spark-ai-extension-archive-v1' });
+    const col = await api.createCollection({
+      id: crypto.randomUUID(), manual_title: '待核对的网页', intent: '', original_url: 'https://example.org/note',
+      document: { schema_version: 1, content: { type: 'doc', content: [] } },
+      upload_ids: [], project_ids: [], tag_ids: [], ai_excluded: true,
+    }, 'unread');
+    let concurrentlyEdited = false;
+    const runId = crypto.randomUUID();
+    const exposeFailedRun = (value: Collection): Collection => ({
+      ...value,
+      ...(concurrentlyEdited && {
+        display_title: '更新后的网页', manual_title: '更新后的网页',
+        content_version: value.content_version + 1, resource_version: value.resource_version + 1,
+      }),
+      ai_excluded: false, organization: {
+        ...value.organization, status: 'failed', run_id: runId, error_code: 'invalid_model_output',
+        web_archive_retry_available: false,
+      },
+    });
+    const get = api.getCollection.bind(api);
+    let allowGet!: () => void;
+    const gate = new Promise<void>(resolve => { allowGet = resolve; });
+    const getDetail = vi.spyOn(api, 'getCollection').mockImplementation(async (...args) => {
+      if (entry === 'card') await gate;
+      const detail = exposeFailedRun(await get(...args));
+      detail.organization.web_archive_recovery_available = !concurrentlyEdited;
+      return detail;
+    });
+    const markRead = api.setReadState.bind(api);
+    const read = vi.spyOn(api, 'setReadState').mockImplementation(async (...args) => exposeFailedRun(await markRead(...args)));
+    const recover = vi.spyOn(api, 'recoverWebArchive');
+    renderApp([entry === 'card' ? '/collections' : '/collections/' + col.id], api);
+    if (entry === 'card') {
+      const card = within(await screen.findByRole('article', { name: col.display_title }));
+      await user.click(card.getByRole('button', { name: '更多操作' }));
+      await user.click(await screen.findByRole('menuitem', { name: '标为已读' }));
+      await waitFor(() => expect(read).toHaveBeenCalledTimes(1));
+      await user.click(card.getByRole('link', { name: '查看详情：' + col.display_title }));
+      await waitFor(() => expect(getDetail).toHaveBeenCalled());
+      expect(screen.queryByRole('region', { name: '归类结果' })).toBeNull();
+      await act(async () => allowGet());
+    }
+    await screen.findByRole('button', { name: '标为未读' });
+    await waitFor(() => expect(read).toHaveBeenCalledTimes(1));
+    expect(await screen.findByRole('button', { name: '重试网页归类' })).toBeVisible();
+    if (entry === 'detail') {
+      // Another edit made the prior run ineligible. A read receipt spanning both changes requires a fresh GET.
+      concurrentlyEdited = true;
+      const previousGets = getDetail.mock.calls.length;
+      await user.click(screen.getByRole('button', { name: '标为未读' }));
+      await screen.findByRole('heading', { name: '更新后的网页' });
+      expect(getDetail.mock.calls.length).toBeGreaterThan(previousGets);
+      expect(screen.queryByRole('button', { name: '重试网页归类' })).toBeNull();
+      expect(read).toHaveBeenCalledTimes(2);
+    }
+    expect(recover).not.toHaveBeenCalled();
+  });
+
   it('recovers eligible settled invalid_model_output / model_output_truncated once with explicit confirmation, resends same key on network error, blocks double-click, and supports blocked quota requeue', async () => {
     const user = userEvent.setup();
     const adapter = createTestAdapter();

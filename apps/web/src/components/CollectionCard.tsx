@@ -21,6 +21,7 @@ import { getFriendlyErrorMessage, isApiErrorCode } from '../api/errors';
 import { useApi } from '../context/ApiContext';
 import { useFollowUp } from '../context/FollowUpContext';
 import { useToast } from '../context/ToastContext';
+import { applyReadReceipt } from '../lib/collectionReadState';
 import { captureAuthSession, isSameAuthSession, type AuthSessionSnapshot } from '../lib/authSession';
 import { canAnimateMotion, SHEET_EXIT_MS, usePresence } from '../lib/motion';
 import {
@@ -203,6 +204,10 @@ export function CollectionCard({
     queryClient.setQueriesData<InfiniteListCache>({ queryKey: ['collections'] }, patchList);
     queryClient.setQueriesData<InfiniteListCache>({ queryKey: ['project-collections'] }, patchList);
     queryClient.setQueriesData<InfiniteListCache>({ queryKey: ['collections-command'] }, patchList);
+    if (options?.serverCollection) {
+      applyReadReceipt(queryClient, options.serverCollection);
+      return;
+    }
     queryClient.setQueryData<Collection>(['collection', collection.id], (old) => {
       if (!old) return old;
       if (
@@ -212,7 +217,7 @@ export function CollectionCard({
         return old;
       }
       if (options?.enforceMatch && old.read_at !== options.expectedCurrentReadAt) return old;
-      return options?.serverCollection ?? { ...old, read_at: targetReadAt };
+      return { ...old, read_at: targetReadAt };
     });
   };
 
@@ -251,13 +256,6 @@ export function CollectionCard({
       patchTargetReadAt(updated.read_at, {
         maxResourceVersion: updated.resource_version,
         serverCollection: updated,
-      });
-      queryClient.setQueryData<Collection>(['collection', collection.id], (existing) => {
-        if (!existing) return updated;
-        if (existing.resource_version > updated.resource_version) {
-          return existing;
-        }
-        return updated;
       });
     },
     onError: (err, _targetRead, context) => {

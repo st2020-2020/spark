@@ -62,6 +62,7 @@ import {
   derivePlainText,
   isValidHttpUrl,
 } from '../lib/document';
+import { applyReadReceipt } from '../lib/collectionReadState';
 import { captureAuthSession, isSameAuthSession, type AuthSessionSnapshot } from '../lib/authSession';
 import { confirmLeavingImageDraft, loadDraft, removeDraft, saveDraft, useBeforeUnloadWarning } from '../lib/drafts';
 import { toFollowUpSourceFromCollection } from '../lib/followUp';
@@ -566,6 +567,7 @@ export function CollectionDetailPage() {
   const resourceWriteScope = { id: `collection-state:${userId}:${id}` };
   const readMutation = useMutation({
     scope: resourceWriteScope,
+    onMutate: () => captureAuthSession(),
     mutationFn: async ({ read }: { read: boolean; automatic?: boolean }) => {
       const before = queryClient.getQueryData<Collection>(['collection', id]);
       const updated = await api.setReadState(id, { read });
@@ -575,9 +577,9 @@ export function CollectionDetailPage() {
       }
       return updated;
     },
-    onSuccess: updated => {
-      queryClient.setQueryData<Collection>(['collection', id], previous =>
-        previous && previous.resource_version <= updated.resource_version ? updated : previous);
+    onSuccess: (updated, _intent, session) => {
+      if (!isSameAuthSession(session)) return;
+      applyReadReceipt(queryClient, updated);
       void queryClient.invalidateQueries({ queryKey: ['collections'] });
       void queryClient.invalidateQueries({ queryKey: ['project-collections'] });
     },
