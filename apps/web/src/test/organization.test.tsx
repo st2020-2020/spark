@@ -399,6 +399,58 @@ describe('Platform AI organization & UI states', () => {
     expect(getOrgSpy).not.toHaveBeenCalled();
   }, 12000);
 
+  it.each(['linked', 'no_match'] as const)('keeps valid partial web results (%s) without offering another run', async (outcome) => {
+    const api = createTestAdapter();
+    await api.login({ email: 'admin@spark.local', password: 'SparkAdmin1234!' });
+    await api.updatePreferences({ ai_enabled: true, consent_version: 'spark-ai-extension-archive-v1' });
+    const project = await api.createProject({ name: '纸桥记录', description: '', focus_points: [] }, 'project');
+    const created = await api.createCollection({
+      id: crypto.randomUUID(), intent: '', manual_title: '桥面笔记', original_url: 'https://example.org/bridge',
+      document: { schema_version: 1, content: { type: 'doc', content: [] } },
+      upload_ids: [], project_ids: [], tag_ids: [], ai_excluded: true,
+    }, 'bridge');
+    const col = await api.setReadState(created.id, { read: true });
+    const apply = vi.spyOn(api, 'applyWebArchiveProject');
+    vi.spyOn(api, 'getCollection').mockResolvedValue({
+      ...col, ai_excluded: false, web_archive_available: true,
+      projects: outcome === 'linked' ? [{ project_id: project.id, name: project.name, decision: 'auto' }] : [],
+      organization: {
+        ...col.organization, run_id: crypto.randomUUID(), status: 'partial', error_code: 'web_archive_fields_discarded',
+        web_archive_status: outcome, summary: '桥面宽度记录', project_backfill_available: true,
+        stages: [{ name: 'generate', status: 'partial', attempts: 1, error_code: 'web_archive_invalid_tag_evidence' }],
+      },
+    });
+    renderApp(['/collections/' + col.id], api);
+    const region = within(await screen.findByRole('region', { name: '归类结果' }));
+    if (outcome === 'linked') {
+      expect(region.getByRole('link', { name: project.name })).toBeVisible();
+    } else {
+      expect(region.getByText('仍待归类')).toBeVisible();
+      expect(region.getByRole('button', { name: '手动选择项目' })).toBeVisible();
+    }
+    await userEvent.click(region.getByText('更多管理与整理详情'));
+    expect(region.getByText('桥面宽度记录')).toBeVisible();
+    expect(region.getByText('已保留通过校验的整理结果，部分候选内容已跳过。')).toBeVisible();
+    expect(region.getByText('标签依据未通过校验')).toBeVisible();
+    expect(region.queryByRole('button', { name: /重试|重新整理|按网页内容归类|按已有线索归类/ })).toBeNull();
+    expect(apply).not.toHaveBeenCalled();
+  });
+
+  it('opens a historical automatic failure from a card while keeping its manual project', async () => {
+    const api = createTestAdapter();
+    await api.login({ email: 'admin@spark.local', password: 'SparkAdmin1234!' });
+    const project = await api.createProject({ name: '手动归入的项目', description: '', focus_points: [] }, 'project');
+    const col = await api.createCollection({ id: crypto.randomUUID(), manual_title: '桥面复核', intent: '',
+      original_url: 'https://example.org/review', document: { schema_version: 1, content: { type: 'doc', content: [] } },
+      upload_ids: [], project_ids: [project.id], tag_ids: [], ai_excluded: true }, 'review');
+    const row = (await api.listCollections()).items.find(item => item.id === col.id)!;
+    vi.spyOn(api, 'listCollections').mockResolvedValue({ items: [{ ...row, organization_status: 'failed' }] });
+    renderApp(['/collections'], api);
+    const card = within(await screen.findByRole('article', { name: col.display_title }));
+    expect(card.getByRole('link', { name: project.name })).toBeVisible();
+    expect(card.getByRole('link', { name: '上次自动整理失败' })).toHaveAttribute('href', '/collections/' + col.id);
+  });
+
   it('refreshes a previously empty project when an image is automatically filed there', async () => {
     const api = createTestAdapter();
     await api.login({ email: 'admin@spark.local', password: 'SparkAdmin1234!' });

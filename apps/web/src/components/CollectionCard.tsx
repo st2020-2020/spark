@@ -474,6 +474,9 @@ export function CollectionCard({
           />
         )}
 
+        {hasUrl && collection.organization_status === 'partial' && (
+          <span className="sp-pill">整理部分完成</span>
+        )}
         {showOrgStatus &&
           (collection.organization_status === 'failed' ||
           collection.organization_status === 'blocked' ? (
@@ -486,7 +489,9 @@ export function CollectionCard({
                   : 'sp-pill--warning'
               }`}
             >
-              {organizationStatusLabel(collection.organization_status)}
+              {collection.organization_status === 'failed' && effectiveProjects.length > 0
+                ? '上次自动整理失败'
+                : organizationStatusLabel(collection.organization_status)}
             </CollectionLink>
           ) : (
             <span className="sp-note-organizing" role="status">

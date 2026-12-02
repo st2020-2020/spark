@@ -74,6 +74,9 @@ import {
   classifyOrganizationDisplay,
   getExpectedProjectSuggestion,
   isOrganizationActiveStatus,
+  hasPartialWebArchive,
+  partialWebArchiveDescription,
+  webArchiveStageReason,
   stageNameLabel,
   stageStatusLabel,
 } from '../lib/organization';
@@ -485,7 +488,7 @@ export function CollectionDetailPage() {
       (collection.organization.status === 'succeeded' ||
         collection.organization.status === 'partial') &&
       collection.organization.web_archive_status === 'no_match';
-    if (!isSettledNoMatch || collection.organization.project_backfill_available !== true) {
+    if (!isSettledNoMatch || hasPartialWebArchive(collection.organization) || collection.organization.project_backfill_available !== true) {
       return;
     }
 
@@ -552,6 +555,7 @@ export function CollectionDetailPage() {
     collection?.organization.status,
     collection?.organization.web_archive_status,
     collection?.organization.project_backfill_available,
+    collection?.organization.error_code,
     user?.ai_enabled,
     hasWebArchiveConsent,
     aiPlatformEnabled,
@@ -1350,7 +1354,9 @@ export function CollectionDetailPage() {
       p.decision === 'manual' ||
       p.decision === 'suggested',
   );
+  const partialWebArchive = hasPartialWebArchive(collection.organization);
   const webArchiveDone =
+    partialWebArchive ||
     collection.organization.web_archive_status === 'no_match' ||
     collection.organization.web_archive_status === 'linked' ||
     collection.organization.web_archive_status === 'created';
@@ -2402,6 +2408,12 @@ export function CollectionDetailPage() {
                     </div>
                   )}
 
+                  {partialWebArchive && (
+                    <p className="sp-help">{partialWebArchiveDescription}</p>
+                  )}
+                  {collection.organization.status === 'failed' && filing.effectiveProjects.length > 0 && (
+                    <p className="sp-help">上次自动整理失败</p>
+                  )}
                   {collection.organization.stages.length > 0 && (
                     <div className="sp-org-stages" aria-label="整理阶段进度">
                       {collection.organization.stages.map((stage) => (
@@ -2412,6 +2424,7 @@ export function CollectionDetailPage() {
                           <span>{stageNameLabel(stage.name)}</span>
                           <span>· {stageStatusLabel(stage.status)}</span>
                           {stage.attempts > 1 && <span>({stage.attempts}次)</span>}
+                          {webArchiveStageReason(stage)}
                         </span>
                       ))}
                     </div>
