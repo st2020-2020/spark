@@ -7,17 +7,11 @@ import (
 	"io"
 	"slices"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/santhosh-tekuri/jsonschema/v5"
 )
 
-const (
-	webArchiveFieldsDiscarded = "web_archive_fields_discarded"
-	webArchiveSummaryLimit    = 96
-	webArchiveReasonLimit     = 80
-	webArchiveQuoteLimit      = 48
-)
+const webArchiveFieldsDiscarded = "web_archive_fields_discarded"
 
 // Keep the first diagnostic in validation order. Callers supply fixed codes,
 // so the persisted stage never contains a provider field name or value.
@@ -92,22 +86,13 @@ func (w *TextWorker) validateWebArchiveResult(raw string, input textInput) (orga
 	}
 	result := organizationResult{Title: title, Tags: []modelTag{}, Projects: []modelProject{}}
 	if summary := fields["summary"]; summary != nil {
-		if json.Unmarshal(summary, &result.Summary) != nil || utf8.RuneCountInString(result.Summary) > webArchiveSummaryLimit ||
+		if json.Unmarshal(summary, &result.Summary) != nil || w.Schema.Properties["summary"].Validate(result.Summary) != nil ||
 			strings.ContainsRune(result.Summary, 0) {
 			result.Summary = ""
 			result.discardWebField("web_archive_invalid_summary")
 		}
 	}
-	validEvidence := func(evidence []modelEvidence, _ bool) bool {
-		if len(evidence) != 1 || strings.TrimSpace(evidence[0].Quote) == "" ||
-			utf8.RuneCountInString(evidence[0].Quote) > webArchiveQuoteLimit {
-			return false
-		}
-		e := evidence[0]
-		return slices.ContainsFunc(input.Sources, func(src textSource) bool {
-			return src.ID == e.SourceID && strings.Contains(src.Text, e.Quote) && strings.Contains(src.original, e.Quote)
-		})
-	}
+	validEvidence := evidenceValidator(input)
 	w.validateWebArchiveTags(&result, input, tags, validEvidence)
 	w.validateWebArchiveFiling(&result, input, projects, fields["topic_candidate"], validEvidence)
 	return result, nil
@@ -176,11 +161,9 @@ func (w *TextWorker) validateWebArchiveFiling(result *organizationResult, input 
 			result.discardWebField("web_archive_invalid_project_candidate")
 		case !slices.ContainsFunc(input.Projects, func(candidate projectInput) bool { return candidate.ID == project.ID }):
 			result.discardWebField("web_archive_project_not_offered")
-		case !validEvidence(project.Evidence, false) || !substantiveWebEvidence(project.Evidence):
+		case !validEvidence(project.Evidence, false):
 			result.discardWebField("web_archive_invalid_project_evidence")
-		case project.Confidence < .75:
-			result.discardWebField("web_archive_low_project_confidence")
-		default:
+		case project.Confidence >= .75 && substantiveWebEvidence(project.Evidence):
 			result.Projects = append(result.Projects, project)
 		}
 	}
@@ -190,9 +173,7 @@ func (w *TextWorker) validateWebArchiveFiling(result *organizationResult, input 
 		switch {
 		case fields == nil || w.Schema.Properties["topic_candidate"].Validate(fields) != nil ||
 			json.Unmarshal(rawTopic, &topic) != nil || !validWebArchiveReason(topic.Reason) ||
-			utf8.RuneCountInString(topic.Name) > maxAutomaticTopicChars:
-			result.discardWebField("web_archive_invalid_topic_candidate")
-		case normalizeModelTopic(topic.Name) == "" || utf8.RuneCountInString(normalizeModelTopic(topic.Name)) > maxAutomaticTopicChars:
+			normalizeModelTopic(topic.Name) == "":
 			result.discardWebField("web_archive_invalid_topic_candidate")
 		case !validEvidence(topic.Evidence, false) || !substantiveWebEvidence(topic.Evidence):
 			result.discardWebField("web_archive_invalid_topic_evidence")
@@ -203,5 +184,5 @@ func (w *TextWorker) validateWebArchiveFiling(result *organizationResult, input 
 }
 
 func validWebArchiveReason(reason string) bool {
-	return strings.TrimSpace(reason) != "" && utf8.RuneCountInString(reason) <= webArchiveReasonLimit && !strings.ContainsRune(reason, 0)
+	return strings.TrimSpace(reason) != "" && !strings.ContainsRune(reason, 0)
 }
