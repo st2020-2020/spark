@@ -1658,7 +1658,7 @@ export function CollectionDetailPage() {
             )}
 
             <SafeDocumentView document={collection.document} />
-            <ImageNotes key={collection.id} collection={collection} />
+            <ImageNotes collection={collection} />
 
             {collection.original_url && (
               <LinkPreviewCard
@@ -1910,7 +1910,7 @@ export function CollectionDetailPage() {
           )
         )}
 
-        {isEditing && <ImageNotes key={collection.id} collection={collection} />}
+        {isEditing && <ImageNotes collection={collection} />}
 
         {/* Attachments in read mode (single large image or 9-grid + lightbox zoom) */}
         {!isEditing && collection.attachments.length > 0 && (
@@ -1959,7 +1959,7 @@ export function CollectionDetailPage() {
           </button>
         )}
 
-        <CollectionTags key={collection.id} collection={collection} />
+        <CollectionTags collection={collection} />
         {/* Converged project filing outcome + collapsed management/process details */}
         <section aria-label="归类结果" className="sp-section">
           <div className="sp-filing-card">
