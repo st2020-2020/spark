@@ -21,6 +21,9 @@ func TestWebArchiveKeepsIndependentlyValidFields(t *testing.T) {
 	ext := newClient(t, app, base)
 	headers := extensionHeaders(t, exchangeTestExtension(ext, approveTestExtension(t, owner)))
 	project := projectForNote(t, owner.apiClient, "花园滴灌")
+	// A compact generation prompt can still receive a valid, longer reply.
+	quote := strings.Repeat("检查水管接头。", 9)
+	summary := strings.Repeat("逐段检查滴灌支线。", 11)
 	var calls atomic.Int32
 	startTopicTagWorker(t, app, "json_object", func(w http.ResponseWriter, r *http.Request) {
 		calls.Add(1)
@@ -29,26 +32,26 @@ func TestWebArchiveKeepsIndependentlyValidFields(t *testing.T) {
 			t.Error("fixture project was not offered")
 		}
 		result := map[string]any{
-			"title": "花园滴灌维护", "summary": "检查水管接头。",
+			"title": "花园滴灌维护", "summary": summary,
 			"tag_candidates": []any{
 				map[string]any{"name": "花园滴灌", "evidence": []any{}},
 				map[string]any{"name": "伪造标签", "evidence": []modelEvidence{{SourceID: "page_title", Quote: "不存在的引文"}}},
 			},
-			"project_candidates": []modelProject{{ID: project, Reason: "材料主题相符", Confidence: .96,
-				Evidence: []modelEvidence{{SourceID: "page_title", Quote: "花园滴灌"}}}},
+			"project_candidates": []modelProject{{ID: project, Reason: strings.Repeat("巡检范围一致。", 12), Confidence: .96,
+				Evidence: []modelEvidence{{SourceID: "page_title", Quote: "花园滴灌"}, {SourceID: "original_text", Quote: quote}}}},
 		}
 		modelReply(w, "stop", string(jsonBytes(result)), map[string]int{"prompt_tokens": 100, "completion_tokens": 50})
 	})
 
 	id := uuid.NewString()
 	ext.withHeaders("POST", "/extension/collections", map[string]any{
-		"id": id, "manual_title": "花园滴灌维护周记", "selected_text": "检查水管接头",
+		"id": id, "manual_title": "花园滴灌维护周记", "selected_text": quote,
 		"original_url": "https://example.test/synthetic-garden", "project_ids": []string{},
 	}, uuid.NewString(), headers).want(t, 201)
 	row := waitOrganization(t, owner.apiClient, id, "succeeded", "partial", "failed")
 	org := row["organization"].(map[string]any)
 	if org["status"] != "partial" || org["error_code"] != "web_archive_fields_discarded" ||
-		org["generated_title"] != "花园滴灌维护" || org["summary"] != "检查水管接头。" {
+		org["generated_title"] != "花园滴灌维护" || org["summary"] != summary {
 		t.Fatalf("valid fields did not survive the rejected tag: %v", org)
 	}
 	if stages := org["stages"].([]any); stages[0].(map[string]any)["error_code"] != "web_archive_invalid_tag_evidence" {
@@ -153,6 +156,64 @@ func TestWebArchiveInvalidFilingDoesNotFallBackToAcceptedTags(t *testing.T) {
 	}
 	if calls.Load() != 5 {
 		t.Fatalf("expected one provider call per explicit capture, got %d", calls.Load())
+	}
+}
+
+func TestWebArchiveProjectReuseAndFilingThresholds(t *testing.T) {
+	app, base := testBackend(t)
+	app.Organizer.Enabled = true
+	admin := imageTestAccount(t, app, base, "archive-reuse-budget")
+	setImageTestBudget(admin, 1, 100_000, 90_000)
+	owner := signedExportAccount(t, app, base, "archive-reuse-owner")
+	useOrganizationConsent(t, owner.apiClient, extensionArchiveConsentVersion)
+	ext := newClient(t, app, base)
+	headers := extensionHeaders(t, exchangeTestExtension(ext, approveTestExtension(t, owner)))
+	const longName = "北区实验温室自动灌溉设备改造跟踪"
+	const unlisted = "新区实验温室自动灌溉设备投产记录"
+	existing := projectForNote(t, owner.apiClient, longName)
+	calibration := projectForNote(t, owner.apiClient, "传感校准")
+	startTopicTagWorker(t, app, "json_object", func(w http.ResponseWriter, r *http.Request) {
+		input := readImageTextRequest(t, r)
+		selection := input.Sources[0].Text
+		evidence := []modelEvidence{{SourceID: "original_text", Quote: selection}}
+		result := map[string]any{
+			"title": "温室改造", "tag_candidates": []modelTag{{Name: "传感校准"}},
+			"project_candidates": []modelProject{},
+		}
+		if selection == "低置信度建议" {
+			result["project_candidates"] = []modelProject{{ID: existing, Reason: "主题相关", Confidence: .4, Evidence: evidence}}
+		} else {
+			result["topic_candidate"] = modelTopic{Name: selection, Reason: "与材料一致", Evidence: evidence}
+		}
+		modelReply(w, "stop", string(jsonBytes(result)), map[string]int{"prompt_tokens": 100, "completion_tokens": 50})
+	})
+
+	for _, tc := range []struct{ selection, wantID string }{
+		{longName, existing},
+		{unlisted, ""},
+		{"低置信度建议", calibration},
+	} {
+		t.Run(tc.selection, func(t *testing.T) {
+			id := uuid.NewString()
+			ext.withHeaders("POST", "/extension/collections", map[string]any{
+				"id": id, "manual_title": "温室传感校准", "selected_text": tc.selection,
+				"original_url": "https://example.test/greenhouse", "project_ids": []string{},
+			}, uuid.NewString(), headers).want(t, 201)
+			row := waitOrganization(t, owner.apiClient, id, "succeeded", "partial", "failed")
+			org, projects := row["organization"].(map[string]any), row["projects"].([]any)
+			if tc.wantID == "" {
+				stage := org["stages"].([]any)[0].(map[string]any)
+				if org["status"] != "partial" || stage["error_code"] != "web_archive_invalid_topic_candidate" ||
+					org["web_archive_status"] != "no_match" || len(projects) != 0 || org["project_backfill_available"] == true {
+					t.Fatal("an overlong new topic was accepted or enabled tag fallback")
+				}
+				return
+			}
+			if org["status"] != "succeeded" || org["web_archive_status"] != "linked" || len(projects) != 1 ||
+				projects[0].(map[string]any)["project_id"] != tc.wantID {
+				t.Fatalf("grounded filing did not reuse the expected project: %v", org)
+			}
+		})
 	}
 }
 

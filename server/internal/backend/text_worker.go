@@ -443,12 +443,12 @@ func modelPayload(route AIRoute, cfg AIConfig, input textInput) ([]byte, int64, 
 	if input.webArchive {
 		evidence := schema["definitions"].(map[string]any)["Evidence"].(map[string]any)
 		evidence["maxItems"] = 1
-		evidence["items"].(map[string]any)["properties"].(map[string]any)["quote"].(map[string]any)["maxLength"] = webArchiveQuoteLimit
-		properties["summary"].(map[string]any)["maxLength"] = webArchiveSummaryLimit
+		evidence["items"].(map[string]any)["properties"].(map[string]any)["quote"].(map[string]any)["maxLength"] = 48
+		properties["summary"].(map[string]any)["maxLength"] = 96
 		project := properties["project_candidates"].(map[string]any)["items"].(map[string]any)
-		project["properties"].(map[string]any)["reason"].(map[string]any)["maxLength"] = webArchiveReasonLimit
+		project["properties"].(map[string]any)["reason"].(map[string]any)["maxLength"] = 80
 		topic := properties["topic_candidate"].(map[string]any)
-		topic["properties"].(map[string]any)["reason"].(map[string]any)["maxLength"] = webArchiveReasonLimit
+		topic["properties"].(map[string]any)["reason"].(map[string]any)["maxLength"] = 80
 	}
 	tagSchema := properties["tag_candidates"].(map[string]any)
 	tagItem := tagSchema["items"].(map[string]any)
@@ -543,6 +543,26 @@ func modelPayload(route AIRoute, cfg AIConfig, input textInput) ([]byte, int64, 
 		return nil, 0, input, errors.New("model context cannot hold minimal input")
 	}
 }
+
+func evidenceValidator(input textInput) func([]modelEvidence, bool) bool {
+	sources := make(map[string]textSource, len(input.Sources))
+	for _, source := range input.Sources {
+		sources[source.ID] = source
+	}
+	return func(evidence []modelEvidence, requireImage bool) bool {
+		hasImage := false
+		for _, e := range evidence {
+			src, ok := sources[e.SourceID]
+			if !ok || strings.TrimSpace(e.Quote) == "" || !strings.Contains(src.Text, e.Quote) ||
+				input.webArchive && !strings.Contains(src.original, e.Quote) {
+				return false
+			}
+			hasImage = hasImage || src.image.ExtractionID != ""
+		}
+		return !requireImage || hasImage
+	}
+}
+
 func (w *TextWorker) validateResult(raw string, input textInput) (organizationResult, error) {
 	if input.webArchive {
 		return w.validateWebArchiveResult(raw, input)
@@ -562,23 +582,7 @@ func (w *TextWorker) validateResult(raw string, input textInput) (organizationRe
 	for _, p := range input.Projects {
 		candidates[p.ID] = true
 	}
-	sources := map[string]textSource{}
-	imageSources := map[string]bool{}
-	for _, src := range input.Sources {
-		sources[src.ID] = src
-		imageSources[src.ID] = src.image.ExtractionID != ""
-	}
-	validEvidence := func(evidence []modelEvidence, requireImage bool) bool {
-		hasImage := false
-		for _, e := range evidence {
-			source, exists := sources[e.SourceID]
-			if !exists || strings.TrimSpace(e.Quote) == "" || !strings.Contains(source.Text, e.Quote) {
-				return false
-			}
-			hasImage = hasImage || imageSources[e.SourceID]
-		}
-		return !requireImage || hasImage
-	}
+	validEvidence := evidenceValidator(input)
 	for _, p := range result.Projects {
 		if !candidates[p.ID] || strings.TrimSpace(p.Reason) == "" || !validEvidence(p.Evidence, input.archivesImage()) {
 			return result, errors.New("invalid_model_output")
@@ -810,6 +814,9 @@ func (w *TextWorker) complete(ctx context.Context, r runSnapshot, route AIRoute,
 			archive, staleProject, err = applyAutomaticProject(ctx, tx, r, input, &result)
 			if err != nil {
 				return false, err
+			}
+			if input.webArchive && result.rejectedTopic {
+				result.discardWebField("web_archive_invalid_topic_candidate")
 			}
 			if input.webArchive && archive == "" && result.validationCode == "" {
 				topic, err := webFilingTopic(ctx, tx, r, result.Tags, input.Sources, false)
