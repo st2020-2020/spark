@@ -37,6 +37,9 @@ func loadWebProjectBackfill(ctx context.Context, q querier, row collectionRow) (
 	if value(row.Organization.WebArchiveStatus) != "no_match" || row.DecisionVersion != 2 || len(row.Projects) != 0 {
 		return run, nil, nil
 	}
+	if value(row.Organization.ErrorCode) == webArchiveFieldsDiscarded {
+		return run, nil, nil
+	}
 	var payload []byte
 	err := q.QueryRow(ctx, `
 		SELECT r.result FROM organization_runs r

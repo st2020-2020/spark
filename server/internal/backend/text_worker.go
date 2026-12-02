@@ -102,12 +102,13 @@ type modelProject struct {
 	Confidence float64         `json:"confidence"`
 }
 type organizationResult struct {
-	Title         string         `json:"title"`
-	Summary       string         `json:"summary,omitempty"`
-	Tags          []modelTag     `json:"tag_candidates"`
-	Projects      []modelProject `json:"project_candidates"`
-	Topic         *modelTopic    `json:"topic_candidate,omitempty"`
-	rejectedTopic bool
+	Title          string         `json:"title"`
+	Summary        string         `json:"summary,omitempty"`
+	Tags           []modelTag     `json:"tag_candidates"`
+	Projects       []modelProject `json:"project_candidates"`
+	Topic          *modelTopic    `json:"topic_candidate,omitempty"`
+	rejectedTopic  bool
+	validationCode string
 }
 type modelTopic struct {
 	Name     string          `json:"name"`
@@ -184,6 +185,10 @@ func (w *TextWorker) runValidity(ctx context.Context, tx pgx.Tx, r runSnapshot) 
 	return "", nil
 }
 func setRunState(ctx context.Context, tx pgx.Tx, r runSnapshot, state, code string) error {
+	return setRunStateWithStageCode(ctx, tx, r, state, code, code)
+}
+
+func setRunStateWithStageCode(ctx context.Context, tx pgx.Tx, r runSnapshot, state, code, stageCode string) error {
 	stageState := state
 	if state == "superseded" {
 		stageState = "skipped"
@@ -193,8 +198,8 @@ func setRunState(ctx context.Context, tx pgx.Tx, r runSnapshot, state, code stri
 		stageName = "extract_images"
 	}
 	stage := map[string]any{"name": stageName, "status": stageState, "attempts": r.Attempts}
-	if code != "" {
-		stage["error_code"] = code
+	if stageCode != "" {
+		stage["error_code"] = stageCode
 	}
 	stages := []any{stage}
 	if state == "succeeded" || state == "partial" {
@@ -438,12 +443,12 @@ func modelPayload(route AIRoute, cfg AIConfig, input textInput) ([]byte, int64, 
 	if input.webArchive {
 		evidence := schema["definitions"].(map[string]any)["Evidence"].(map[string]any)
 		evidence["maxItems"] = 1
-		evidence["items"].(map[string]any)["properties"].(map[string]any)["quote"].(map[string]any)["maxLength"] = 48
-		properties["summary"].(map[string]any)["maxLength"] = 96
+		evidence["items"].(map[string]any)["properties"].(map[string]any)["quote"].(map[string]any)["maxLength"] = webArchiveQuoteLimit
+		properties["summary"].(map[string]any)["maxLength"] = webArchiveSummaryLimit
 		project := properties["project_candidates"].(map[string]any)["items"].(map[string]any)
-		project["properties"].(map[string]any)["reason"].(map[string]any)["maxLength"] = 80
+		project["properties"].(map[string]any)["reason"].(map[string]any)["maxLength"] = webArchiveReasonLimit
 		topic := properties["topic_candidate"].(map[string]any)
-		topic["properties"].(map[string]any)["reason"].(map[string]any)["maxLength"] = 80
+		topic["properties"].(map[string]any)["reason"].(map[string]any)["maxLength"] = webArchiveReasonLimit
 	}
 	tagSchema := properties["tag_candidates"].(map[string]any)
 	tagItem := tagSchema["items"].(map[string]any)
@@ -480,6 +485,13 @@ func modelPayload(route AIRoute, cfg AIConfig, input textInput) ([]byte, int64, 
 			system = strings.Replace(system, emptyTags, "Return 2–3 short material-backed tags when useful, 0 or 1 for sparse material, never over 3. Reuse matching entries from tags by copying their tag_id and name. For a new tag omit tag_id or set it to null. Use a label literally present in sources or include exact evidence from sources for that label. Use details as tags rather than project names. Avoid generic or duplicate tags", 1)
 		} else if len(input.Tags) > 0 {
 			system = strings.Replace(system, emptyTags, "tag_candidates may select up to three relevant entries from tags. Copy tag_id and name exactly without duplicates", 1)
+		}
+		if input.webArchive {
+			system += " A new tag without a quote must appear literally in the supplied sources."
+			if route.OutputMode == "json_schema" {
+				system = strings.Replace(system, "A short note may omit summary.", "Use null when a summary would add no value.", 1)
+				system = strings.Replace(system, "For a new tag omit tag_id or set it to null.", "For a new tag set tag_id to null. Set evidence to null for a literal label without a quote.", 1)
+			}
 		}
 		body := map[string]any{"model": route.Model, "stream": false, "max_tokens": route.MaxOutputTokens, "messages": []any{map[string]any{"role": "system", "content": system}, map[string]any{"role": "user", "content": string(jsonBytes(input))}}}
 		if input.webArchive && route.Model == "deepseek-flash" {
@@ -532,6 +544,9 @@ func modelPayload(route AIRoute, cfg AIConfig, input textInput) ([]byte, int64, 
 	}
 }
 func (w *TextWorker) validateResult(raw string, input textInput) (organizationResult, error) {
+	if input.webArchive {
+		return w.validateWebArchiveResult(raw, input)
+	}
 	var result organizationResult
 	var fields map[string]any
 	if json.Unmarshal([]byte(raw), &fields) != nil || fields == nil {
@@ -557,8 +572,7 @@ func (w *TextWorker) validateResult(raw string, input textInput) (organizationRe
 		hasImage := false
 		for _, e := range evidence {
 			source, exists := sources[e.SourceID]
-			if !exists || strings.TrimSpace(e.Quote) == "" || !strings.Contains(source.Text, e.Quote) ||
-				input.webArchive && !strings.Contains(source.original, e.Quote) {
+			if !exists || strings.TrimSpace(e.Quote) == "" || !strings.Contains(source.Text, e.Quote) {
 				return false
 			}
 			hasImage = hasImage || imageSources[e.SourceID]
@@ -575,19 +589,13 @@ func (w *TextWorker) validateResult(raw string, input textInput) (organizationRe
 	if !validTags {
 		return result, errors.New("invalid_model_output")
 	}
-	if input.webArchive && len(result.Projects) != 0 &&
-		(result.Projects[0].Confidence < 0.75 || !substantiveWebEvidence(result.Projects[0].Evidence)) {
-		result.Projects = []modelProject{}
-		topicValue = nil
-	}
 	if topicValue != nil {
 		var topic modelTopic
 		if input.archivesProject() && len(result.Projects) == 0 &&
 			w.Schema.Properties["topic_candidate"].Validate(topicValue) == nil &&
 			json.Unmarshal(jsonBytes(topicValue), &topic) == nil &&
 			strings.TrimSpace(topic.Reason) != "" && !strings.ContainsRune(topic.Reason, 0) &&
-			normalizeModelTopic(topic.Name) != "" && validEvidence(topic.Evidence, input.archivesImage()) &&
-			(!input.webArchive || substantiveWebEvidence(topic.Evidence)) {
+			normalizeModelTopic(topic.Name) != "" && validEvidence(topic.Evidence, input.archivesImage()) {
 			result.Topic = &topic
 		} else {
 			result.rejectedTopic = true
@@ -764,14 +772,22 @@ func (w *TextWorker) complete(ctx context.Context, r runSnapshot, route AIRoute,
 		return true, nil
 	}
 	if out.ErrorCode != "" && out.ErrorCode != "usage_uncertain" {
-		if err = setRunState(ctx, tx, r, "failed", out.ErrorCode); err != nil {
+		stageCode := out.ErrorCode
+		if input.webArchive && out.ErrorCode == "invalid_model_output" {
+			stageCode = "web_archive_invalid_provider_response"
+		}
+		if err = setRunStateWithStageCode(ctx, tx, r, "failed", out.ErrorCode, stageCode); err != nil {
 			return false, err
 		}
 		return false, tx.Commit(ctx)
 	}
 	result, err := w.validateResult(out.Content, input)
 	if err != nil {
-		if err = setRunState(ctx, tx, r, "failed", "invalid_model_output"); err != nil {
+		stageCode := "invalid_model_output"
+		if result.validationCode != "" {
+			stageCode = result.validationCode
+		}
+		if err = setRunStateWithStageCode(ctx, tx, r, "failed", "invalid_model_output", stageCode); err != nil {
 			return false, err
 		}
 		return false, tx.Commit(ctx)
@@ -795,7 +811,7 @@ func (w *TextWorker) complete(ctx context.Context, r runSnapshot, route AIRoute,
 			if err != nil {
 				return false, err
 			}
-			if input.webArchive && archive == "" {
+			if input.webArchive && archive == "" && result.validationCode == "" {
 				topic, err := webFilingTopic(ctx, tx, r, result.Tags, input.Sources, false)
 				if err != nil {
 					return false, err
@@ -857,13 +873,20 @@ func (w *TextWorker) complete(ctx context.Context, r runSnapshot, route AIRoute,
 	if result.rejectedTopic {
 		state, code = "partial", "invalid_topic_candidate"
 	}
+	if result.validationCode != "" {
+		state, code = "partial", webArchiveFieldsDiscarded
+	}
 	if out.ErrorCode == "usage_uncertain" {
 		state, code = "partial", "usage_uncertain"
 	}
 	if staleProject {
 		state, code = "partial", "project_changed"
 	}
-	if err = setRunState(ctx, tx, r, state, code); err != nil {
+	stageCode := code
+	if result.validationCode != "" {
+		stageCode = result.validationCode
+	}
+	if err = setRunStateWithStageCode(ctx, tx, r, state, code, stageCode); err != nil {
 		return false, err
 	}
 	var version int64
