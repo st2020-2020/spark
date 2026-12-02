@@ -1,39 +1,79 @@
-# Spark Android 分享客户端
+# Spark Android
 
-在浏览器或其他应用选中文字、分享网页时，选择「Spark 灵光」。核对原文，可补充用途或勾选本条排除 AI，再保存到 Spark。AI 的授权、额度与项目建议由同一个 Spark 账号管理。打开桌面图标可查看收件箱、处理待确认建议，以及继续本机草稿。
+在浏览器、相册或其他应用分享文字、网页或图片时，选择「Spark 灵光」。可核对内容、补充用途或勾选本条排除 AI，再保存到 Spark。AI 的授权、额度与项目建议由同一个 Spark 账号管理。打开桌面图标可查看收件箱、处理待确认建议，以及继续本机草稿。
 
-## 在另一台机器构建
+## 构建与安装
 
-复制整个 `apps/android/`，或解压交付的源码包后进入 `android/`。此目录是独立 Gradle 工程，包含 Wrapper。可直接用 Android Studio 打开此目录，或按以下方式构建。
+Android v0.3.1（`versionCode = 4`）最低支持 Android 7.0（API 24），设备需安装可运行 Spark 网页的 Android System WebView。三个变体可以同机安装，各自保存登录状态与本机草稿。
 
-1. 准备 JDK 17、Android SDK Platform 35 和 SDK Build Tools 34.0.0。让 Android Studio 选择 SDK，或在命令行设置 `ANDROID_HOME`。首次构建需要能访问 Gradle 分发站点、Google Maven 与 Maven Central。[Android Gradle Plugin 兼容性](https://developer.android.com/build/releases/past-releases/agp-8-7-0-release-notes)
-2. 在包含 `gradlew` 的目录运行以下命令。Windows PowerShell 使用 `.\gradlew.bat :app:assembleDebug`。
+| 变体 | 包名 | 工作区与服务 |
+| --- | --- | --- |
+| `preview`（Spark 灵光体验版） | `cloud.stwqy.spark.preview` | 在 `https://spark.stwqy.cloud` 同源加载 APK 内匹配的 Web 工作区。登录与 API 请求走现网，图片按服务端签发的地址上传 |
+| `prod`（Spark 灵光） | `cloud.stwqy.spark` | 从 `https://spark.stwqy.cloud` 加载现网部署的远端网页和 API |
+| `dev`（Spark Dev） | `cloud.stwqy.spark.dev` | 加载开发站点，默认 `http://10.0.2.2:5173` |
 
-   ```sh
-   ./gradlew :app:assembleDebug
-   ```
+准备 JDK 17、Android SDK Platform 35 和 SDK Build Tools 34.0.0。用 Android Studio 打开 `apps/android/` 或设置 `JAVA_HOME` 和 `ANDROID_HOME`。首次构建需要访问 Gradle 分发站点、Google Maven 与 Maven Central。Windows PowerShell 将下列命令中的 `./gradlew` 换为 `.\gradlew.bat`。[Android Gradle Plugin 兼容性](https://developer.android.com/build/releases/past-releases/agp-8-7-0-release-notes)
 
-3. 产物为 `app/build/outputs/apk/debug/app-debug.apk`。打开手机的 USB 调试并连接后可安装。
+**体验版 release** 使用同一工作区中的 `apps/web/` 和 `apps/android/`。准备好 Node.js 与 npm 后，从仓库根目录执行以下命令。Gradle 用这份 Web 源码生成生产静态资源并打入 APK。
 
-   ```sh
-   adb install -r app/build/outputs/apk/debug/app-debug.apk
-   ```
+```sh
+cd apps/web
+npm ci
+cd ../android
+./gradlew :app:assemblePreviewRelease
+```
 
-最低支持 Android 7.0（API 24），手机需有可运行现有 Spark 网页的 Android System WebView。应用通过 HTTPS 访问内置的 Spark 站点，首次请在应用内登录。调试包可用于内测。正式签名可在 Android Studio 选择 **Build → Generate Signed App Bundle or APK**，签名文件和密码由发布者保管。
+默认产物为 `app/build/outputs/apk/preview/release/app-preview-release-unsigned.apk`，签名后即可安装。如需直接安装调试体验包，可在同一目录执行以下命令。安装后打开「Spark 灵光体验版」，使用现网测试账号登录。
+
+```sh
+./gradlew :app:assemblePreviewDebug
+adb install -r app/build/outputs/apk/preview/debug/app-preview-debug.apk
+```
+
+已拿到签名体验 APK 的用户可直接在手机上打开安装文件；如系统询问安装来源，仅对打开该文件的应用放行即可。无需卸载正式版。首次使用需在体验版内登录；原应用内尚未发送的草稿仍留在原应用。后续覆盖安装体验版须使用同一体验签名。
+
+**正式包及开发包** 可仅复制含 Wrapper 的 `apps/android/` 目录。在该目录运行 JVM 测试与构建。
+
+```sh
+./gradlew :app:testProdDebugUnitTest :app:assembleProdDebug :app:assembleDevDebug :app:assembleProdRelease
+adb install -r app/build/outputs/apk/dev/debug/app-dev-debug.apk
+```
+
+正式 release 输出到 `app/build/outputs/apk/prod/release/app-prod-release-unsigned.apk`。在 Android Studio 通过 **Build → Generate Signed App Bundle or APK** 签名，覆盖安装需包名与原签名一致，签名文件和密码由发布者保管。开发包可在 `local.properties` 中设置 `spark.dev.origin`，支持 HTTPS 或 `10.0.2.2`、`127.0.0.1`、`localhost` 上的 HTTP。[隔离部署说明](../../deploy/README.md)
+
+## 原生分享和本机草稿
+
+文字与网址通过 `ACTION_SEND` 的 `text/plain` 入口接收。图片通过 `ACTION_SEND` 或 `ACTION_SEND_MULTIPLE` 的 `image/*` 入口接收，可单独保存或附上文字。每条最多 9 张，每张最多 5 MiB，支持 JPEG、PNG、GIF 和 WebP。悬浮卡片和草稿编辑器可查看缩略图、单张上传状态、重试或移除图片。
+
+收到图文时，Spark 先保存正文和图片条目，再读取图片，单张最多等待 15 秒。原分享授权仍有效时可逐张重试。关闭分享卡时如有图片未导入，会显示缺图数量，可点「继续编辑」或「保留草稿并关闭」。稍后可在本机草稿对应的位置点「重新选择」，也可移除该条目。正文和其他已导入的图片会保留。
+
+断网时可存为待发送草稿。打开查看后仍排队，选择「暂停发送并编辑」可继续修改。恢复联网后，WorkManager 对当前已验证账号的草稿尝试续传。若设备限制后台读取登录状态，重新打开 Spark 会检查队列，也可在草稿箱单条重试。待确认草稿会核对原收藏 UUID，必要时重放原提交。图片副本保存在应用私有目录，收藏确认或删除草稿后清理。Android 7.1 及更新版本可长按应用图标打开本机草稿。v1 草稿库随首次打开迁移到 Room v2，保留草稿归属和冻结的收藏 UUID。
 
 ## 首次真机验收
 
-请使用专门的测试账号及合成材料。验证基础收藏时可勾选单条排除 AI。
+体验版需要在本包内登录现网账号，保存的收藏与图片会写入该账号。真机验收请使用专门的测试账号及合成材料。验证基础收藏时可勾选单条排除 AI。
 
 安装后可用一条命令打开分享编辑页。看到预填网址后，仍由你决定是否保存。
 
 ```sh
-adb shell am start -a android.intent.action.SEND -t text/plain --es android.intent.extra.TEXT https://example.com/spark-test -n cloud.stwqy.spark/.ShareActivity
+adb shell am start -a android.intent.action.SEND -t text/plain --es android.intent.extra.TEXT https://example.com/spark-test -p cloud.stwqy.spark.preview
 ```
 
-- 从浏览器分享一个带标题的网址，再从其他应用分享两段文字。分别补充用途并保存。打开收件箱，核对正文、链接与用途，每次分享应各产生一条收藏。
-- 在分享页编辑后断网，退出并重新打开本机草稿。恢复联网后用原账号继续保存。若发送后连接中断，重试同一草稿，检查收件箱只有一条对应记录。
+- 从浏览器分享一个带标题的网址，再从其他应用分享两段文字。检查悬浮卡片预填正文和网址，选择项目、标签并展开更多选项补充用途或标题。保存后应回到来源应用。打开收件箱核对文字、链接和归类。
+- 在分享页编辑后断网，从缓存选择项目并点「存为待发送草稿」。重新打开本机草稿，核对预览和待发送状态。恢复联网后使用原账号发送。若发送后连接中断，可在草稿箱重试，检查收件箱只有一条对应记录。
+- 从相册或截屏分享单张图片和多张图片，分别保存纯图和图文。检查缩略图、单图进度和移除操作，再在收件箱核对图片数量、顺序和正文。用超过 5 MiB 或损坏的合成图片验证拒绝提示。
+- 分享多图并在断网后存为草稿。重新打开应用、回到桌面并恢复联网，核对待发送状态和最终收藏。测试上传或提交时断网后的恢复，并核对收件箱只生成一条收藏。
 - 在未登录或会话过期时分享，完成登录并返回草稿。用两个测试账号切换，核对各自已绑定的草稿、收藏和待确认项目建议。
+- 在草稿箱用「记一条」新建草稿。打开后验证继续编辑，以及删除确认的取消和删除路径。
 - 用有既存建议的账号打开「待确认」，确认加入项目，再刷新查看决定是否保留。该页面沿用手机版网页的实时提示。
+- 关闭含未导入图片的分享卡，确认提示的数量，在草稿箱补选缺图并核对正文及其他图片。打开待发送草稿后返回，再进入并点「暂停发送并编辑」，核对两次操作后的队列状态。
+- 在工作区选择一张和多张相册图片，确认取消后可以再次选择。混选无效文件与有效图片时，核对已填的剩余名额和提示。在有 CSV 导入入口的页面核对系统文件选择。
+- 工作区打开菜单或图片预览后，用系统返回键或返回手势逐层关闭。编辑器含未保存的图片时选择留下，核对正文与图片仍可继续编辑。
+- 切换四套配色的深浅模式，查看状态栏与导航栏。断网打开页面后恢复网络，点击「重试」。
+- 在收藏详情下载 PNG 分享卡并打开系统分享。在设置导出 ZIP，检查下载目录中的文件。Android 7–9 使用系统文件选择器指定保存位置。
 
-此版接收 `ACTION_SEND` 的 `text/plain`。系统分享和本机草稿采用原生界面，登录、浏览和人工确认使用同源 WebView。图片、文件及系统后台推送留待后续版本。当前仅交付源码，首轮 Android 编译和手机端验收由打包环境完成。
+## v0.3.0 历史验证
+
+2026-11-22，67 项 JVM 测试及 `prodDebug`、`devDebug`、`prodRelease` 构建通过。API 35 模拟器使用合成图片和本地协议夹具验证了单图和多图分享、断网入队、强制停止并重开后的后台发送、逐张移除和本机媒体清理。使用相同的本地调试签名从 v0.1.0 覆盖安装至 v0.2.0，再升级到 v0.3.0，原有两条离线草稿均可打开。
+
+v0.3.1 已另行验证签名体验包在 Android 15 模拟器上的启动、系统多图分享、草稿重开与缺图补选。生产账号登录、真实附件上传、真机后台续传及正式签名覆盖安装仍待验收。[Android v0.3.1 验证记录](../../docs/releases/android-v0.3.md#android-v031-分享与草稿恢复)
