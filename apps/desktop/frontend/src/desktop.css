@@ -1743,3 +1743,23 @@ button.card:hover {
     grid-template-columns: 1fr;
   }
 }
+
+/* v0.14 local auto-saved edit drafts & save-as-new preview */
+.draft-status {
+  color: var(--sp-fg-soft);
+}
+.save-as-new-panel {
+  display: grid;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: var(--sp-radius-control);
+  border: 1px solid var(--sp-border-strong);
+  background: var(--sp-surface);
+}
+.edit-banner[data-state='draft'] {
+  border-color: var(--sp-border-strong);
+  background: var(--sp-surface-muted);
+}
+.pending-drafts-list button[data-state='draft'] small {
+  color: var(--sp-fg-soft);
+}

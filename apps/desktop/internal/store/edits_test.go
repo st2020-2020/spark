@@ -99,8 +99,8 @@ func TestSchemaV2ToV3MigrationPreservesExistingData(t *testing.T) {
 	defer st.Close()
 
 	var uv int
-	if err := st.db.QueryRow(`PRAGMA user_version`).Scan(&uv); err != nil || uv != 3 {
-		t.Fatalf("expected user_version=3, got %d (err=%v)", uv, err)
+	if err := st.db.QueryRow(`PRAGMA user_version`).Scan(&uv); err != nil || uv != 4 {
+		t.Fatalf("expected user_version=4, got %d (err=%v)", uv, err)
 	}
 	item, ok, err := st.GetOutboxItem("acc-a", "old-draft")
 	if err != nil || !ok || item.RawText != "v0.12 离线原稿" {

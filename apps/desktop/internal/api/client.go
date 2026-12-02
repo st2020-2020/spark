@@ -137,7 +137,7 @@ func (c *Client) doJSONWithHeaders(
 		return 0, nil, err
 	}
 	req.Header.Set("Accept", "application/json")
-	req.Header.Set("User-Agent", "SparkDesktop/0.13 (macOS)")
+	req.Header.Set("User-Agent", "SparkDesktop/0.14 (macOS)")
 	if reqBody != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}

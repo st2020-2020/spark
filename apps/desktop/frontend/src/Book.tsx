@@ -18,12 +18,14 @@ import {
 } from 'lucide-react';
 import {
   active,
+  editDraftTitle,
   editPhase,
   formatShortcut,
   message,
   pendingEditTitle,
   phase,
   type Choice,
+  type EditDraft,
   type Outbox,
   type PendingEdit,
   type Request,
@@ -159,6 +161,7 @@ function Journal({
   const [entries, cards] = useState<Summary[]>([]),
     [outbox, pending] = useState<Outbox[]>([]),
     [pendingEdits, setPendingEdits] = useState<PendingEdit[]>([]),
+    [editDrafts, setEditDrafts] = useState<EditDraft[]>([]),
     [projects, projectList] = useState<Choice[]>([]),
     [tags, tagList] = useState<Choice[]>([]);
   const [showScopeLogin, setShowScopeLogin] = useState(false);
@@ -169,6 +172,7 @@ function Journal({
     [offline, off] = useState(false),
     [cursor, next] = useState(''),
     [rev, update] = useState(0),
+    [draftRev, setDraftRev] = useState(0),
     [confirm, ask] = useState(''),
     [syncing, setSyncing] = useState(false),
     [working, work] = useState(false);
@@ -186,6 +190,7 @@ function Journal({
     const onFocus = () => {
       tick();
       pull();
+      setDraftRev((v) => v + 1);
     };
     const timer = setInterval(tick, 60000);
     window.addEventListener('focus', onFocus);
@@ -231,12 +236,14 @@ function Journal({
     (editCounts.scope_required ?? 0) +
     (editCounts.unsupported ?? 0) +
     (editCounts.needs_review ?? 0);
+  const draftCount = state.draft_count ?? editDrafts.length;
   const count =
     (state.counts.local_saved ?? 0) +
     (state.counts.syncing ?? 0) +
     (state.counts.auth_paused ?? 0) +
     (state.counts.needs_review ?? 0) +
-    editCount;
+    editCount +
+    draftCount;
   const dialog = useRef<HTMLDialogElement>(null);
   useLayoutEffect(() => {
     if (confirm) dialog.current?.showModal();
@@ -330,6 +337,17 @@ function Journal({
       });
     return () => c.abort();
   }, [req, rev]);
+  useEffect(() => {
+    const c = new AbortController();
+    req<EditDraft[]>('drafts', 'GET', undefined, c.signal)
+      .then((drafts) => {
+        if (!c.signal.aborted) {
+          setEditDrafts(Array.isArray(drafts) ? drafts : []);
+        }
+      })
+      .catch(() => {});
+    return () => c.abort();
+  }, [req, rev, draftRev, tab === 'outbox']);
   useEffect(() => {
     const c = new AbortController(),
       seq = ++serial.current;
@@ -753,6 +771,11 @@ function Journal({
                       refresh();
                       update((v) => v + 1);
                     }}
+                    onDraftChange={() => {
+                      refresh();
+                      setDraftRev((v) => v + 1);
+                    }}
+                    onOpenRecord={open}
                   />
                   {outbox.find((o) => o.id === detail)?.state ===
                     'needs_review' && (
@@ -966,7 +989,8 @@ function Journal({
                         <button key={o.id} onClick={() => open(o.id)}>
                           <span>
                             <strong>
-                              {o.raw_text ||
+                              {o.manual_title ||
+                                o.raw_text ||
                                 o.attachments?.[0]?.filename ||
                                 '随手记'}
                             </strong>
@@ -992,6 +1016,27 @@ function Journal({
                             <span>
                               <strong>{pendingEditTitle(pe)}</strong>
                               <small>{editPhase[pe.state]}</small>
+                            </span>
+                            <ChevronRight />
+                          </button>
+                        ))}
+                      </section>
+                    )}
+                  {(tab === 'outbox' || tab === 'inbox' || tab === 'all') &&
+                    editDrafts.length > 0 && (
+                      <section
+                        className="pending-list pending-drafts-list"
+                        aria-label="未提交草稿"
+                      >
+                        {editDrafts.map((d) => (
+                          <button
+                            key={d.collection_id}
+                            data-state="draft"
+                            onClick={() => open(d.collection_id)}
+                          >
+                            <span>
+                              <strong>{editDraftTitle(d)}</strong>
+                              <small>已暂存在本机（未提交）</small>
                             </span>
                             <ChevronRight />
                           </button>
@@ -1030,7 +1075,7 @@ function Journal({
                   {!visiblePending.length &&
                     !(
                       (tab === 'outbox' || tab === 'inbox' || tab === 'all') &&
-                      pendingEdits.length > 0
+                      (pendingEdits.length > 0 || editDrafts.length > 0)
                     ) &&
                     (tab === 'outbox' || !entries.length) && (
                       <div className="empty">

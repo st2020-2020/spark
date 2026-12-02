@@ -4,6 +4,7 @@ import {
   BookOpen,
   Check,
   Copy,
+  FilePlus2,
   KeyRound,
   Pencil,
   RotateCw,
@@ -11,15 +12,26 @@ import {
 } from 'lucide-react';
 import {
   collectionPlainText,
+  editDraftChangedFields,
+  editDraftCopyText,
   editPhase,
   message,
   pendingEditDraftText,
+  registerDraftFlushHandler,
   type CollectionDetail,
+  type EditDraft,
   type PendingEdit,
   type Request,
   type State,
 } from './bridge';
 import { Login, Notice } from './shared';
+
+function newDraftSessionID(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  return 'ds-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10);
+}
 
 function normalizeNewlines(text: string): string {
   return text.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
@@ -77,55 +89,206 @@ export function NoteEditor({
   id,
   collection,
   pendingEdit,
+  editDraft,
   plainEditable,
   onSaved,
   onCancel,
+  onDiscardDraft,
+  onDraftChanged,
 }: {
   req: Request;
   id: string;
   collection: CollectionDetail;
   pendingEdit?: PendingEdit;
+  editDraft?: EditDraft;
   plainEditable: boolean;
   onSaved: () => void;
   onCancel: () => void;
+  onDiscardDraft?: () => void;
+  onDraftChanged?: () => void;
 }) {
+  const draftSessionID = useRef<string>(newDraftSessionID());
+  const draftSeq = useRef(0);
+  const autosaveTimer = useRef<ReturnType<typeof setTimeout> | undefined>(
+    undefined,
+  );
+  const autosaveCtrl = useRef<AbortController | null>(null);
+  const closedByAction = useRef(false);
+  const touched = useRef(false);
+
   const [frozenBase] = useState(() => ({
     content_version:
-      pendingEdit?.base_content_version ?? collection.content_version ?? 0,
+      editDraft?.base_content_version ??
+      pendingEdit?.base_content_version ??
+      collection.content_version ??
+      0,
     resource_version:
-      pendingEdit?.base_resource_version ?? collection.resource_version ?? 0,
-    manual_title: pendingEdit
-      ? pendingEdit.base_manual_title
-      : (collection.manual_title ?? ''),
-    intent: pendingEdit ? pendingEdit.base_intent : (collection.intent ?? ''),
-    plain_text: pendingEdit
-      ? pendingEdit.base_plain_text
-      : collectionPlainText(collection),
-    original_url: collection.original_url ?? '',
-    has_attachments: (collection.attachments?.length ?? 0) > 0,
-    plain_editable: plainEditable,
+      editDraft?.base_resource_version ??
+      pendingEdit?.base_resource_version ??
+      collection.resource_version ??
+      0,
+    manual_title: editDraft
+      ? editDraft.base_manual_title
+      : pendingEdit
+        ? pendingEdit.base_manual_title
+        : (collection.manual_title ?? ''),
+    intent: editDraft
+      ? editDraft.base_intent
+      : pendingEdit
+        ? pendingEdit.base_intent
+        : (collection.intent ?? ''),
+    plain_text: editDraft
+      ? editDraft.base_plain_text
+      : pendingEdit
+        ? pendingEdit.base_plain_text
+        : collectionPlainText(collection),
+    original_url: editDraft?.base_original_url ?? collection.original_url ?? '',
+    has_attachments:
+      editDraft?.base_has_attachments ??
+      (collection.attachments?.length ?? 0) > 0,
+    plain_editable: editDraft ? editDraft.base_plain_editable : plainEditable,
+  }));
+
+  const [cleanValues] = useState(() => ({
+    title: pendingEdit?.has_manual_title
+      ? pendingEdit.manual_title
+      : frozenBase.manual_title,
+    intent: pendingEdit?.has_intent ? pendingEdit.intent : frozenBase.intent,
+    body: pendingEdit?.has_document
+      ? pendingEdit.plain_text
+      : frozenBase.plain_text,
   }));
 
   const [title, setTitle] = useState(() =>
-    pendingEdit?.has_manual_title
-      ? pendingEdit.manual_title
-      : (collection.manual_title ?? ''),
+    editDraft ? editDraft.manual_title : cleanValues.title,
   );
   const [intent, setIntent] = useState(() =>
-    pendingEdit?.has_intent ? pendingEdit.intent : (collection.intent ?? ''),
+    editDraft ? editDraft.intent : cleanValues.intent,
   );
   const [body, setBody] = useState(() =>
-    pendingEdit?.has_document
-      ? pendingEdit.plain_text
-      : collectionPlainText(collection),
+    editDraft && frozenBase.plain_editable
+      ? editDraft.plain_text
+      : cleanValues.body,
   );
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
+  const [hasLocalDraft, setHasLocalDraft] = useState(!!editDraft);
+  const hasLocalDraftRef = useRef(!!editDraft);
+  const [draftStatus, setDraftStatus] = useState<
+    'idle' | 'saving' | 'saved' | 'restored' | 'error'
+  >(editDraft ? 'restored' : 'idle');
   const ime = useRef(false);
+
+  const latestValues = useRef({ title, intent, body });
+  latestValues.current = { title, intent, body };
+
+  const hasChanges =
+    title !== cleanValues.title ||
+    intent !== cleanValues.intent ||
+    (frozenBase.plain_editable && body !== cleanValues.body);
+
+  async function flushDraft(vals = latestValues.current): Promise<boolean> {
+    if (closedByAction.current) return true;
+    clearTimeout(autosaveTimer.current);
+    autosaveCtrl.current?.abort();
+    const ctrl = new AbortController();
+    autosaveCtrl.current = ctrl;
+    const seq = ++draftSeq.current;
+    setDraftStatus('saving');
+    const payload: Record<string, unknown> = {
+      base_content_version: frozenBase.content_version,
+      base_resource_version: frozenBase.resource_version,
+      base_manual_title: frozenBase.manual_title,
+      base_intent: frozenBase.intent,
+      base_plain_text: frozenBase.plain_text,
+      base_original_url: frozenBase.original_url,
+      base_has_attachments: frozenBase.has_attachments,
+      base_plain_editable: frozenBase.plain_editable,
+      manual_title: vals.title,
+      intent: vals.intent,
+      draft_session_id: draftSessionID.current,
+      draft_seq: seq,
+    };
+    if (frozenBase.plain_editable) {
+      payload.plain_text = vals.body;
+    }
+    try {
+      const res = await req<{ saved?: boolean; stale?: boolean }>(
+        'collections/' + id + '/draft',
+        'PUT',
+        payload,
+        ctrl.signal,
+      );
+      if (ctrl.signal.aborted || closedByAction.current) return false;
+      if (res?.stale) return true;
+      const nowSaved = !!res?.saved;
+      const existenceChanged = nowSaved !== hasLocalDraftRef.current;
+      hasLocalDraftRef.current = nowSaved;
+      if (nowSaved) {
+        setHasLocalDraft(true);
+        setDraftStatus('saved');
+      } else {
+        setHasLocalDraft(false);
+        setDraftStatus('idle');
+      }
+      if (existenceChanged) {
+        onDraftChanged?.();
+      }
+      return true;
+    } catch {
+      if (!ctrl.signal.aborted && !closedByAction.current) {
+        setDraftStatus('error');
+      }
+      return false;
+    }
+  }
+
+  useEffect(() => {
+    if (!touched.current || closedByAction.current) return;
+    clearTimeout(autosaveTimer.current);
+    autosaveTimer.current = setTimeout(() => {
+      void flushDraft(latestValues.current);
+    }, 250);
+    return () => clearTimeout(autosaveTimer.current);
+  }, [title, intent, body]);
+
+  useEffect(() => {
+    const flushIfDirty = async () => {
+      if (closedByAction.current) return false;
+      if (!touched.current) return true;
+      const values = latestValues.current;
+      if (!(await flushDraft(values))) return false;
+      const latest = latestValues.current;
+      return values.title === latest.title && values.intent === latest.intent && values.body === latest.body;
+    };
+    const unregisterFlush = registerDraftFlushHandler(flushIfDirty);
+    const flushNow = () => {
+      void flushIfDirty();
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === 'hidden') flushNow();
+    };
+    window.addEventListener('pagehide', flushNow);
+    window.addEventListener('beforeunload', flushNow);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      unregisterFlush();
+      clearTimeout(autosaveTimer.current);
+      window.removeEventListener('pagehide', flushNow);
+      window.removeEventListener('beforeunload', flushNow);
+      document.removeEventListener('visibilitychange', onVisibility);
+      if (!closedByAction.current && touched.current) {
+        void flushDraft(latestValues.current);
+      }
+    };
+  }, []);
 
   async function save(e?: FormEvent) {
     e?.preventDefault();
     if (busy) return;
+    clearTimeout(autosaveTimer.current);
+    autosaveCtrl.current?.abort();
+    closedByAction.current = true;
     setBusy(true);
     setErr('');
     try {
@@ -138,6 +301,7 @@ export function NoteEditor({
         base_original_url: string;
         base_has_attachments: boolean;
         base_plain_editable: boolean;
+        draft_session_id: string;
         manual_title: string;
         intent: string;
         plain_text?: string;
@@ -150,6 +314,7 @@ export function NoteEditor({
         base_original_url: frozenBase.original_url,
         base_has_attachments: frozenBase.has_attachments,
         base_plain_editable: frozenBase.plain_editable,
+        draft_session_id: draftSessionID.current,
         manual_title: title,
         intent,
       };
@@ -159,18 +324,88 @@ export function NoteEditor({
       await req('collections/' + id, 'PATCH', payload);
       onSaved();
     } catch (error) {
+      closedByAction.current = false;
       setErr(message(error));
     } finally {
       setBusy(false);
     }
   }
 
+  async function closeKeepingDraft() {
+    if (busy) return;
+    if (touched.current) {
+      setBusy(true);
+      setErr('');
+      try {
+        const ok = await flushDraft(latestValues.current);
+        if (!ok) {
+          setErr('本机暂存失败，已保留当前输入，请重试或复制。');
+          return;
+        }
+      } finally {
+        setBusy(false);
+      }
+    }
+    closedByAction.current = true;
+    onCancel();
+  }
+
+  async function discardDraft() {
+    if (busy) return;
+    clearTimeout(autosaveTimer.current);
+    autosaveCtrl.current?.abort();
+    closedByAction.current = true;
+    setBusy(true);
+    setErr('');
+    try {
+      await req(
+        'collections/' +
+          id +
+          '/draft?session=' +
+          encodeURIComponent(draftSessionID.current),
+        'DELETE',
+      );
+      setHasLocalDraft(false);
+      if (onDiscardDraft) onDiscardDraft();
+      else onCancel();
+    } catch (error) {
+      closedByAction.current = false;
+      setErr(message(error));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const cloudAhead =
+    (collection.content_version ?? 0) > frozenBase.content_version &&
+    frozenBase.content_version > 0;
+
+  const statusText =
+    draftStatus === 'saving'
+      ? '正在暂存到本机…'
+      : draftStatus === 'saved'
+        ? '已暂存在本机（未提交）'
+        : draftStatus === 'restored'
+          ? '已恢复本机暂存草稿（未提交）'
+          : draftStatus === 'error'
+            ? '本机暂存失败，请保持页面并重试'
+            : '输入仅暂存在本机，点击「保存修改」才会提交到云端';
+
   return (
     <form className="edit-form" onSubmit={save} aria-label="编辑笔记">
       <div className="edit-form-head">
         <strong>编辑笔记</strong>
-        <small>仅同步本次修改的字段，原有链接、附件与项目归类保持不变</small>
+        <small className="draft-status" role="status">
+          {statusText}
+        </small>
       </div>
+      {cloudAhead && (
+        <p className="edit-banner-message">
+          云端已更新到 v{collection.content_version}（当前编辑基线 v
+          {frozenBase.content_version}
+          ），点击「保存修改」后将进入差异对照，不会直接覆盖云端新版本。
+        </p>
+      )}
       <label className="edit-field">
         <span>标题</span>
         <input
@@ -179,7 +414,13 @@ export function NoteEditor({
           value={title}
           placeholder="可选，留空可清除自定义标题"
           disabled={busy}
-          onChange={(e) => setTitle(e.target.value)}
+          onBlur={() => {
+            if (touched.current) void flushDraft(latestValues.current);
+          }}
+          onChange={(e) => {
+            touched.current = true;
+            setTitle(e.target.value);
+          }}
         />
       </label>
       <label className="edit-field">
@@ -190,7 +431,13 @@ export function NoteEditor({
           value={intent}
           placeholder="可选，留空可清除用途说明"
           disabled={busy}
-          onChange={(e) => setIntent(e.target.value)}
+          onBlur={() => {
+            if (touched.current) void flushDraft(latestValues.current);
+          }}
+          onChange={(e) => {
+            touched.current = true;
+            setIntent(e.target.value);
+          }}
         />
       </label>
       {frozenBase.plain_editable ? (
@@ -201,6 +448,9 @@ export function NoteEditor({
             rows={7}
             value={body}
             disabled={busy}
+            onBlur={() => {
+              if (touched.current) void flushDraft(latestValues.current);
+            }}
             onCompositionStart={() => {
               ime.current = true;
             }}
@@ -219,7 +469,10 @@ export function NoteEditor({
                 void save();
               }
             }}
-            onChange={(e) => setBody(e.target.value)}
+            onChange={(e) => {
+              touched.current = true;
+              setBody(e.target.value);
+            }}
           />
         </label>
       ) : (
@@ -261,14 +514,364 @@ export function NoteEditor({
             onError={setErr}
           />
         )}
-        <button type="button" disabled={busy} onClick={onCancel}>
-          取消
-        </button>
+        {hasChanges || hasLocalDraft ? (
+          <>
+            <button
+              type="button"
+              className="danger"
+              disabled={busy}
+              onClick={() => void discardDraft()}
+            >
+              舍弃草稿
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void closeKeepingDraft()}
+            >
+              收起（保留草稿）
+            </button>
+          </>
+        ) : (
+          <button type="button" disabled={busy} onClick={onCancel}>
+            取消
+          </button>
+        )}
         <button type="submit" className="primary" disabled={busy}>
           {busy ? '正在保存…' : '保存修改'}
         </button>
       </div>
     </form>
+  );
+}
+
+export function SaveAsNewPanel({
+  req,
+  id,
+  sourceKind,
+  actionKey,
+  expectedPendingUpdatedAt,
+  expectedDraftSessionID,
+  expectedDraftSeq,
+  initialTitle,
+  initialIntent,
+  initialBody,
+  onSavedAsNew,
+  onCancel,
+}: {
+  req: Request;
+  id: string;
+  sourceKind: 'pending_edit' | 'edit_draft';
+  actionKey: string;
+  expectedPendingUpdatedAt?: string;
+  expectedDraftSessionID?: string;
+  expectedDraftSeq?: number;
+  initialTitle: string;
+  initialIntent: string;
+  initialBody: string;
+  onSavedAsNew: (newOutboxID: string) => void;
+  onCancel: () => void;
+}) {
+  const [title, setTitle] = useState(initialTitle);
+  const [intent, setIntent] = useState(initialIntent);
+  const [body, setBody] = useState(initialBody);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const submitting = useRef(false);
+
+  const emptyBody = body.trim() === '';
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    if (submitting.current || busy || emptyBody) return;
+    submitting.current = true;
+    setBusy(true);
+    setErr('');
+    try {
+      const res = await req<{ item?: { id: string } }>(
+        'edits/' + id + '/save-as-new',
+        'POST',
+        {
+          source_kind: sourceKind,
+          action_key: actionKey,
+          expected_pending_updated_at: expectedPendingUpdatedAt || '',
+          expected_draft_session_id: expectedDraftSessionID || '',
+          expected_draft_seq: expectedDraftSeq || 0,
+          manual_title: title,
+          intent,
+          raw_text: body,
+        },
+      );
+      onSavedAsNew(res?.item?.id || '');
+    } catch (error) {
+      setErr(message(error));
+    } finally {
+      submitting.current = false;
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form
+      className="save-as-new-panel"
+      onSubmit={submit}
+      aria-label="另存为新笔记预览"
+    >
+      <strong>另存为新笔记（核对将保存的文字）</strong>
+      <p className="muted">
+        将通过本机发件箱创建一条全新纯文字笔记：默认仅填入你在本机实际修改的文字，不携带原笔记图片、附件、来源网址或原项目/标签归属，且默认排除 AI 整理。若正文中保留了链接，将按普通新建规则识别。
+      </p>
+      <label className="edit-field">
+        <span>新笔记标题</span>
+        <input
+          type="text"
+          aria-label="新笔记标题"
+          value={title}
+          placeholder="可选"
+          disabled={busy}
+          onChange={(e) => setTitle(e.target.value)}
+        />
+      </label>
+      <label className="edit-field">
+        <span>新笔记用途</span>
+        <input
+          type="text"
+          aria-label="新笔记用途"
+          value={intent}
+          placeholder="可选"
+          disabled={busy}
+          onChange={(e) => setIntent(e.target.value)}
+        />
+      </label>
+      <label className="edit-field">
+        <span>新笔记正文</span>
+        <textarea
+          aria-label="新笔记正文"
+          rows={6}
+          value={body}
+          placeholder="请确认或补写要保存的正文内容"
+          disabled={busy}
+          onChange={(e) => setBody(e.target.value)}
+        />
+      </label>
+      {emptyBody && (
+        <p className="edit-banner-message">
+          正文不能为空，请先在上方补写正文后再另存为新笔记，或直接复制本机改稿。
+        </p>
+      )}
+      <Notice text={err} />
+      <div className="edit-form-actions">
+        <button type="button" disabled={busy} onClick={onCancel}>
+          返回
+        </button>
+        <button
+          type="submit"
+          className="primary"
+          disabled={busy || emptyBody}
+        >
+          {busy ? '正在入队…' : '确认另存为新笔记'}
+        </button>
+      </div>
+    </form>
+  );
+}
+
+export function CollapsedDraftBanner({
+  req,
+  id,
+  draft,
+  onResumeEdit,
+  onDiscarded,
+}: {
+  req: Request;
+  id: string;
+  draft: EditDraft;
+  onResumeEdit: () => void;
+  onDiscarded: () => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const { hasTitle, hasIntent, hasBody } = editDraftChangedFields(draft);
+
+  async function discard() {
+    if (busy) return;
+    setBusy(true);
+    setErr('');
+    try {
+      await req('collections/' + id + '/draft', 'DELETE');
+      onDiscarded();
+    } catch (e) {
+      setErr(message(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section
+      className="edit-banner"
+      data-state="draft"
+      aria-label="未提交草稿状态"
+    >
+      <div className="edit-banner-head">
+        <span className="edit-badge">已暂存在本机（未提交）</span>
+        <small>基线 v{draft.base_content_version} · 不会自动联网提交</small>
+      </div>
+      <div className="draft-preview">
+        {hasTitle && (
+          <p>
+            <strong>草稿标题：</strong>
+            {emptyLabel(draft.manual_title, '（清空标题）')}
+          </p>
+        )}
+        {hasIntent && (
+          <p>
+            <strong>草稿用途：</strong>
+            {emptyLabel(draft.intent, '（清空用途）')}
+          </p>
+        )}
+        {hasBody && (
+          <div>
+            <strong>草稿正文：</strong>
+            <p className="multiline">{emptyLabel(draft.plain_text)}</p>
+          </div>
+        )}
+      </div>
+      <div className="edit-banner-actions">
+        <button type="button" className="primary" onClick={onResumeEdit}>
+          <Pencil />
+          继续编辑
+        </button>
+        <CopyDraftButton
+          req={req}
+          text={editDraftCopyText(draft)}
+          onError={setErr}
+        />
+        <button
+          type="button"
+          className="danger"
+          disabled={busy}
+          onClick={() => void discard()}
+        >
+          <Trash2 />
+          舍弃草稿
+        </button>
+      </div>
+      <Notice text={err} />
+    </section>
+  );
+}
+
+export function DeletedDraftPanel({
+  req,
+  id,
+  draft,
+  onDiscarded,
+  onSavedAsNew,
+}: {
+  req: Request;
+  id: string;
+  draft: EditDraft;
+  onDiscarded: () => void;
+  onSavedAsNew: (newOutboxID: string) => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const [showSaveAsNew, setShowSaveAsNew] = useState(false);
+  const { hasTitle, hasIntent, hasBody } = editDraftChangedFields(draft);
+
+  async function discard() {
+    if (busy) return;
+    setBusy(true);
+    setErr('');
+    try {
+      await req('collections/' + id + '/draft', 'DELETE');
+      onDiscarded();
+    } catch (e) {
+      setErr(message(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section
+      className="edit-banner"
+      data-state="deleted_conflict"
+      aria-label="未提交草稿已保留"
+    >
+      <div className="edit-banner-head">
+        <span className="edit-badge">
+          <AlertTriangle aria-hidden="true" />
+          云端原笔记已删除 · 未提交草稿已保留
+        </span>
+      </div>
+      <p className="muted">
+        原笔记已在云端移入回收站或永久删除，本机不会自动复活原件。你可以将下方本机文字另存为全新笔记，或复制后舍弃草稿。
+      </p>
+      <div className="draft-preview">
+        {hasTitle && (
+          <p>
+            <strong>本机标题：</strong>
+            {emptyLabel(draft.manual_title, '（清空标题）')}
+          </p>
+        )}
+        {hasIntent && (
+          <p>
+            <strong>本机用途：</strong>
+            {emptyLabel(draft.intent, '（清空用途）')}
+          </p>
+        )}
+        {hasBody && (
+          <div>
+            <strong>本机正文：</strong>
+            <p className="multiline">{emptyLabel(draft.plain_text)}</p>
+          </div>
+        )}
+      </div>
+      {showSaveAsNew ? (
+        <SaveAsNewPanel
+          req={req}
+          id={id}
+          sourceKind="edit_draft"
+          actionKey={`draft:${id}:${draft.draft_session_id}:${draft.draft_seq}`}
+          expectedDraftSessionID={draft.draft_session_id}
+          expectedDraftSeq={draft.draft_seq}
+          initialTitle={hasTitle ? draft.manual_title : ''}
+          initialIntent={hasIntent ? draft.intent : ''}
+          initialBody={hasBody ? draft.plain_text : ''}
+          onSavedAsNew={onSavedAsNew}
+          onCancel={() => setShowSaveAsNew(false)}
+        />
+      ) : (
+        <div className="edit-banner-actions">
+          <button
+            type="button"
+            className="primary"
+            disabled={busy}
+            onClick={() => setShowSaveAsNew(true)}
+          >
+            <FilePlus2 />
+            另存为新笔记
+          </button>
+          <CopyDraftButton
+            req={req}
+            text={editDraftCopyText(draft)}
+            onError={setErr}
+          />
+          <button
+            type="button"
+            className="danger"
+            disabled={busy}
+            onClick={() => void discard()}
+          >
+            <Trash2 />
+            舍弃草稿
+          </button>
+        </div>
+      )}
+      <Notice text={err} />
+    </section>
   );
 }
 
@@ -297,6 +900,7 @@ export function EditStatusPanel({
   onStartEdit,
   onResolved,
   onStateChange,
+  onSavedAsNew,
 }: {
   req: Request;
   id: string;
@@ -307,10 +911,12 @@ export function EditStatusPanel({
   onStartEdit: () => void;
   onResolved: () => void;
   onStateChange?: () => void;
+  onSavedAsNew?: (newOutboxID: string) => void;
 }) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   const [showReauth, setShowReauth] = useState(false);
+  const [showSaveAsNew, setShowSaveAsNew] = useState(false);
 
   const cloud = edit.cloud_snapshot;
   const cloudVersion = cloud?.content_version ?? 0;
@@ -712,7 +1318,7 @@ export function EditStatusPanel({
       {edit.state === 'deleted_conflict' && (
         <div className="deleted-draft">
           <p className="muted">
-            本机不会自动恢复云端已移入回收站或永久删除的笔记。你可以复制下方完整本机改稿，确认不需要后再放弃。
+            本机不会自动恢复云端已移入回收站或永久删除的笔记。你可以将本机修改另存为全新笔记，或复制下方本机改稿，确认不需要后再放弃。
           </p>
           <div className="draft-preview">
             {edit.has_manual_title && (
@@ -734,18 +1340,46 @@ export function EditStatusPanel({
               </div>
             )}
           </div>
-          <div className="edit-banner-actions">
-            <CopyDraftButton req={req} text={draftText} onError={setErr} />
-            <button
-              type="button"
-              className="danger"
-              disabled={busy}
-              onClick={() => resolve({ action: 'discard' })}
-            >
-              <Trash2 />
-              放弃本机改稿
-            </button>
-          </div>
+          {showSaveAsNew ? (
+            <SaveAsNewPanel
+              req={req}
+              id={id}
+              sourceKind="pending_edit"
+              actionKey={`pending:${id}:${edit.updated_at}`}
+              expectedPendingUpdatedAt={edit.updated_at}
+              initialTitle={edit.has_manual_title ? edit.manual_title : ''}
+              initialIntent={edit.has_intent ? edit.intent : ''}
+              initialBody={edit.has_document ? edit.plain_text : ''}
+              onSavedAsNew={(newID) => {
+                setShowSaveAsNew(false);
+                if (onSavedAsNew) onSavedAsNew(newID);
+                else onResolved();
+              }}
+              onCancel={() => setShowSaveAsNew(false)}
+            />
+          ) : (
+            <div className="edit-banner-actions">
+              <button
+                type="button"
+                className="primary"
+                disabled={busy}
+                onClick={() => setShowSaveAsNew(true)}
+              >
+                <FilePlus2 />
+                另存为新笔记
+              </button>
+              <CopyDraftButton req={req} text={draftText} onError={setErr} />
+              <button
+                type="button"
+                className="danger"
+                disabled={busy}
+                onClick={() => resolve({ action: 'discard' })}
+              >
+                <Trash2 />
+                放弃本机改稿
+              </button>
+            </div>
+          )}
         </div>
       )}
 
