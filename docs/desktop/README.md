@@ -6,7 +6,7 @@
 
 | 部分 | 当前状态 | 依据与说明 |
 | --- | --- | --- |
-| 桌面编辑草稿暂存与已删另存（v0.14-T03 / T04） | 已在同一隔离服务完成桌面联验 | 最终候选 `5cc48fe6`（`0.14.0` / 构建号 6，含 `830fead9` 节点上限保护），SQLite 原地迁移 `v3 → v4`，验证旧库补传、未点保存零 `PATCH`、原生 WKWebView 40ms 末字关窗/退出与写失败留窗、软删/彻底删除/离线另存幂等与 `ai_excluded=true` 及双账号隔离。详见[本轮结果](#2026-12-02-v014-桌面编辑草稿暂存与已删改稿另存)。 |
+| 桌面编辑草稿暂存与已删另存（v0.14-T03 / T04） | 已在同一隔离服务完成桌面联验 | 桌面版 `0.14.0`（构建号 6）支持 SQLite 原地迁移 `v3 → v4`，验证旧库补传、未点保存零 `PATCH`、原生 WKWebView 40ms 末字关窗/退出与写失败留窗、软删/彻底删除/离线另存幂等与 `ai_excluded=true` 及双账号隔离。详见[本轮结果](#2026-12-02-v014-桌面编辑草稿暂存与已删改稿另存)。 |
 | 服务端桌面会话与业务白名单（v0.8-T01） | 已合入主线，已完成隔离后端验证 | 固定候选 `f979ac1e3164a5845cf086e975848e10455f2144`（分支 `feat/v0.8.0-desktop-device-session`），显式迁移 `v18 → v19`，覆盖 5 分钟配对、30 天 `desktop` Bearer、白名单路由、双账号隔离、撤权与合成 OSS 三步上传 |
 | 桌面账号登录 | 客户端与服务端已在同一隔离环境验证 | 服务端 `d2686d8f` 增加 `POST /api/v1/desktop/login`，沿用 v19 和原有设备会话。在线首次登录依赖此接口。 |
 | Web `/desktop/pair` 授权页与设备管理（v0.8-T02） | 已合入主线，已完成前端测试与类型生成 | 同上固定候选 `f979ac1e3164a5845cf086e975848e10455f2144`，页面支持 `#challenge=` 片段解析、4+4 比对码展示、固定设备名「Spark macOS 桌面端」与设置页单独撤销 |
@@ -80,18 +80,18 @@ export SPARK_DESKTOP_API_URL="${SPARK_TEST_ORIGIN:?请指定当轮隔离栈地�
 
 ### 2026-12-02 v0.14 桌面编辑草稿暂存与已删改稿另存
 
-最终桌面候选提交 `5cc48fe6`（版本 `0.14.0`、`CFBundleVersion=6`，包含 `53f1f06b` 核心实现、`830fead9` 另存文档 10,000 节点上限保护及 `5cc48fe6` 关窗/退出落盘确认），与同隔离回环栈（schema v20，API/Web `b198a734` → `5cc48fe6` 含 `9c89e099`）使用两个普通合成账号完成端到端联验。产物为 `apps/desktop/build/v0.14.0/Spark.app`（`arm64`，`codesign --verify --deep --strict` 通过）。
+桌面版 `0.14.0`（构建号 6）在同一套隔离 Web、API 和 PostgreSQL v20 上用两个普通合成账号完成联验。桌面包为 `apps/desktop/build/v0.14.0/Spark.app`，Apple Silicon 构建通过严格签名校验。
 
 | 场景 | 实测结果 |
 | --- | --- |
 | v0.13.1 旧库原地升级与补传 | 由 `3eb739a0` 基线留存的 v3 SQLite（含 `mac_legacy` `pending/ever_sent=1/base=1`、308 字节冻结请求）原地升级至 `user_version=4`，建出 `edit_drafts`、`edit_draft_fences`、`edit_save_as_new_receipts`。原未确认改稿补传成功，`pending_edits` 清零；部署侧独立核对 PG 为 v2 且恰含创建与补传 2 条修订。 |
 | 自动暂存、零误提交与零扇出 | 在线连续编辑 `mac_local_draft` 确认仅写本机 `PUT .../draft`、零云端 `PATCH` 且无 `collections/page` 远端扇出；重开恢复后仍为云端 v1（1 份初始修订），仅在明确点击「保存修改」后推进至 v2 并清空本机草稿。 |
 | 250ms 末字关窗/退出与写失败留窗 | 在独立 Wails v3 / WKWebView 宿主中实测 `mac_local_draft`：注入一次 `PUT .../draft` 500 并在末字输入后 40ms（< 250ms 防抖）触发 `WindowClosing`，收到 `flush-failed` 后保留窗口与当前输入并提示错误；清除故障后 40ms 内重试关窗收到 `flush-done` 并落盘末字；重开自动恢复该末字，再输入末字并于 40ms 内触发 `app.Quit()`（`ShouldQuit`）确认落盘后正常退出，重启读回一致。 |
-| 软删/彻底删除在线另存与边界保护 | `mac_soft` 软删后另存：先用 5,001 行触发 `422` 节点超限且保留原草稿；随后双击确认与原 `action_key` 重放均返回 `200 replayed=true` 同 UUID（`b4b605a2`），仅建 1 条副本。`mac_purge` 永久清除后另存：仅改标题草稿的预览初始正文为空、按钮禁用、直发空正文返回 `422` 且保留原草稿；补写确认正文后生成唯一副本（`3898fb5e`）。部署侧独立核对两副本在 PG 均为 A 的 v1/1 份修订、精确两段与首尾空格、`ai_excluded=true`、零附件/项目/标签，B 读为 `404`。 |
+| 软删/彻底删除在线另存与边界保护 | `mac_soft` 软删后另存：先用 5,001 行触发 `422` 节点超限且保留原草稿；随后双击确认并用原操作键重试，均指向同一份副本。`mac_purge` 永久清除后另存：仅改标题草稿的预览初始正文为空、按钮禁用、直发空正文返回 `422` 且保留原草稿；补写确认正文后生成唯一副本（`3898fb5e`）。部署侧独立核对两副本在 PG 均为 A 的 v1/1 份修订、精确两段与首尾空格、`ai_excluded=true`、零附件/项目/标签，B 读为 `404`。 |
 | 离线另存、冷重启补传与跨账号隔离 | `mac_offline_copy` 软删后进入 `deleted_conflict`；停止 API 后离线另存原子消费 `pending_edits` 并写入 `outbox_items`（`115a640a`，`local_saved`、`ai_excluded=1`、冻结请求），冷重启仍保留；恢复 API 后自动补传，PG 独立核对仅 1 条 v1 副本、空段空格吻合、`ai_excluded=true`、零归属/附件。在含 A 活动草稿的同一 SQLite 上切换账号 B：`draft_count=0`、`drafts/edits/outbox` 均为空、携旧 A 头 `PUT .../draft` 返回 `409`、B 读 A 笔记及三条副本均为 `404`、B 读自身笔记 `200`。 |
 | 自动化验证 | `apps/desktop/frontend`：`npm run typecheck`、`npm run test`（38/38 通过）、`npm run build`；`apps/desktop`：`go vet ./...`、`go test -race -count=1 ./...`（8/8 包全绿）。 |
 
-**实机与测试入口区分。** 未修改的已签名 `5cc48fe6` Apple Silicon `Spark.app` 通过 `codesign --verify --deep --strict`，并以独立临时目录与隔离回环地址完成启动冒烟（进程存活、新建 v4 SQLite、`SIGTERM` 正常退出 0，无残留隔离钥匙串项）。40ms 末字关窗/正常退出与受控 500 写失败留窗验证运行在同源码 `5cc48fe6` 的独立 Wails v3 / WKWebView 原生窗口宿主上，错误对话框分支按默认「返回手帐」路径自动放行留窗（未人工点击原生 NSAlert 按钮）。在线/离线另存与跨账号隔离验证通过同提交 Go `gui.Host`、`syncer.Engine`、生产 `frontend/dist` 与独立无痕浏览器驱动，使用 `0600` 合成会话文件。所有临时 QA 构建目录、会话文件、后台进程与浏览器标签均已清理；人工点击原生提示弹窗、跨签名钥匙串无提示继承及 Developer ID 公证分发仍属人工真机/发布阶段项。
+**实机与测试入口区分。** 已签名的标准 Apple Silicon `Spark.app` 通过 `codesign --verify --deep --strict`，并以独立临时目录与隔离回环地址完成启动冒烟（进程存活、新建 v4 SQLite、`SIGTERM` 正常退出 0，无残留隔离钥匙串项）。40ms 末字关窗/正常退出与受控 500 写失败留窗验证运行在同版源码的独立 Wails v3 / WKWebView 原生窗口宿主上，错误对话框分支按默认「返回手帐」路径自动放行留窗（未人工点击原生 NSAlert 按钮）。在线/离线另存与跨账号隔离验证通过同提交 Go `gui.Host`、`syncer.Engine`、生产 `frontend/dist` 与独立无痕浏览器驱动，使用 `0600` 合成会话文件。所有临时 QA 构建目录、会话文件、后台进程与浏览器标签均已清理；人工点击原生提示弹窗、跨签名钥匙串无提示继承及 Developer ID 公证分发仍属人工真机/发布阶段项。
 
 ### 2026-12-02 v0.13 桌面离线编辑
 
