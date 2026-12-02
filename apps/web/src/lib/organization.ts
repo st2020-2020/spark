@@ -72,6 +72,45 @@ export function stageStatusLabel(status: Stage['status']): string {
   return labels[status] ?? status;
 }
 
+export const partialWebArchiveDescription = '已保留通过校验的整理结果，部分候选内容已跳过。';
+
+export function hasPartialWebArchive(organization: Organization): boolean {
+  return organization.status === 'partial' && organization.error_code === 'web_archive_fields_discarded';
+}
+
+export function webArchiveStageReason(stage: Stage): string | undefined {
+  if (stage.name !== 'generate') return;
+  switch (stage.error_code) {
+    case 'web_archive_invalid_provider_response':
+    case 'web_archive_invalid_json':
+    case 'web_archive_unexpected_field':
+      return '返回内容的格式未通过校验';
+    case 'web_archive_invalid_title':
+      return '标题未通过校验';
+    case 'web_archive_invalid_summary':
+      return '摘要未通过校验';
+    case 'web_archive_invalid_candidate_lists':
+      return '候选列表格式未通过校验';
+    case 'web_archive_invalid_tag_list':
+    case 'web_archive_invalid_tag_candidate':
+    case 'web_archive_unsupported_tag':
+    case 'web_archive_duplicate_tag':
+      return '标签候选未通过校验';
+    case 'web_archive_invalid_tag_evidence':
+      return '标签依据未通过校验';
+    case 'web_archive_invalid_project_evidence':
+    case 'web_archive_invalid_topic_evidence':
+      return '项目归类依据不足';
+    case 'web_archive_ambiguous_filing':
+    case 'web_archive_invalid_project_candidate':
+    case 'web_archive_project_not_offered':
+    case 'web_archive_invalid_topic_candidate':
+      return '项目候选未通过校验';
+    default:
+      return undefined;
+  }
+}
+
 export function evidenceSourceLabel(sourceId: string, attachments?: Collection['attachments']): string {
   const normalized = sourceId.trim().toLowerCase();
   const image = /^(image_text|image_description):([^:]+)$/.exec(normalized);
@@ -322,6 +361,17 @@ export function classifyOrganizationDisplay(params: {
   }
 
   if (organization.status === 'partial') {
+    if (hasPartialWebArchive(organization)) {
+      return {
+        kind: 'partial',
+        badgeLabel: '部分完成',
+        pillTone: 'warning',
+        description: partialWebArchiveDescription,
+        canTrigger: false,
+        triggerLabel: '重新整理',
+        noProjectSuggestion: !hasSuggestedOrEffective,
+      };
+    }
     if (errCode === 'project_changed' || errCode === 'invalid_topic_candidate') {
       return {
         kind: 'partial',
@@ -610,6 +660,20 @@ export function classifyCollectionFiling(params: {
       suggestedProjects,
       rejectedProjects,
       nextStep: { kind: 'none', label: '' },
+    };
+  }
+
+  if (hasPartialWebArchive(organization)) {
+    return {
+      outcome: 'pending_action',
+      badgeLabel: '仍待归类',
+      pillTone: 'default',
+      headline: '暂无匹配项目',
+      reason: '本次网页整理已部分完成，你仍可手动归入项目。',
+      effectiveProjects,
+      suggestedProjects,
+      rejectedProjects,
+      nextStep: manualStep,
     };
   }
 
