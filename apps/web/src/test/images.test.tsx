@@ -395,18 +395,104 @@ describe('v0.3-T04 multi-image upload & presentation', () => {
     await ui.upload(screen.getByLabelText('选择新增图片'), makeImageFile('草图.png'));
     await waitForUploadReady('草图.png');
     await ui.click(screen.getByRole('button', { name: '保存修改' }));
-    await screen.findByRole('alert');
-    await ui.click(screen.getByRole('button', { name: '保存修改' }));
-    const confirm = await screen.findByRole('button', { name: /按以上选择保存（云端 v2/ });
-    expect(await screen.findByText(/这张图片已经绑定/)).toBeVisible();
-    expect(confirm).toBeDisabled();
-    expect(screen.getByRole('region', { name: '云端已有图片和顺序' })).toHaveTextContent('草图.png');
-    await ui.click(screen.getByRole('radio', { name: '舍弃新增图片' }));
-    await ui.click(confirm);
+    await screen.findByText('图片已保存');
     await screen.findByRole('button', { name: '编辑' });
-    expect(write.mock.calls.at(-1)?.[1]).toEqual({ base_content_version: 2 });
+    expect(write).toHaveBeenCalledTimes(1);
     expect((await api.getCollection(note.id)).attachments.map(a => a.filename)).toEqual(['草图.png']);
     expect(put).toHaveBeenCalledTimes(1);
+  });
+
+  it('reads the latest detail before retrying an unacknowledged image write after the read also failed', async () => {
+    const ui = userEvent.setup();
+    const api = createTestAdapter();
+    await api.login({ email: 'admin@spark.local', password: 'SparkAdmin1234!' });
+    const note = await api.createCollection({ id: crypto.randomUUID(), document: EMPTY_DOCUMENT,
+      original_url: 'https://example.test/lost', intent: '', upload_ids: [], project_ids: [], tag_ids: [] }, 'seed');
+    const save = api.updateCollection.bind(api);
+    const get = vi.spyOn(api, 'getCollection');
+    const write = vi.spyOn(api, 'updateCollection').mockImplementationOnce(async (id, patch) => {
+      await save(id, patch);
+      get.mockRejectedValueOnce(new TypeError('Offline'));
+      throw new TypeError('NetworkError');
+    });
+    const put = vi.spyOn(api, 'uploadFileBytes');
+    renderWithAdapter(['/collections/' + note.id], api);
+    await ui.click(await screen.findByRole('button', { name: '编辑' }));
+    await ui.upload(screen.getByLabelText('选择新增图片'), makeImageFile('往返.png'));
+    await waitForUploadReady('往返.png');
+    await ui.click(screen.getByRole('button', { name: '保存修改' }));
+    await screen.findByText(/暂时无法核对云端版本/);
+    await ui.click(screen.getByRole('button', { name: '保存修改' }));
+    await screen.findByText('图片已保存');
+    expect(write).toHaveBeenCalledTimes(1);
+    expect(put).toHaveBeenCalledTimes(1);
+    expect((await api.getCollection(note.id)).content_version).toBe(2);
+  });
+
+  it('recovers a mixed same-name draft after reload while keeping independent text and attachment order', async () => {
+    const ui = userEvent.setup();
+    const api = createTestAdapter();
+    const { user } = await api.login({ email: 'admin@spark.local', password: 'SparkAdmin1234!' });
+    const note = await api.createCollection({ id: crypto.randomUUID(), document: EMPTY_DOCUMENT,
+      original_url: 'https://example.test/mixed', intent: '原用途', upload_ids: [], project_ids: [], tag_ids: [] }, 'seed');
+    const path = '/collections/' + note.id;
+    const { unmount } = renderWithAdapter([path], api);
+    await ui.click(await screen.findByRole('button', { name: '编辑' }));
+    fireEvent.change(screen.getByLabelText('用途说明'), { target: { value: '本地用途' } });
+    const put = vi.spyOn(api, 'uploadFileBytes');
+    await ui.upload(screen.getByLabelText('选择新增图片'), [makeImageFile('同名.png'), makeImageFile('同名.png')]);
+    await waitFor(() => expect(screen.getAllByText(/已就绪/)).toHaveLength(2));
+    const key = 'spark:draft:v1:' + user.id + ':edit:' + note.id;
+    const [first, second] = JSON.parse(localStorage.getItem(key)!).images.map((item: {uploadId: string}) => item.uploadId);
+    unmount();
+    const saved = await api.updateCollection(note.id, { base_content_version: 1, intent: '云端用途', upload_ids: [second] });
+    const write = vi.spyOn(api, 'updateCollection');
+    renderWithAdapter([path], api);
+    await ui.click(await screen.findByRole('button', { name: '编辑' }));
+    await screen.findByText('图片已保存：同名.png');
+    expect(within(screen.getByRole('region', { name: '本地新增图片' })).getAllByRole('listitem')).toHaveLength(1);
+    const confirm = screen.getByRole('button', { name: /按以上选择保存（云端 v2/ });
+    expect(confirm).toBeDisabled();
+    await ui.click(screen.getByRole('radio', { name: '保留云端用途' }));
+    await ui.click(confirm);
+    await screen.findByRole('button', { name: '编辑' });
+    expect(write.mock.calls[0][1]).toEqual({ base_content_version: 2, upload_ids: [first] });
+    const final = await api.getCollection(note.id);
+    expect(final.intent).toBe('云端用途');
+    expect(final.attachments.map(a => a.upload_id)).toEqual([second, first]);
+    expect(final.attachments[0].id).toBe(saved.attachments[0].id);
+    expect(put).toHaveBeenCalledTimes(2);
+  });
+
+  it.each(['missing identity', 'another note', 'removed'])('keeps an attached upload unconfirmed on conflict: %s', async mode => {
+    const ui = userEvent.setup();
+    const api = createTestAdapter();
+    const { user } = await api.login({ email: 'admin@spark.local', password: 'SparkAdmin1234!' });
+    const noteInput = { document: EMPTY_DOCUMENT, original_url: 'https://example.test/photo', intent: '',
+      upload_ids: [], project_ids: [], tag_ids: [] };
+    const note = await api.createCollection({ ...noteInput, id: crypto.randomUUID() }, 'note');
+    const other = await api.createCollection({ ...noteInput, id: crypto.randomUUID() }, 'other');
+    renderWithAdapter(['/collections/' + note.id], api);
+    await ui.click(await screen.findByRole('button', { name: '编辑' }));
+    await ui.upload(screen.getByLabelText('选择新增图片'), makeImageFile('同名.png'));
+    await waitForUploadReady('同名.png');
+    const [image] = JSON.parse(localStorage.getItem('spark:draft:v1:' + user.id + ':edit:' + note.id)!).images;
+    await api.updateCollection(mode === 'another note' ? other.id : note.id, { base_content_version: 1, upload_ids: [image.uploadId] });
+    if (mode === 'removed') await api.updateCollection(note.id, { base_content_version: 2, attachment_ids: [] });
+    if (mode === 'another note') await api.updateCollection(note.id, { base_content_version: 1, intent: '云端用途' });
+    if (mode === 'missing identity') {
+      const get = api.getCollection.bind(api);
+      vi.spyOn(api, 'getCollection').mockImplementation(async id => {
+        const result = await get(id);
+        return { ...result, attachments: result.attachments.map(({ upload_id: _, ...a }) => a) };
+      });
+    }
+    await ui.click(screen.getByRole('button', { name: '保存修改' }));
+    await screen.findByText(/这张图片已经绑定/);
+    expect(screen.queryByText(/图片已保存/)).toBeNull();
+    expect(screen.getByRole('button', { name: /按以上选择保存/ })).toBeDisabled();
+    expect(screen.getByRole('radio', { name: '舍弃新增图片' })).toBeVisible();
+    expect((await api.getCollection(note.id)).attachments).toHaveLength(mode === 'missing identity' ? 1 : 0);
   });
 
   it('isolates pending uploads and upload/attachment ownership across accounts', async () => {

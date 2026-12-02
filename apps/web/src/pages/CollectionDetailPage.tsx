@@ -1,4 +1,4 @@
-import { compareEdit, contentOf, draftFromCollection, editPatch, type EditChoices, type EditDraft } from '../lib/collectionEdit';
+import { compareEdit, contentOf, draftFromCollection, editPatch, reconcileEditImages, type EditChoices, type EditDraft } from '../lib/collectionEdit';
 import { EditConflictFields } from '../components/EditConflictFields';
 import { MoreProjectChoices, useProjectChoices } from '../components/ProjectChoices';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -170,6 +170,8 @@ export function CollectionDetailPage() {
   const [sharing, setSharing] = useState(false);
   const [isEditing, setIsEditing] = useState(false);
   const [editDraft, setEditDraft] = useState<EditDraft | null>(null);
+  const verifyImageWrite = useRef(false);
+  const openingImageDraft = useRef(false);
   const [editError, setEditError] = useState<string | null>(null);
   const [conflictServerDoc, setConflictServerDoc] = useState<Collection | null>(null);
   const conflictHeadingRef = useRef<HTMLHeadingElement>(null);
@@ -606,13 +608,64 @@ export function CollectionDetailPage() {
     if (!result.ok) setEditError(result.error ?? '本地草稿未保存，请复制内容后再离开。');
   }, [userId, editDraftScope, isEditing, editDraft, editImages]);
 
-  const startEditing = (col: Collection) => {
+  const ownsEdit = (session: AuthSessionSnapshot) =>
+    mountedRef.current && activeCollectionIdRef.current === id && isSameAuthSession(session);
+
+  const finishEdit = (updated: Collection, message: string) => {
+    verifyImageWrite.current = false;
+    editUploader.clearAll();
+    queryClient.setQueryData(['collection', id], updated);
+    setIsEditing(false);
+    setEditDraft(null);
+    setConflictServerDoc(null);
+    setEditError(null);
+    removeDraft(userId, editDraftScope);
+    pushToast({ message });
+    void queryClient.invalidateQueries({ queryKey: ['tags'] });
+    void queryClient.invalidateQueries({ queryKey: ['collections'] });
+    void queryClient.invalidateQueries({ queryKey: ['collection-extractions', id] });
+    void queryClient.invalidateQueries({ queryKey: ['projects'] });
+    void queryClient.invalidateQueries({ queryKey: ['project'] });
+    void queryClient.invalidateQueries({ queryKey: ['project-collections'] });
+  };
+
+  const startEditing = async (col: Collection) => {
+    if (openingImageDraft.current) return;
     const restored = loadDraft<EditDraft>(userId, editDraftScope);
     if (restored.error) { pushToast({ message: restored.error, tone: 'error' }); return; }
+    verifyImageWrite.current = false;
+    const stored = restored.data;
+    const session = captureAuthSession();
+    let checkedImages = false;
+    if (stored?.images?.length || stored?.savedUploadIds?.length) {
+      openingImageDraft.current = true;
+      try {
+        col = await api.getCollection(id);
+        if (!ownsEdit(session) || col.id !== id) return;
+        queryClient.setQueryData(['collection', id], col);
+        if (col.deleted_at) return;
+        checkedImages = true;
+      } catch (err) {
+        if (!ownsEdit(session)) return;
+        if (err instanceof ApiError && [401, 403, 404, 410].includes(err.status)) {
+          setEditError(getFriendlyErrorMessage(err));
+          pushToast({ message: getFriendlyErrorMessage(err), tone: 'error' });
+          return;
+        }
+        verifyImageWrite.current = true;
+      } finally {
+        openingImageDraft.current = false;
+      }
+    }
     const fresh = draftFromCollection(col);
-    const draft = restored.data ? { ...restored.data,
+    let draft = restored.data ? { ...restored.data,
       base: restored.data.base ?? (restored.data.baseContentVersion === col.content_version ? fresh.base : undefined),
     } : fresh;
+    if (checkedImages) {
+      const result = reconcileEditImages(draft, draft.images ?? [], col);
+      if (result.complete) { finishEdit(col, '图片已保存'); return; }
+      draft = result.draft;
+    }
     editUploader.restoreDraftImages(draft.images);
     setEditDraft(draft);
     setEditChoices({});
@@ -657,15 +710,40 @@ export function CollectionDetailPage() {
     );
   }, [editDraft]);
 
+  const showEditComparison = (latest: Collection, draft: EditDraft) => {
+    queryClient.setQueryData(['collection', id], latest);
+    const result = reconcileEditImages(draft, editImages, latest);
+    verifyImageWrite.current = false;
+    if (result.complete) {
+      finishEdit(latest, '图片已保存');
+      return;
+    }
+    editUploader.recheckReadyUploads(result.savedUploadIds);
+    setEditDraft(result.draft);
+    setEditChoices({});
+    setConflictServerDoc(latest);
+    setEditError(null);
+  };
+
   const saveEditMutation = useMutation({
     mutationFn: async ({ session, overrideBaseVersion }: { session: AuthSessionSnapshot; overrideBaseVersion?: number }) => {
       const checkOwner = () => {
-        if (!mountedRef.current || !isSameAuthSession(session)) throw new DOMException('会话已更改', 'AbortError');
+        if (!ownsEdit(session)) throw new DOMException('会话已更改', 'AbortError');
       };
       checkOwner();
       if (!editDraft || !collection) throw new Error('编辑状态不可用');
       const conflict = overrideBaseVersion !== undefined ? conflictServerDoc : null;
       if (overrideBaseVersion !== undefined && conflict?.content_version !== overrideBaseVersion) throw new Error('请重新核对云端版本。');
+      if (verifyImageWrite.current) {
+        const latest = await api.getCollection(id);
+        checkOwner();
+        if (latest.id !== id || latest.deleted_at) throw new Error('无法核对当前收藏，本地草稿已保留。');
+        if (latest.content_version !== (overrideBaseVersion ?? editDraft.baseContentVersion)) {
+          showEditComparison(latest, editDraft);
+          return null;
+        }
+        verifyImageWrite.current = false;
+      }
       const reference = conflict ? contentOf(conflict) : editDraft.base ?? contentOf(collection);
       const rows = compareEdit(editDraft, reference, conflict ? editChoices : {}, editImages);
       if (rows.some(row => row.selectable && !row.choice)) throw new Error('请先选择要保留的字段。');
@@ -685,9 +763,11 @@ export function CollectionDetailPage() {
       if (imageCount > MAX_ATTACHMENTS_PER_COLLECTION) throw new Error(`合并后最多保留 ${MAX_ATTACHMENTS_PER_COLLECTION} 张图片，请重新选择。`);
 
       const additions = editDraft.additions ?? [];
+      verifyImageWrite.current = !!patch.upload_ids?.length;
       let saved = !conflict && Object.keys(patch).length === 1 && additions.length ? collection :
         await api.updateCollection(collection.id, patch);
       checkOwner();
+      verifyImageWrite.current = false;
       if (!additions.length) return saved;
       let remaining = additions;
       let version = editDraft.baseDecisionVersion ?? collection.decision_version;
@@ -717,33 +797,27 @@ export function CollectionDetailPage() {
       return saved;
     },
     onSuccess: (updated, { session }) => {
-      if (!mountedRef.current || !isSameAuthSession(session)) return;
-      editUploader.clearAll();
-      queryClient.setQueryData(['collection', id], updated);
-      setIsEditing(false);
-      setEditDraft(null);
-      setConflictServerDoc(null);
-      setEditError(null);
-      removeDraft(userId, editDraftScope);
-      pushToast({ message: '已保存修改' });
-      void queryClient.invalidateQueries({ queryKey: ['tags'] });
-      void queryClient.invalidateQueries({ queryKey: ['collections'] });
-      void queryClient.invalidateQueries({ queryKey: ['collection-extractions', id] });
-      void queryClient.invalidateQueries({ queryKey: ['projects'] });
-      void queryClient.invalidateQueries({ queryKey: ['project'] });
-      void queryClient.invalidateQueries({ queryKey: ['project-collections'] });
+      if (updated && ownsEdit(session)) finishEdit(updated, '已保存修改');
     },
-    onError: async (err, { session }) => {
-      if (!mountedRef.current || !isSameAuthSession(session)) return;
+    onError: async (err, { session, overrideBaseVersion }) => {
+      if (!ownsEdit(session) || !editDraft) return;
       setEditError(getFriendlyErrorMessage(err));
-      if (isApiErrorCode(err, 'content_conflict')) {
-        const latest = await collectionQuery.refetch();
-        if (!mountedRef.current || !isSameAuthSession(session)) return;
-        if (latest.isSuccess) {
-          editUploader.recheckReadyUploads();
-          setEditChoices({});
-          setConflictServerDoc(latest.data);
-        } else setEditError('服务器版本读取失败。本地草稿已保留，可重新进入编辑获取最新版本。');
+      const stale = isApiErrorCode(err, 'content_conflict');
+      if (err instanceof ApiError && err.status >= 400 && err.status < 500) verifyImageWrite.current = false;
+      if (!stale && !verifyImageWrite.current) return;
+      try {
+        const latest = await api.getCollection(id);
+        if (!ownsEdit(session) || latest.id !== id || latest.deleted_at) return;
+        if (latest.content_version !== (overrideBaseVersion ?? editDraft.baseContentVersion)) {
+          showEditComparison(latest, editDraft);
+        } else {
+          verifyImageWrite.current = false;
+        }
+      } catch {
+        if (ownsEdit(session)) {
+          verifyImageWrite.current = true;
+          setEditError('暂时无法核对云端版本，草稿已保留。恢复连接后可再次保存。');
+        }
       }
     },
   });
@@ -1613,6 +1687,8 @@ export function CollectionDetailPage() {
                   <h2 ref={conflictHeadingRef} tabIndex={-1} className="sp-conflict-title">
                     检测到内容版本冲突（服务器已更新至 v{conflictServerDoc.content_version}）
                   </h2>
+                  {conflictServerDoc.attachments.filter(a => a.upload_id && editDraft.savedUploadIds?.includes(a.upload_id)).map(a =>
+                    <p key={a.id} className="sp-help">图片已保存：{a.filename}</p>)}
                   <EditConflictFields draft={editDraft} latest={conflictServerDoc} images={editImages}
                     choices={editChoices} disabled={saveEditMutation.isPending}
                     onChoose={(field, source) => setEditChoices(previous => ({ ...previous, [field]: source }))}

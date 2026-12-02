@@ -483,9 +483,10 @@ export function useImageUploader(
     for (const item of restored) if (item.uploadId) void checkSavedUpload(item);
   };
 
-  const recheckReadyUploads = () => {
+  const recheckReadyUploads = (savedUploadIds: string[]) => {
     for (const item of itemsRef.current) {
-      if (item.status === 'ready') void checkSavedUpload(item);
+      if (item.uploadId && savedUploadIds.includes(item.uploadId)) removeItem(item.localId);
+      else if (item.status === 'ready') void checkSavedUpload(item);
     }
   };
 
