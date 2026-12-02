@@ -58,7 +58,7 @@ const collectionGeneratedTitle = `(SELECT generated_title FROM organization_curr
 const collectionCoverFilename = `(SELECT a.filename FROM attachments a
 	WHERE (a.user_id,a.collection_id)=(c.user_id,c.id) AND a.removed_at IS NULL ORDER BY a.position LIMIT 1)`
 
-const collectionJSON = `to_jsonb(c)||jsonb_build_object(
+const collectionJSONStart = `to_jsonb(c)||jsonb_build_object(
  'follow_up_count',(SELECT tc.active_count-(c.deleted_at IS NULL)::int FROM collection_thread_counts tc
   WHERE (tc.user_id,tc.thread_id)=(c.user_id,c.thread_id)),
  'user_ai_enabled',(SELECT ai_enabled FROM users WHERE id=c.user_id),
@@ -70,7 +70,9 @@ const collectionJSON = `to_jsonb(c)||jsonb_build_object(
  'generated_title',` + collectionGeneratedTitle + `,
  'generated_summary',(SELECT summary FROM organization_current oc WHERE oc.user_id=c.user_id AND oc.collection_id=c.id AND oc.content_version=c.content_version),
  'attachments',COALESCE((SELECT jsonb_agg(jsonb_build_object('id',a.id,'filename',a.filename,'mime_type',a.mime_type,
- 'position',a.position,'size_bytes',a.size_bytes) ORDER BY a.position) FROM attachments a
+ 'position',a.position,'size_bytes',a.size_bytes`
+
+const collectionJSONEnd = `) ORDER BY a.position) FROM attachments a
  WHERE (a.user_id,a.collection_id)=(c.user_id,c.id) AND a.removed_at IS NULL),'[]'::jsonb),
  'link_preview',(SELECT jsonb_strip_nulls(jsonb_build_object(
  'status',e.status,'source_title',e.source_title,'site_name',e.evidence_meta->>'site_name','summary',e.evidence_meta->>'summary'))
@@ -90,7 +92,12 @@ const collectionJSON = `to_jsonb(c)||jsonb_build_object(
  AND (cp.decision <> 'suggested' OR EXISTS (SELECT 1 FROM organization_pending_suggestions sp
  WHERE (sp.user_id,sp.collection_id,sp.project_id)=(cp.user_id,cp.collection_id,cp.project_id)))), '[]'::jsonb))`
 
+const collectionJSON = collectionJSONStart + collectionJSONEnd
 const collectionSelect = `SELECT ` + collectionJSON + ` FROM collections c `
+
+// Only fresh details expose upload bindings. Stored creation receipts keep
+// their existing shape even if an attachment is later removed.
+const collectionDetailSelect = `SELECT ` + collectionJSONStart + `,'upload_id',a.upload_id` + collectionJSONEnd + ` FROM collections c `
 
 func scanCollection(row pgx.Row, extraColumns ...any) (collectionRow, error) {
 	var b []byte
@@ -131,15 +138,18 @@ func scanCollection(row pgx.Row, extraColumns ...any) (collectionRow, error) {
 	return out, nil
 }
 func (s *Server) loadCollection(ctx context.Context, q querier, uid, id string) (collectionRow, error) {
-	row, err := scanCollection(q.QueryRow(ctx, collectionSelect+`WHERE c.user_id=$1 AND c.id=$2 AND c.purge_requested_at IS NULL`, uid, id))
+	return s.readCollection(ctx, q, collectionSelect, uid, id)
+}
+func (s *Server) readCollection(ctx context.Context, q querier, selectSQL, uid, id string) (collectionRow, error) {
+	row, err := scanCollection(q.QueryRow(ctx, selectSQL+`WHERE c.user_id=$1 AND c.id=$2 AND c.purge_requested_at IS NULL`, uid, id))
 	return s.collectionView(row), err
 }
 func (s *Server) getCollection(c *gin.Context) (any, error) {
-	row, err := s.collectionWithWebArchiveActions(c)
+	row, err := s.collectionWithWebArchiveActions(c, collectionDetailSelect)
 	return row.Collection, err
 }
 func (s *Server) getOrganization(c *gin.Context) (any, error) {
-	row, err := s.collectionWithWebArchiveActions(c)
+	row, err := s.collectionWithWebArchiveActions(c, collectionSelect)
 	return row.Organization, err
 }
 func snapshot(ctx context.Context, tx pgx.Tx, uid, id string) error {

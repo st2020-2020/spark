@@ -117,6 +117,8 @@ OpenAPI 中必填的 Idempotency-Key 使用 16 至 128 字符的随机键。项�
 
 PATCH 字段省略表示保留，空字符串清除可清除的文字字段。Web 的 original_url 置空后根据正文重新选择主要网址。manual_title 置空恢复自动标题。Web 的 attachment_ids 出现时表示本次保留的已有附件，upload_ids 表示新增附件，两者总数最多 9。更新原文和用途后的合计字符数由服务端再次校验。
 
+编辑结果未确认时，可重新读取 `GET /collections/{id}`。其中当前附件的可选只读字段 `upload_id` 是该附件绑定的上传 UUID，可与本次提交的上传 ID 精确核对。附件下载、保留和移除继续使用附件的 `id`。其他账号读取详情返回 404，已移除的附件不出现在当前列表中。旧服务或历史快照可省略该字段，缺失时上传是否已绑定仍待确认。
+
 ## 富文本协议
 
 [document.schema.json](../../contracts/document.schema.json) 定义首发 Tiptap 结构子集，[样例](../../contracts/examples/document.json) 可直接作为联调输入。

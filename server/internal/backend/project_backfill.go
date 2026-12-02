@@ -73,9 +73,9 @@ func loadWebProjectBackfill(ctx context.Context, q querier, row collectionRow) (
 	return run, topic, err
 }
 
-func (s *Server) collectionWithWebArchiveActions(c *gin.Context) (collectionRow, error) {
+func (s *Server) collectionWithWebArchiveActions(c *gin.Context, selectSQL string) (collectionRow, error) {
 	ctx := c.Request.Context()
-	row, err := s.loadCollection(ctx, s.Pool, current(c).User.ID, c.Param("id"))
+	row, err := s.readCollection(ctx, s.Pool, selectSQL, current(c).User.ID, c.Param("id"))
 	if err != nil || s.checkWebArchiveAccess(row) != nil {
 		return row, err
 	}
