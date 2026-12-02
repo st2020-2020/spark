@@ -1,7 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Check, Copy, Download, Share2 } from 'lucide-react';
+import { isApiErrorCode } from '../api/errors';
 import type { Collection } from '../api/types';
 import { useApi } from '../context/ApiContext';
+import { useOptionalAuth } from '../context/AuthContext';
+import { requestMobileSaveImage, requestMobileShareImage, supportsMobileFiles } from '../lib/mobileBridge';
 import {
   SHARE_CARD_TEMPLATES,
   decodeThumbnail,
@@ -15,6 +18,7 @@ import { Modal } from './Modal';
 
 export function ShareCard({ collection, onClose }: { collection: Collection; onClose: () => void }) {
   const api = useApi();
+  const user = useOptionalAuth()?.user ?? null;
   const [source, setSource] = useState(false);
   const [projects, setProjects] = useState(false);
   const [excluded, setExcluded] = useState<string[]>([]);
@@ -22,6 +26,10 @@ export function ShareCard({ collection, onClose }: { collection: Collection; onC
   const [attempt, setAttempt] = useState(0);
   const [error, setError] = useState('');
   const [copyStatus, setCopyStatus] = useState<'idle' | 'copied' | 'fallback'>('idle');
+  const [pending, setPending] = useState(false);
+  const [saved, setSaved] = useState('');
+  const nativeOperation = useRef<AbortController | null>(null);
+  const nativeFiles = supportsMobileFiles();
   const copyTimerRef = useRef<number | null>(null);
   const copyRequestIdRef = useRef(0);
   const mountedRef = useRef(true);
@@ -81,6 +89,7 @@ export function ShareCard({ collection, onClose }: { collection: Collection; onC
     let url = '';
     async function generate() {
       setError('');
+      setSaved('');
       setResult(undefined);
       const images = [];
       for (const { id } of selection.images) {
@@ -112,6 +121,37 @@ export function ShareCard({ collection, onClose }: { collection: Collection; onC
       if (url) URL.revokeObjectURL(url);
     };
   }, [api, selection, activeTemplate, attempt]);
+
+  useEffect(() => () => nativeOperation.current?.abort(), []);
+
+  async function useNativeFile(file: File, share: boolean) {
+    if (nativeOperation.current) return;
+    if (!user) {
+      setError('请重新登录 Spark 后再操作。');
+      return;
+    }
+    const controller = new AbortController();
+    nativeOperation.current = controller;
+    setPending(true);
+    setError('');
+    setSaved('');
+    try {
+      if (share) await requestMobileShareImage(file, user.id, controller.signal);
+      else {
+        const receipt = await requestMobileSaveImage(file, user.id, controller.signal);
+        if (!controller.signal.aborted) {
+          setSaved(receipt.destination === 'documents' ? '已保存到所选位置。' : '已保存到系统相册。');
+        }
+      }
+    } catch (cause) {
+      if (!controller.signal.aborted && !isApiErrorCode(cause, 'cancelled')) {
+        setError(cause instanceof Error ? cause.message : '文件操作失败，请重试。');
+      }
+    } finally {
+      nativeOperation.current = null;
+      if (!controller.signal.aborted) setPending(false);
+    }
+  }
 
   const canCopyImage =
     typeof navigator !== 'undefined' &&
@@ -190,6 +230,7 @@ export function ShareCard({ collection, onClose }: { collection: Collection; onC
                 role="radio"
                 aria-checked={selected}
                 tabIndex={selected ? 0 : -1}
+                disabled={pending}
                 className={`sp-share-swatch-btn ${selected ? 'is-active' : ''}`}
                 onClick={() => setManualTemplate(tpl.id)}
                 onKeyDown={(e) => handleSwatchKeyDown(e, index)}
@@ -220,6 +261,7 @@ export function ShareCard({ collection, onClose }: { collection: Collection; onC
                         <input
                           type="checkbox"
                           className="sp-switch-input"
+                          disabled={pending}
                           checked={checked}
                           onChange={(e) =>
                             setExcluded(
@@ -247,6 +289,7 @@ export function ShareCard({ collection, onClose }: { collection: Collection; onC
                     <input
                       type="checkbox"
                       className="sp-switch-input"
+                      disabled={pending}
                       checked={source}
                       onChange={(e) => setSource(e.target.checked)}
                     />
@@ -261,6 +304,7 @@ export function ShareCard({ collection, onClose }: { collection: Collection; onC
                     <input
                       type="checkbox"
                       className="sp-switch-input"
+                      disabled={pending}
                       checked={projects}
                       onChange={(e) => setProjects(e.target.checked)}
                     />
@@ -297,13 +341,42 @@ export function ShareCard({ collection, onClose }: { collection: Collection; onC
           </div>
         )}
 
+        {saved && (
+          <p className="sp-help" role="status">
+            {saved}
+          </p>
+        )}
+
         {copyStatus === 'fallback' && (
           <p className="sp-help" role="status">
             当前浏览器暂不支持直接复制图片，请点击「下载 PNG」保存。
           </p>
         )}
 
-        {ready && (
+        {ready && nativeFiles && (
+          <div className="sp-row sp-wrap-gap">
+            <button
+              type="button"
+              className="sp-btn sp-btn--primary"
+              disabled={pending}
+              onClick={() => void useNativeFile(ready.file, false)}
+            >
+              <Download size={15} strokeWidth={2} aria-hidden="true" />
+              <span>下载 PNG</span>
+            </button>
+            <button
+              type="button"
+              className="sp-btn"
+              disabled={pending}
+              onClick={() => void useNativeFile(ready.file, true)}
+            >
+              <Share2 size={15} strokeWidth={2} aria-hidden="true" />
+              <span>系统分享</span>
+            </button>
+          </div>
+        )}
+
+        {ready && !nativeFiles && (
           <div className="sp-row sp-wrap-gap">
             <a className="sp-btn sp-btn--primary" href={ready.url} download={ready.file.name}>
               <Download size={15} strokeWidth={2} aria-hidden="true" />

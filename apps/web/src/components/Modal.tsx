@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { X } from 'lucide-react';
+import { useMobileBackLayer } from '../lib/mobileBack';
 import { canAnimateMotion, SHEET_EXIT_MS, useSheetSwipeDismiss } from '../lib/motion';
 
 /** Centered dialog on desktop, bottom sheet on phones (see .sp-modal in global.css). */
@@ -20,6 +21,7 @@ export function Modal({
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
   const exitTimerRef = useRef<number | null>(null);
+  useMobileBackLayer(open || rendered, () => { if (open) onClose(); });
 
   const { isDragging, settledAfterDrag, swipeStyle, swipeHandlers } = useSheetSwipeDismiss({
     enabled: open && !closing,

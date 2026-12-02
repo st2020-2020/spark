@@ -361,26 +361,25 @@ export function useImageUploader(
   const addFiles = useCallback(
     (files: File[]) => {
       if (files.length === 0) return;
-      setValidationError(null);
       const currentTotal = existingCountRef.current + itemsRef.current.length;
       if (currentTotal >= MAX_ATTACHMENTS_PER_COLLECTION) {
-        setValidationError(`每条收藏最多只能包含 ${MAX_ATTACHMENTS_PER_COLLECTION} 张图片。`);
+        setValidationError(`每条收藏最多 ${MAX_ATTACHMENTS_PER_COLLECTION} 张图片，当前已满。`);
         return;
       }
 
       const remainingSlots = MAX_ATTACHMENTS_PER_COLLECTION - currentTotal;
-      const accepted = files.slice(0, remainingSlots);
-      let firstError: string | null =
-        files.length > remainingSlots
-          ? `每条收藏最多 ${MAX_ATTACHMENTS_PER_COLLECTION} 张图片，已跳过超出部分。`
-          : null;
-
+      let warning: string | null = null;
       const addedItems: Array<{ item: PendingUploadItem; mimeType: AllowedImageMime }> = [];
-      for (const file of accepted) {
+      for (const file of files) {
         const check = validateImageFile(file);
         if (!check.ok) {
-          if (!firstError) firstError = check.message;
+          warning ??= check.message;
           continue;
+        }
+        if (addedItems.length === remainingSlots) {
+          const limit = `每条收藏最多 ${MAX_ATTACHMENTS_PER_COLLECTION} 张图片，本次已保留前 ${remainingSlots} 张有效图片。`;
+          warning = warning ? `${limit} ${warning}` : limit;
+          break;
         }
         const localId = generateUuid();
         const previewUrl =
@@ -400,12 +399,12 @@ export function useImageUploader(
         });
       }
 
-      if (firstError) {
-        setValidationError(firstError);
-      }
-
+      setValidationError(warning);
       if (addedItems.length === 0) return;
-      setItems((prev) => [...prev, ...addedItems.map((entry) => entry.item)]);
+      const added = addedItems.map((entry) => entry.item);
+      // A paste and a picker result can arrive before React commits the first queue update.
+      itemsRef.current = [...itemsRef.current, ...added];
+      setItems((prev) => [...prev, ...added]);
       for (const entry of addedItems) {
         void runUpload(entry.item, entry.mimeType);
       }

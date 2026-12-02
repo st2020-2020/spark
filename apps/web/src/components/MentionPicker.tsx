@@ -5,6 +5,7 @@ import { useApi } from '../context/ApiContext';
 import { useAuth } from '../context/AuthContext';
 import { getFriendlyErrorMessage } from '../api/errors';
 import { generateIdempotencyKey } from '../lib/idempotency';
+import { useMobileBackLayer } from '../lib/mobileBack';
 
 export type MentionChoice = { kind: '#' | '@'; id: string; name: string };
 
@@ -34,6 +35,12 @@ export function MentionPicker({ editor, onChoose, onBusy }: {
   const dismissed = useRef('');
   const retry = useRef({ name: '', key: '' });
   const dom = editor.view.dom;
+  const dismissSuggestions = () => {
+    selectionGeneration.current++;
+    dismissed.current = JSON.stringify(trigger);
+    setTrigger(null);
+  };
+  useMobileBackLayer(trigger !== null, dismissSuggestions);
   useEffect(() => {
     alive.current = true;
     let frame = 0;
@@ -110,7 +117,7 @@ export function MentionPicker({ editor, onChoose, onBusy }: {
       if (event.key === 'Enter' && !choices.length) return;
       event.preventDefault();
       event.stopImmediatePropagation();
-      if (event.key === 'Escape') { selectionGeneration.current++; dismissed.current = JSON.stringify(trigger); setTrigger(null); }
+      if (event.key === 'Escape') dismissSuggestions();
       else if (event.key === 'Enter') void choose(index);
       else if (choices.length) setIndex((index + (event.key === 'ArrowDown' ? 1 : -1) + choices.length) % choices.length);
     }

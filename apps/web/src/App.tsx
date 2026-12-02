@@ -25,6 +25,7 @@ import { RegisterPage } from './pages/RegisterPage';
 import { ResetPasswordPage } from './pages/ResetPasswordPage';
 import { initAppearance } from './lib/appearance';
 import { useRouteScroll } from './lib/routeScroll';
+import { useMobileSystemBack } from './lib/mobileBack';
 import { SettingsPage } from './pages/SettingsPage';
 import { TrashPage } from './pages/TrashPage';
 import { TriagePage } from './pages/TriagePage';
@@ -169,6 +170,7 @@ export function AppProviders({
   children: ReactNode;
 }) {
   const [queryClient] = useState(() => createAppQueryClient());
+  useMobileSystemBack();
   useEffect(() => {
     initAppearance();
   }, []);

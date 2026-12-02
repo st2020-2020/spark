@@ -31,6 +31,7 @@ import {
   type RawEditorNode,
 } from '../lib/document';
 import { handleMenuKeyDown } from '../lib/menuKeyboard';
+import { useMobileBackLayer } from '../lib/mobileBack';
 import { extractFilesFromDataTransfer } from '../lib/uploads';
 
 // Pasted HTML uses these same fixed schemas before any editor update is serialized.
@@ -229,6 +230,21 @@ export function RichTextEditor({
   }, [externalMenuOpen]);
 
   // Outside click & Escape handling with focus restoration
+  const dismissPopover = () => {
+    const active = document.activeElement;
+    if (linkPanelOpen) {
+      setLinkPanelOpen(false);
+      if (linkWrapRef.current?.contains(active)) linkTriggerRef.current?.focus();
+    } else if (aaOpen) {
+      setAaOpen(false);
+      if (aaWrapRef.current?.contains(active)) aaTriggerRef.current?.focus();
+    } else if (moreOpen) {
+      setMoreOpen(false);
+      if (moreWrapRef.current?.contains(active)) moreTriggerRef.current?.focus();
+    }
+  };
+  useMobileBackLayer(aaOpen || linkPanelOpen || moreOpen, dismissPopover);
+
   useEffect(() => {
     if (!aaOpen && !linkPanelOpen && !moreOpen) return;
 
@@ -249,28 +265,7 @@ export function RichTextEditor({
       if (event.key !== 'Escape') return;
       event.preventDefault();
       event.stopPropagation();
-
-      const active = document.activeElement;
-      if (linkPanelOpen) {
-        setLinkPanelOpen(false);
-        if (linkWrapRef.current?.contains(active)) {
-          linkTriggerRef.current?.focus();
-        }
-        return;
-      }
-      if (aaOpen) {
-        setAaOpen(false);
-        if (aaWrapRef.current?.contains(active)) {
-          aaTriggerRef.current?.focus();
-        }
-        return;
-      }
-      if (moreOpen) {
-        setMoreOpen(false);
-        if (moreWrapRef.current?.contains(active)) {
-          moreTriggerRef.current?.focus();
-        }
-      }
+      dismissPopover();
     };
 
     document.addEventListener('mousedown', onClickOutside);

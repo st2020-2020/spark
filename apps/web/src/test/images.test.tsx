@@ -117,6 +117,50 @@ describe('v0.3-T04 multi-image upload & presentation', () => {
     confirm.mockRestore();
   });
 
+  it('closes one mobile layer at a time and asks before abandoning an upload in a sheet or the inbox', async () => {
+    const agent = vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Android SparkAndroid/2 SparkMobile/1');
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    const pressBack = () => {
+      const detail = { allowNavigation: null };
+      fireEvent(window, new CustomEvent('spark:system-back', { detail }));
+      return detail.allowNavigation;
+    };
+    try {
+      const ui = userEvent.setup();
+      const api = createTestAdapter();
+      await api.login({ email: 'admin@spark.local', password: 'SparkAdmin1234!' });
+      vi.spyOn(api, 'uploadFileBytes').mockImplementation((_grant, _file, _progress, signal) =>
+        new Promise((_resolve, reject) => signal?.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')))));
+      const mounted = renderWithAdapter(['/projects'], api);
+      await ui.click((await screen.findAllByRole('button', { name: '记一条' }))[0]);
+      const sheet = within(screen.getByRole('dialog', { name: '记一条' }));
+      await ui.upload(sheet.getByLabelText('选择图片文件'), makeImageFile('草稿.png'));
+      await ui.click(sheet.getByRole('button', { name: '添加项目' }));
+      expect(sheet.getByRole('dialog', { name: '选择关联项目' })).toBeVisible();
+      expect(pressBack()).toBe(false);
+      expect(sheet.queryByRole('dialog', { name: '选择关联项目' })).toBeNull();
+      expect(confirm).not.toHaveBeenCalled();
+      expect(pressBack()).toBe(false);
+      expect(sheet.getByText('草稿.png')).toBeVisible();
+      confirm.mockReturnValue(true);
+      expect(pressBack()).toBe(false);
+      expect(screen.queryByRole('dialog', { name: '记一条' })).toBeNull();
+      expect(pressBack()).toBe(true);
+      mounted.unmount();
+
+      renderWithAdapter(['/inbox'], api);
+      await ui.upload(await screen.findByLabelText('选择图片文件'), makeImageFile('收件箱.png'));
+      confirm.mockReturnValue(false);
+      expect(pressBack()).toBe(false);
+      confirm.mockReturnValue(true);
+      expect(pressBack()).toBe(true);
+      expect(confirm).toHaveBeenCalledTimes(4);
+    } finally {
+      confirm.mockRestore();
+      agent.mockRestore();
+    }
+  });
+
   it.each(['expired', 'rejected'] as const)('retains a %s restored image until explicitly removed', async status => {
     const user = userEvent.setup();
     const api = createTestAdapter();
@@ -163,17 +207,17 @@ describe('v0.3-T04 multi-image upload & presentation', () => {
     });
     await waitForUploadReady('pasted.webp');
 
-    // Drag & drop 9 more images while 1 exists -> accepts 8 more (9 total) and warns
+    // The invalid first file does not take a slot. Keep eight of the nine valid additions.
     const dropped = Array.from({ length: 9 }, (_, i) =>
       makeImageFile(`drop-${i + 1}.jpg`, 'image/jpeg', 90),
     );
     fireEvent.drop(editor, {
       dataTransfer: {
         types: ['Files'],
-        files: dropped,
+        files: [badFile, ...dropped],
       },
     });
-    expect(await screen.findByRole('alert')).toHaveTextContent(/最多 9 张图片，已跳过超出部分/);
+    expect(await screen.findByRole('alert')).toHaveTextContent(/最多 9 张图片，本次已保留前 8 张有效图片/);
     await waitForUploadReady('drop-8.jpg');
     expect(screen.queryByText('drop-9.jpg')).not.toBeInTheDocument();
     expect(screen.getByText('图片 9 / 9')).toBeInTheDocument();

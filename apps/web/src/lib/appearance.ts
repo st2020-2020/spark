@@ -1,3 +1,5 @@
+import { notifyMobileAppearance, notifyMobileAuthChanged } from './mobileBridge';
+
 // Appearance = color palette × light/dark mode, from the account when signed in, otherwise from this browser.
 // The CSS side lives in styles/tokens.css and keys off <html data-palette> and <html data-mode>.
 
@@ -68,6 +70,8 @@ function resolveMode(pref: ThemePref): 'light' | 'dark' {
 
 let accountAppearance: Appearance | null = null;
 
+let previouslyAuthenticated = false;
+
 export function showAccountAppearance(value: typeof accountAppearance) {
   if (value) {
     try {
@@ -79,6 +83,15 @@ export function showAccountAppearance(value: typeof accountAppearance) {
   }
   accountAppearance = value;
   syncDocument();
+  // AuthProvider briefly clears the appearance during effect cleanup and replaces it
+  // in the same turn when the account updates or React replays an effect.
+  if (value) previouslyAuthenticated = true;
+  else if (previouslyAuthenticated) queueMicrotask(() => {
+    if (!accountAppearance && previouslyAuthenticated) {
+      previouslyAuthenticated = false;
+      notifyMobileAuthChanged(false);
+    }
+  });
 }
 
 // The very first paint applies the theme instantly; later switches cross-fade the whole page.
@@ -97,10 +110,11 @@ function syncDocument(): void {
     if (latest.palette !== palette || resolveMode(latest.theme) !== mode) return;
     root.setAttribute('data-palette', palette);
     root.setAttribute('data-mode', mode);
-    const meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
-    if (meta) {
-      const bg = getComputedStyle(root).getPropertyValue('--sp-bg').trim();
-      if (bg) meta.content = bg;
+    const bg = getComputedStyle(root).getPropertyValue('--sp-bg').trim();
+    if (bg) {
+      const meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
+      if (meta) meta.content = bg;
+      notifyMobileAppearance(palette, mode, bg);
     }
   };
 
