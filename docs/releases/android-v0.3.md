@@ -3,11 +3,11 @@
 | 项 | 内容 |
 | --- | --- |
 | 版本 | Android `0.3.1`（`versionCode = 4`），沿用 Room v2 草稿库 |
-| 状态 | v0.3.1 生产体验包已签名，并通过 Android 15 模拟器验收；生产账号登录及真机验收待完成。v0.3.0 的历史验证保留在第 8 节和 [ROADMAP](../ROADMAP.md) |
+| 状态 | v0.3.1 正式 APK 和生产体验 APK 均已独立签名并在 Android 15 模拟器安装；生产账号登录及真机验收待完成。v0.3.0 的历史验证保留在第 8 节和 [ROADMAP](../ROADMAP.md) |
 | 上游架构设计 | [移动端架构与工程设计](../design/MOBILE.md) |
 | 关联决策 | [统一契约 D-0030](../DECISIONS.md#d-0030-移动端采用统一契约与双原生轻量工程)、[主文档导航 D-0027](../DECISIONS.md#d-0027-移动工作区只加载同源-get-主文档)、[草稿解冻 D-0028](../DECISIONS.md#d-0028-按收藏提交的确定结果解冻草稿)、[文件发布 D-0029](../DECISIONS.md#d-0029-在私有暂存完成后发布移动端文件) |
 | 关联契约与规范 | [AGENTS.md](../../AGENTS.md)、[CONTRIBUTING.md](../../CONTRIBUTING.md)、[OpenAPI](../../contracts/openapi.json)、[document.schema.json](../../contracts/document.schema.json)、[API.md](../design/API.md)、[WEB-VISUAL.md](../design/WEB-VISUAL.md)、[tokens.css](../../apps/web/src/styles/tokens.css) |
-| 更新日期 | 2026-12-02 |
+| 更新日期 | 2026-12-04 |
 
 本文面向接手开发 `apps/android/` 重构与 `apps/web/` 极薄桥接适配的开发者或 AI Agent，提供可直接落地执行的工程结构、数据库迁移、协议细节、状态机边界、分批任务清单与验证标准。架构选型理由与 iOS 远期规划见 [MOBILE.md](../design/MOBILE.md)，本文不重复论述。
 
@@ -23,7 +23,9 @@
 
 Android 15（API 35）模拟器安装交付的签名体验包后可打开登录页。未登录时，从系统文件管理器分享两张 PNG 并输入正文，暂存、重启应用，再从桌面「本机草稿」打开时，正文和两张图片均在。另混选一张有效图和一张损坏图，关闭时提示缺一张；回到草稿箱取消补选后原稿仍在，再选择有效图片，返回并重开可见正文和两张图片，缺图提示已消失。
 
-生产 HTTPS 首页匿名访问返回 200，会话接口匿名访问返回 401。本轮未使用生产账号或写入线上数据。登录后的附件上传、收藏找回、ZIP/PNG 落盘、真机返回手势与后台续传仍待验收。[真机验收步骤](../../apps/android/README.md#首次真机验收)
+2026-12-04 正式包：`prodRelease` 构建、发行签名 v2/v3、APK 对齐及非调试属性检查通过。Android 15 空白模拟器全新安装正式包与体验包后，两包均在；从「Spark 灵光」启动可见现网邮箱和密码登录页。正式包加载现网网页，ZIP/PNG 原生保存等 Web 功能还需现网部署相应前端。[正式包签名与升级](../../apps/android/README.md#构建与安装)
+
+生产 HTTPS 首页匿名访问返回 200，会话接口匿名访问返回 401。两次验收均未使用生产账号或写入线上数据。登录后的附件上传、收藏找回、ZIP/PNG 落盘、真机返回手势与后台续传仍待验收。[真机验收步骤](../../apps/android/README.md#首次真机验收)
 
 ---
 
