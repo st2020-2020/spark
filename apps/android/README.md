@@ -41,6 +41,8 @@ adb install -r app/build/outputs/apk/dev/debug/app-dev-debug.apk
 
 正式 release 输出到 `app/build/outputs/apk/prod/release/app-prod-release-unsigned.apk`。在 Android Studio 通过 **Build → Generate Signed App Bundle or APK** 签名，覆盖安装需包名与原签名一致，签名文件和密码由发布者保管。开发包可在 `local.properties` 中设置 `spark.dev.origin`，支持 HTTPS 或 `10.0.2.2`、`127.0.0.1`、`localhost` 上的 HTTP。[隔离部署说明](../../deploy/README.md)
 
+已签名的正式安装包为 `Spark-0.3.1-release.apk`（显示名「Spark 灵光」，包名 `cloud.stwqy.spark`）。2026-12-04 起独立分发使用发行证书 SHA-256：`F1:AC:BA:81:4F:76:59:20:E1:8B:EC:C4:16:10:B6:24:B8:90:7B:C0:58:7F:BD:F0:FB:0B:1C:E8:37:A4:6D:3D`。后续发行复用同一私钥；发布者应在仓库外保管和备份密钥及其解锁口令。与体验版并装无需卸载；遇到同包名旧版签名不一致时，请先保留旧版并同步其中的本机草稿。
+
 ## 原生分享和本机草稿
 
 文字与网址通过 `ACTION_SEND` 的 `text/plain` 入口接收。图片通过 `ACTION_SEND` 或 `ACTION_SEND_MULTIPLE` 的 `image/*` 入口接收，可单独保存或附上文字。每条最多 9 张，每张最多 5 MiB，支持 JPEG、PNG、GIF 和 WebP。悬浮卡片和草稿编辑器可查看缩略图、单张上传状态、重试或移除图片。
