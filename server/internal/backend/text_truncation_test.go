@@ -137,3 +137,73 @@ func TestOfficialFlashTextOrganizationAndSettledTruncationRetry(t *testing.T) {
 		t.Fatalf("expected distinct, settled bills for the original and explicit retry: %d/%d/%d, %v", attempts, truncationBills, retryBills, err)
 	}
 }
+
+func TestImageDerivedTextTruncationOnlyRetriesSettledRun(t *testing.T) {
+	for _, tc := range []struct {
+		name, ledger string
+		usage        map[string]int
+	}{
+		{"settled", "settled", map[string]int{"prompt_tokens": 100, "completion_tokens": 500}},
+		{"unknown usage", "uncertain", nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			app, base := testBackend(t)
+			owner, uid, objects, storage := setupImageOrganization(t, app, base)
+			enableImageArchiving(t, owner)
+			var textCalls, imageCalls atomic.Int32
+			startNoteImageWorker(t, app, storage, &imageCalls, `{"text":"合成编号731","description":"合成温室设备记录"}`)
+			startImageTextOrganization(t, app, func(w http.ResponseWriter, r *http.Request) {
+				result := topicFromImage(t, r, "温室养护")
+				if textCalls.Add(1) == 1 {
+					modelReply(w, "length", string(jsonBytes(result)), tc.usage)
+					return
+				}
+				modelReply(w, "stop", string(jsonBytes(result)), map[string]int{"prompt_tokens": 100, "completion_tokens": 40})
+			})
+			saved := saveOrganizationImage(t, app, owner, uid, objects, "")
+			id := saved["id"].(string)
+			path := "/collections/" + id + "/organization"
+			row := waitOrganization(t, owner, id, "failed", "succeeded")
+			org := row["organization"].(map[string]any)
+			if org["status"] != "failed" || org["error_code"] != modelOutputTruncated || len(row["projects"].([]any)) != 0 {
+				t.Fatalf("image-derived text truncation did not stay unapplied: %v", org)
+			}
+			first := org["run_id"]
+			var ledger string
+			if err := app.Pool.QueryRow(t.Context(), `SELECT state FROM usage_reservations WHERE user_id=$1 AND run_id=$2`,
+				uid, first).Scan(&ledger); err != nil || ledger != tc.ledger {
+				t.Fatalf("unexpected first text accounting state: %q (%v)", ledger, err)
+			}
+
+			key := uuid.NewString()
+			retry := owner.do("POST", path, nil, key).want(t, 202)["run_id"]
+			wantTextCalls := int32(1)
+			if tc.ledger == "settled" {
+				if retry == first {
+					t.Fatal("explicit retry reused an already settled image-derived text truncation")
+				}
+				wantTextCalls = 2
+				filed := waitOrganization(t, owner, id, "succeeded", "failed")
+				if current := filed["organization"].(map[string]any); current["run_id"] != retry ||
+					current["image_archive_status"] != "created" || len(filed["projects"].([]any)) != 1 {
+					t.Fatal("explicit retry did not use the existing image material to finish")
+				}
+				attachment := saved["attachments"].([]any)[0].(map[string]any)["id"].(string)
+				if textBills, imageBills := imageOrganizationUsage(t, app, uid, retry.(string), attachment); textBills != 1 || imageBills != 1 {
+					t.Fatalf("expected one new text bill and the single original image bill: %d/%d", textBills, imageBills)
+				}
+			} else if retry != first {
+				t.Fatal("unknown text usage opened another paid run")
+			}
+
+			replay := owner.do("POST", path, nil, key)
+			if replay.want(t, 202)["run_id"] != retry || replay.header.Get("Idempotent-Replayed") != "true" {
+				t.Fatal("same-key retry did not replay its original response")
+			}
+			if got := owner.do("POST", path, nil, uuid.NewString()).want(t, 202); got["run_id"] != retry ||
+				textCalls.Load() != wantTextCalls || imageCalls.Load() != 1 {
+				t.Fatal("the completed or uncertain run did not deduplicate the same authorized image material")
+			}
+		})
+	}
+}
