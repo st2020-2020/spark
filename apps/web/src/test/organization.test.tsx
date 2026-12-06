@@ -195,6 +195,59 @@ describe('Platform AI organization & UI states', () => {
     });
   }, 15000);
 
+  it('explains the cost and retries truncated plain text once per click, reusing the key after an unknown reply', async () => {
+    const api = createTestAdapter();
+    const user = userEvent.setup();
+    await api.login({ email: 'admin@spark.local', password: 'SparkAdmin1234!' });
+    await api.updatePreferences({ ai_enabled: true, consent_version: 'v1' });
+    const text = '清点展柜里的四本旧书。';
+    const col = await api.createCollection({
+      id: crypto.randomUUID(), manual_title: '展柜清单', intent: '',
+      document: { schema_version: 1, content: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text }] }] } },
+      upload_ids: [], project_ids: [], tag_ids: [], ai_excluded: true,
+    }, 'inventory');
+    const detail = await api.setReadState(col.id, { read: true });
+    const failed: Organization = {
+      ...detail.organization, run_id: crypto.randomUUID(), status: 'failed', error_code: 'model_output_truncated',
+      stages: [{ name: 'generate', status: 'failed', error_code: 'model_output_truncated', attempts: 1 }],
+    };
+    const queued: Organization = { ...failed, run_id: crypto.randomUUID(), status: 'queued', error_code: undefined,
+      stages: [{ name: 'generate', status: 'queued', attempts: 0 }] };
+    let current = failed;
+    vi.spyOn(api, 'getCollection').mockImplementation(async () => ({ ...detail, ai_excluded: false, organization: current }));
+    let loseReply!: () => void;
+    const restart = vi.spyOn(api, 'restartOrganization')
+      .mockImplementationOnce(() => new Promise((_, reject) => { loseReply = () => reject(new Error('未收到回执')); }))
+      .mockImplementationOnce(async () => { current = queued; return queued; });
+    const recoverWeb = vi.spyOn(api, 'recoverWebArchive');
+    const archiveWeb = vi.spyOn(api, 'archiveWebCollection');
+    const route = ['/collections/' + col.id];
+    const firstVisit = renderApp(route, api);
+    await screen.findByRole('button', { name: '重试整理' });
+    firstVisit.unmount();
+    renderApp(route, api);
+    const filing = within(await screen.findByRole('region', { name: '归类结果' }));
+    expect(filing.getByText(/模型达到本次输出上限/)).toHaveTextContent('笔记原文已完整保留');
+    expect(filing.getByText(/重试可能再次使用 AI 额度/)).toBeVisible();
+    await user.click(filing.getByText('更多管理与整理详情'));
+    expect(filing.getByText('已达到模型输出上限')).toBeVisible();
+    expect(restart).not.toHaveBeenCalled();
+    await user.dblClick(filing.getByRole('button', { name: '重试整理' }));
+    expect(restart).toHaveBeenCalledTimes(1);
+    expect(filing.getByRole('button', { name: '处理中…' })).toBeDisabled();
+    await act(async () => loseReply());
+    await filing.findByText('未收到回执');
+    expect(restart).toHaveBeenCalledTimes(1);
+    await user.click(filing.getByRole('button', { name: '重试整理' }));
+    await filing.findByText('正在归类');
+    expect(restart).toHaveBeenCalledTimes(2);
+    expect(restart.mock.calls[0]).toEqual([col.id, expect.any(String)]);
+    expect(restart.mock.calls[1]).toEqual(restart.mock.calls[0]);
+    expect(archiveWeb).not.toHaveBeenCalled();
+    expect(recoverWeb).not.toHaveBeenCalled();
+    expect(screen.getByText(text)).toBeVisible();
+  });
+
   it('retries failed organization idempotently without clearing original input and distinguishes unconfigured / quota / no-suggestion states', async () => {
     const user = userEvent.setup();
     const adapter = createTestAdapter();
@@ -1763,8 +1816,8 @@ describe('organization display helpers', () => {
     };
     renderApp([`/collections/${baseCol.id}`], adapter);
     const region2 = await screen.findByRole('region', { name: '归类结果' });
-    expect(within(region2).getByText('生成结果被截断')).toBeInTheDocument();
-    expect(within(region2).getByText(/模型输出内容过长而被截断/)).toBeInTheDocument();
+    expect(within(region2).getByText('模型未完成整理')).toBeInTheDocument();
+    expect(within(region2).getByText(/模型达到本次输出上限/)).toBeInTheDocument();
     expect(within(region2).getByRole('button', { name: '重试网页归类' })).toBeInTheDocument();
   });
 

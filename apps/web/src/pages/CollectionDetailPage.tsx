@@ -77,7 +77,7 @@ import {
   isOrganizationActiveStatus,
   hasPartialWebArchive,
   partialWebArchiveDescription,
-  webArchiveStageReason,
+  generationStageReason,
   stageNameLabel,
   stageStatusLabel,
 } from '../lib/organization';
@@ -1498,6 +1498,10 @@ export function CollectionDetailPage() {
     aiPlatformEnabled &&
     aiTrialEligible;
 
+  const textRetryHint = collection.organization.error_code === 'model_output_truncated'
+    ? '主动重试可能再次使用 AI 额度。'
+    : '';
+
   const handleNextStepClick = () => {
     switch (filing.nextStep.kind) {
       case 'retry_backfill':
@@ -2016,7 +2020,9 @@ export function CollectionDetailPage() {
 
             {filing.effectiveProjects.length === 0 && filing.suggestedProjects.length === 0 && (
               <div className="sp-stack sp-stack--tight">
-                <p className="sp-help sp-org-desc">{filing.reason}</p>
+                <p className="sp-help sp-org-desc">
+                  {filing.reason}{filing.nextStep.kind === 'restart_org' && textRetryHint}
+                </p>
                 {filing.ledgerBlockedNote && <p className="sp-help">{filing.ledgerBlockedNote}</p>}
                 {!webArchiveConfirmOpen &&
                   !webArchiveRecoveryConfirmOpen &&
@@ -2393,6 +2399,10 @@ export function CollectionDetailPage() {
                         </button>
                       )}
 
+                      {canShowGenericRestartInDrawer && textRetryHint && (
+                        <span className="sp-help">{textRetryHint}</span>
+                      )}
+
                       {showWebArchiveAction &&
                         !webArchiveConfirmOpen &&
                         !webArchiveRecoveryConfirmOpen &&
@@ -2426,7 +2436,7 @@ export function CollectionDetailPage() {
                           <span>{stageNameLabel(stage.name)}</span>
                           <span>· {stageStatusLabel(stage.status)}</span>
                           {stage.attempts > 1 && <span>({stage.attempts}次)</span>}
-                          {webArchiveStageReason(stage)}
+                          {generationStageReason(stage)}
                         </span>
                       ))}
                     </div>

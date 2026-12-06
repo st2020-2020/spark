@@ -78,9 +78,11 @@ export function hasPartialWebArchive(organization: Organization): boolean {
   return organization.status === 'partial' && organization.error_code === 'web_archive_fields_discarded';
 }
 
-export function webArchiveStageReason(stage: Stage): string | undefined {
+export function generationStageReason(stage: Stage): string | undefined {
   if (stage.name !== 'generate') return;
   switch (stage.error_code) {
+    case 'model_output_truncated':
+      return '已达到模型输出上限';
     case 'web_archive_invalid_provider_response':
     case 'web_archive_invalid_json':
     case 'web_archive_unexpected_field':
@@ -174,7 +176,7 @@ export function organizationErrorMessage(errorCode?: string): string {
     case 'schema_validation_failed':
       return '本次生成结果未通过内容与引用校验，已自动舍弃并保留原文。';
     case 'model_output_truncated':
-      return '模型输出内容过长而被截断，未能生成完整归类结果；原文与已确认的项目关联均未受影响。';
+      return '模型达到本次输出上限，未能生成完整的整理结果。笔记原文已完整保留。';
     case 'usage_uncertain':
       return '本次整理计费确认超时，原文已安全保存，当前用量待核对。';
     case 'image_material_timeout':
@@ -854,7 +856,7 @@ export function classifyCollectionFiling(params: {
         outcome: 'pending_action',
         badgeLabel: '仍待归类',
         pillTone: 'danger',
-        headline: errCode === 'model_output_truncated' ? '生成结果被截断' : '整理失败',
+        headline: errCode === 'model_output_truncated' ? '模型未完成整理' : '整理失败',
         reason: organizationErrorMessage(errCode),
         effectiveProjects,
         suggestedProjects,
@@ -868,7 +870,7 @@ export function classifyCollectionFiling(params: {
     const headline = isQuota
       ? '额度不足暂停'
       : errCode === 'model_output_truncated'
-        ? '生成结果被截断'
+        ? '模型未完成整理'
         : '整理失败';
     const reason = organizationErrorMessage(isQuota ? 'quota_exceeded' : errCode);
     const ledgerBlockedNote = webArchiveBlockedByLedger
