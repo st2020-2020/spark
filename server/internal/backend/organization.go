@@ -167,12 +167,27 @@ func (o *Organizer) enqueue(ctx context.Context, tx pgx.Tx, uid, id string, expl
 		}
 		ids := imageMaterialKeys(sources)
 		if len(ids) > 0 {
-			err = tx.QueryRow(ctx, `SELECT id FROM organization_runs
-				WHERE (user_id,collection_id,content_version,user_policy_version,collection_policy_version)=($1,$2,$3,$4,$5)
-				  AND image_extraction_ids=$6
-				ORDER BY created_at DESC,id DESC LIMIT 1`, uid, id, cv, uv, pv, ids).Scan(&active)
-			if err == nil || !errors.Is(err, pgx.ErrNoRows) {
-				return active, "", err
+			// Image material is normally organized once. A user can explicitly
+			// retry a length-terminated text run after its usage was settled.
+			var retryTruncation bool
+			err = tx.QueryRow(ctx, `SELECT r.id, COALESCE(
+				$7::boolean AND r.status='failed' AND r.error_code=$8 AND r.applied_at IS NULL AND r.result IS NULL
+				AND EXISTS (SELECT 1 FROM usage_reservations b
+					WHERE (b.user_id,b.run_id,b.attempt_no)=(r.user_id,r.id,r.attempts)
+					  AND b.state='settled' AND b.error_code=$8 AND b.actual_units IS NOT NULL
+					  AND b.input_tokens>=0 AND b.output_tokens>=0)
+				AND NOT EXISTS (SELECT 1 FROM usage_reservations b
+					WHERE (b.user_id,b.run_id)=(r.user_id,r.id) AND b.state IN ('reserved','uncertain')), false)
+				FROM organization_runs r
+				WHERE (r.user_id,r.collection_id,r.content_version,r.user_policy_version,r.collection_policy_version)=($1,$2,$3,$4,$5)
+				  AND r.image_extraction_ids=$6
+				ORDER BY r.created_at DESC,r.id DESC LIMIT 1`,
+				uid, id, cv, uv, pv, ids, explicit, modelOutputTruncated).Scan(&active, &retryTruncation)
+			if err == nil && !retryTruncation {
+				return active, "", nil
+			}
+			if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+				return "", "", err
 			}
 		}
 	}
