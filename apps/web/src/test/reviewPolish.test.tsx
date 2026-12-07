@@ -4,6 +4,8 @@ import { MemoryRouter } from 'react-router-dom';
 import { afterEach, expect, it, vi } from 'vitest';
 import { AppProviders, AppRoutes } from '../App';
 import { ApiError } from '../api/errors';
+import type { Collection } from '../api/types';
+import { advanceAuthSession } from '../lib/authSession';
 import { createTestAdapter, type TestAdapter } from '../test-adapter/mockServer';
 
 async function admin() {
@@ -45,12 +47,12 @@ afterEach(() => {
   window.localStorage.clear();
 });
 
-it('trashes the selected notes one by one and keeps only the failed one selected for a retry', async () => {
+it('trashes the selected notes one by one, keeps only the failed one selected, and lets partial successes be undone', async () => {
   const api = await admin();
   const ui = userEvent.setup();
   const kept = await note(api, '批量甲');
-  await note(api, '批量乙');
-  await note(api, '批量丙');
+  const second = await note(api, '批量乙');
+  const third = await note(api, '批量丙');
   const trash = api.trashCollection.bind(api);
   vi.spyOn(api, 'trashCollection').mockImplementation(async (id, body) => {
     if (id === kept.id) {
@@ -73,12 +75,22 @@ it('trashes the selected notes one by one and keeps only the failed one selected
   expect(screen.queryByText('批量丙')).not.toBeInTheDocument();
   expect(screen.getByRole('checkbox', { name: '选择「批量甲」' })).toBeChecked();
   expect((await api.getCollection(kept.id)).deleted_at).toBeFalsy();
+  expect((await api.getCollection(second.id)).deleted_at).toBeTruthy();
+  expect((await api.getCollection(third.id)).deleted_at).toBeTruthy();
+
+  // Partial trash success still offers undo for the 2 items that moved to trash
+  await ui.click(screen.getByRole('button', { name: '撤销已移入项' }));
+  expect(await screen.findByText('已恢复 2 条收藏')).toBeInTheDocument();
+  expect((await api.getCollection(second.id)).deleted_at).toBeFalsy();
+  expect((await api.getCollection(third.id)).deleted_at).toBeFalsy();
+  expect((await api.getCollection(kept.id)).deleted_at).toBeFalsy();
 });
 
-it('files the selected notes into a project and counts notes already in it as done', async () => {
+it('files the selected notes via the searchable project picker (no native select) and counts notes already in it as done', async () => {
   const api = await admin();
   const ui = userEvent.setup();
-  const project = await api.createProject({ name: '批量项目', description: '', focus_points: [] }, 'bulk-project');
+  const other = await api.createProject({ name: '其他干扰项目', description: '', focus_points: [] }, 'bulk-other');
+  const project = await api.createProject({ name: '批量目标项目', description: '', focus_points: [] }, 'bulk-project');
   const first = await note(api, '待归入一');
   const second = await api.createCollection(
     {
@@ -102,15 +114,131 @@ it('files the selected notes into a project and counts notes already in it as do
   await ui.click(screen.getByRole('checkbox', { name: '选择「待归入一」' }));
   await ui.click(screen.getByRole('checkbox', { name: '选择「已在项目」' }));
   const bar = screen.getByRole('region', { name: '批量操作' });
-  await ui.selectOptions(within(bar).getByRole('combobox', { name: '选择要加入的项目' }), project.id);
-  await ui.click(within(bar).getByRole('button', { name: '加入' }));
+  expect(bar.querySelector('select')).toBeNull();
 
-  expect(await screen.findByText('已将 2 条加入「批量项目」')).toBeInTheDocument();
+  await ui.click(within(bar).getByRole('button', { name: '加入项目' }));
+  const picker = await screen.findByRole('dialog', { name: '选择要加入的项目' });
+  await ui.type(within(picker).getByRole('searchbox', { name: '筛选已有项目' }), '目标');
+  expect(within(picker).queryByRole('button', { name: other.name })).not.toBeInTheDocument();
+  await ui.click(within(picker).getByRole('button', { name: project.name }));
+
+  expect(await screen.findByText('已将 2 条加入「批量目标项目」')).toBeInTheDocument();
   expect(decide).toHaveBeenCalledTimes(1);
   expect(decide.mock.calls[0][0]).toBe(first.id);
   const filed = await api.getCollection(first.id);
   expect(filed.projects.some((p) => p.project_id === project.id)).toBe(true);
   expect((await api.getCollection(second.id)).projects).toHaveLength(1);
+});
+
+it('filters saved time with pill buttons instead of a native select on /collections', async () => {
+  const api = await admin();
+  const ui = userEvent.setup();
+  await note(api, '时间胶囊验证');
+  const listSpy = vi.spyOn(api, 'listCollections');
+
+  mount(api, '/collections');
+  await screen.findByText('时间胶囊验证');
+  await ui.click(screen.getByRole('button', { name: '筛选' }));
+
+  const timeGroup = screen.getByRole('group', { name: '按保存时间筛选' });
+  expect(timeGroup.querySelector('select')).toBeNull();
+  expect(within(timeGroup).getByRole('button', { name: '全部时间' })).toHaveAttribute('aria-pressed', 'true');
+
+  listSpy.mockClear();
+  await ui.click(within(timeGroup).getByRole('button', { name: '近 7 天' }));
+  expect(within(timeGroup).getByRole('button', { name: '近 7 天' })).toHaveAttribute('aria-pressed', 'true');
+  await waitFor(() => {
+    expect(listSpy.mock.calls.some(([q]) => Boolean(q?.created_from))).toBe(true);
+  });
+
+  await ui.click(screen.getByRole('button', { name: '清除时间筛选' }));
+  expect(within(timeGroup).getByRole('button', { name: '全部时间' })).toHaveAttribute('aria-pressed', 'true');
+});
+
+it('stops dispatching queued bulk writes when leaving the page mid-batch', async () => {
+  const api = await admin();
+  const ui = userEvent.setup();
+  for (let i = 1; i <= 6; i += 1) {
+    await note(api, `离页批量${i}`);
+  }
+  const resolvers: Array<() => void> = [];
+  const rawSetRead = api.setReadState.bind(api);
+  const readSpy = vi.spyOn(api, 'setReadState').mockImplementation(
+    (id, body) =>
+      new Promise<Collection>((resolve, reject) => {
+        resolvers.push(() => {
+          rawSetRead(id, body).then(resolve, reject);
+        });
+      }),
+  );
+
+  mount(api, '/collections');
+  await screen.findByText('离页批量6');
+  await ui.click(screen.getByRole('button', { name: '选择' }));
+  const bar = screen.getByRole('region', { name: '批量操作' });
+  await ui.click(within(bar).getByRole('checkbox', { name: '全选已加载' }));
+  await ui.click(within(bar).getByRole('button', { name: '标为已读' }));
+
+  await waitFor(() => expect(readSpy).toHaveBeenCalledTimes(4));
+
+  // Leave /collections before items 5 and 6 are dispatched
+  await ui.click(screen.getAllByRole('link', { name: '收件箱' })[0]);
+  await screen.findByRole('heading', { name: '收件箱' });
+
+  resolvers.forEach((fn) => fn());
+  await new Promise((r) => setTimeout(r, 30));
+
+  expect(readSpy).toHaveBeenCalledTimes(4);
+});
+
+it('stops queued bulk writes and ignores undo when the auth session changes', async () => {
+  const api = await admin();
+  const ui = userEvent.setup();
+  for (let i = 1; i <= 6; i += 1) {
+    await note(api, `切号批量${i}`);
+  }
+  const resolvers: Array<() => void> = [];
+  const rawSetRead = api.setReadState.bind(api);
+  const readSpy = vi.spyOn(api, 'setReadState').mockImplementation(
+    (id, body) =>
+      new Promise<Collection>((resolve, reject) => {
+        resolvers.push(() => {
+          rawSetRead(id, body).then(resolve, reject);
+        });
+      }),
+  );
+
+  const view = mount(api, '/collections');
+  await screen.findByText('切号批量6');
+  await ui.click(screen.getByRole('button', { name: '选择' }));
+  const bar = screen.getByRole('region', { name: '批量操作' });
+  await ui.click(within(bar).getByRole('checkbox', { name: '全选已加载' }));
+  await ui.click(within(bar).getByRole('button', { name: '标为已读' }));
+
+  await waitFor(() => expect(readSpy).toHaveBeenCalledTimes(4));
+  // Simulate session switch while the first 4 writes are still in-flight
+  advanceAuthSession('other-account-id');
+  resolvers.forEach((fn) => fn());
+  await new Promise((r) => setTimeout(r, 30));
+  expect(readSpy).toHaveBeenCalledTimes(4);
+  view.unmount();
+
+  // Verify trash undo is strictly bound to its originating auth session
+  const api2 = await admin();
+  await note(api2, '撤销绑定会话');
+  const restoreSpy = vi.spyOn(api2, 'restoreCollection');
+  mount(api2, '/collections');
+  await screen.findByText('撤销绑定会话');
+  await ui.click(screen.getByRole('button', { name: '选择' }));
+  const bar2 = screen.getByRole('region', { name: '批量操作' });
+  await ui.click(within(bar2).getByRole('checkbox', { name: '全选已加载' }));
+  await ui.click(within(bar2).getByRole('button', { name: '移入回收站' }));
+  const undoBtn = await screen.findByRole('button', { name: '撤销' });
+
+  advanceAuthSession('different-user');
+  await ui.click(undoBtn);
+  await new Promise((r) => setTimeout(r, 20));
+  expect(restoreSpy).not.toHaveBeenCalled();
 });
 
 it('shows a note whose whole body is its link only as the link card', async () => {
@@ -141,11 +269,11 @@ it('lets the AI invite be dismissed and keeps it dismissed for this account', as
   expect(screen.queryByRole('region', { name: 'AI 自动整理入口' })).not.toBeInTheDocument();
 });
 
-it('remembers searches only after one is submitted and offers them while the box is empty', async () => {
+it('remembers searches only after one is submitted and isolates them per account', async () => {
   const api = await admin();
   const ui = userEvent.setup();
   await note(api, '找回测试');
-  mount(api, '/collections');
+  const view = mount(api, '/collections');
   const box = await screen.findByPlaceholderText('搜索文字或网址…');
   expect(screen.queryByRole('group', { name: '最近搜索' })).not.toBeInTheDocument();
 
@@ -155,4 +283,20 @@ it('remembers searches only after one is submitted and offers them while the box
   await ui.click(within(recent).getByRole('button', { name: '找回' }));
   expect(box).toHaveValue('找回');
   expect(await screen.findByText(/搜索「找回」结果/)).toBeInTheDocument();
+
+  // Switch to another user and verify User A's recent searches do not leak
+  await api.logout();
+  const ver = await api.sendVerification({ email: 'recent-b@example.test', purpose: 'register' });
+  const code = api.getLastVerificationCode('recent-b@example.test')!;
+  await api.register({
+    email: 'recent-b@example.test',
+    password: 'Password1234!',
+    challenge_id: ver.challenge_id,
+    verification_code: code,
+    invite_code: 'SPARK-TEST-0001',
+  });
+  view.unmount();
+  mount(api, '/collections');
+  await screen.findByPlaceholderText('搜索文字或网址…');
+  expect(screen.queryByRole('group', { name: '最近搜索' })).not.toBeInTheDocument();
 });

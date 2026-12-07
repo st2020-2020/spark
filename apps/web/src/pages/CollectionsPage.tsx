@@ -226,17 +226,27 @@ export function CollectionsPage() {
             <option value="true">已读</option>
           </select>
 
-          <select
-            aria-label="按保存时间筛选"
-            className="sp-select sp-select--compact"
-            value={withinFilter}
-            onChange={(e) => setFilterParam('within', e.target.value)}
-          >
-            <option value="">全部时间</option>
+          <div className="sp-filter-tabs" role="group" aria-label="按保存时间筛选">
+            <button
+              type="button"
+              className={`sp-filter-tab ${withinFilter === '' ? 'active' : ''}`}
+              aria-pressed={withinFilter === ''}
+              onClick={() => setFilterParam('within', '')}
+            >
+              全部时间
+            </button>
             {WITHIN_OPTIONS.map((o) => (
-              <option key={o.value} value={o.value}>{o.label}</option>
+              <button
+                key={o.value}
+                type="button"
+                className={`sp-filter-tab ${withinFilter === o.value ? 'active' : ''}`}
+                aria-pressed={withinFilter === o.value}
+                onClick={() => setFilterParam('within', withinFilter === o.value ? '' : o.value)}
+              >
+                {o.label}
+              </button>
             ))}
-          </select>
+          </div>
         </div>
       )}
 

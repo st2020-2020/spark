@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 
 // Recent searches stay in this browser only: they help retype less and are never sent anywhere.
 const KEY_PREFIX = 'spark:recent-searches:';
@@ -26,6 +26,10 @@ function write(userId: string, list: string[]): void {
 
 export function useRecentSearches(userId: string) {
   const [items, setItems] = useState(() => read(userId));
+
+  useEffect(() => {
+    setItems(read(userId));
+  }, [userId]);
 
   const remember = useCallback(
     (query: string) => {

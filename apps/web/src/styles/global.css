@@ -2751,6 +2751,12 @@ button:disabled {
   animation: sp-pop-in var(--sp-dur-fast) var(--sp-ease-out);
 }
 
+.sp-filter-panel .sp-filter-tabs {
+  margin: 0;
+  max-width: 100%;
+  flex-wrap: wrap;
+}
+
 .sp-filter-panel-label {
   font-size: var(--sp-text-sm);
   color: var(--sp-muted);
@@ -6463,13 +6469,29 @@ a.sp-pill:hover {
   box-shadow: var(--sp-shadow-popover);
 }
 
+.sp-bulk-bar--picker-open {
+  z-index: 80;
+}
+
 .sp-bulk-bar-head,
-.sp-bulk-bar-actions,
-.sp-bulk-project {
+.sp-bulk-bar-actions {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: 8px;
+}
+
+.sp-bulk-project {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+@media (min-width: 768px) {
+  .sp-bulk-project-popover {
+    min-width: 240px;
+    max-width: min(320px, calc(100vw - 32px));
+  }
 }
 
 .sp-bulk-select-all {
