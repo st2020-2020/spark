@@ -19,14 +19,24 @@ type querier interface {
 	Query(context.Context, string, ...any) (pgx.Rows, error)
 }
 
+// projectSelect joins each project's effective, non-deleted notes. Every write that
+// files a note (manual, confirmed or automatic) stamps collection_projects.updated_at,
+// so its maximum is when material last joined the project.
 const projectSelect = `SELECT p.id,p.name,p.description,p.focus_points,p.state,p.version,p.created_at,p.updated_at,
- (SELECT count(*) FROM collection_projects cp JOIN collections c ON c.user_id=cp.user_id AND c.id=cp.collection_id WHERE cp.user_id=p.user_id AND cp.project_id=p.id AND cp.decision IN ('manual','confirmed','auto') AND c.deleted_at IS NULL)
- FROM projects p `
+ stats.collection_count,stats.last_activity_at
+ FROM projects p CROSS JOIN LATERAL (
+  SELECT count(*) AS collection_count,max(cp.updated_at) AS last_activity_at
+  FROM collection_projects cp JOIN collections c ON c.user_id=cp.user_id AND c.id=cp.collection_id
+  WHERE cp.user_id=p.user_id AND cp.project_id=p.id AND cp.decision IN ('manual','confirmed','auto') AND c.deleted_at IS NULL
+ ) stats `
+
+// projectActivityOrder sorts projects without material by their creation time.
+const projectActivityOrder = `COALESCE(stats.last_activity_at,p.created_at)`
 
 func scanProject(row pgx.Row) (contract.Project, error) {
 	var p contract.Project
 	var focus []byte
-	err := row.Scan(&p.Id, &p.Name, &p.Description, &focus, &p.State, &p.Version, &p.CreatedAt, &p.UpdatedAt, &p.CollectionCount)
+	err := row.Scan(&p.Id, &p.Name, &p.Description, &focus, &p.State, &p.Version, &p.CreatedAt, &p.UpdatedAt, &p.CollectionCount, &p.LastActivityAt)
 	if err == nil {
 		err = json.Unmarshal(focus, &p.FocusPoints)
 	}
@@ -183,7 +193,9 @@ func (s *Server) deleteProject(c *gin.Context) (any, error) {
 	})
 }
 
-func (s *Server) queryProjectPage(c *gin.Context, state, projection string) (pgx.Rows, int, error) {
+// queryProjectPage orders by orderKey, a time expression over the projection. The
+// cursor is bound to the full query string, so it cannot cross over to another sort.
+func (s *Server) queryProjectPage(c *gin.Context, state, projection, orderKey string) (pgx.Rows, int, error) {
 	limit, cur, err := s.pagination(c)
 	if err != nil {
 		return nil, 0, err
@@ -195,12 +207,17 @@ func (s *Server) queryProjectPage(c *gin.Context, state, projection string) (pgx
 		t = cur.Time
 		id = cur.ID
 	}
-	rows, err := s.Pool.Query(c.Request.Context(), projection+`WHERE p.user_id=$1 AND ($2::text='' OR p.state=$2) AND ($3::timestamptz IS NULL OR (p.created_at,p.id)<($3,$4::uuid)) AND ($6::text='' OR strpos(lower(p.name),lower($6))>0) ORDER BY p.created_at DESC,p.id DESC LIMIT $5`, uid, state, t, id, limit+1, strings.TrimSpace(c.Query("q")))
+	rows, err := s.Pool.Query(c.Request.Context(), projection+`WHERE p.user_id=$1 AND ($2::text='' OR p.state=$2) AND ($3::timestamptz IS NULL OR (`+orderKey+`,p.id)<($3,$4::uuid)) AND ($6::text='' OR strpos(lower(p.name),lower($6))>0) ORDER BY `+orderKey+` DESC,p.id DESC LIMIT $5`, uid, state, t, id, limit+1, strings.TrimSpace(c.Query("q")))
 	return rows, limit, err
 }
 
 func (s *Server) listProjects(c *gin.Context) (any, error) {
-	rows, limit, err := s.queryProjectPage(c, c.Query("state"), projectSelect)
+	byActivity := c.Query("sort") == string(contract.ListProjectsParamsSortActivity)
+	orderKey := "p.created_at"
+	if byActivity {
+		orderKey = projectActivityOrder
+	}
+	rows, limit, err := s.queryProjectPage(c, c.Query("state"), projectSelect, orderKey)
 	if err != nil {
 		return nil, err
 	}
@@ -220,8 +237,59 @@ func (s *Server) listProjects(c *gin.Context) (any, error) {
 	if len(items) > limit {
 		out.Items = items[:limit]
 		p := items[limit-1]
-		next := s.nextCursor(c, p.CreatedAt, p.Id.String())
+		at := p.CreatedAt
+		if byActivity && p.LastActivityAt != nil {
+			at = *p.LastActivityAt
+		}
+		next := s.nextCursor(c, at, p.Id.String())
 		out.NextCursor = &next
 	}
+	return out, nil
+}
+
+const projectOverviewTagLimit = 5
+
+func (s *Server) getProjectOverview(c *gin.Context) (any, error) {
+	if _, err := uuid.Parse(c.Param("id")); err != nil {
+		return nil, notFound
+	}
+	ctx := c.Request.Context()
+	uid := current(c).User.ID
+	// Read the counts and tags from one snapshot so they describe the same notes.
+	tx, err := s.Pool.BeginTx(ctx, pgx.TxOptions{AccessMode: pgx.ReadOnly, IsoLevel: pgx.RepeatableRead})
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback(ctx)
+
+	const filed = `FROM collection_projects cp JOIN collections c ON (c.user_id,c.id)=(cp.user_id,cp.collection_id)
+		WHERE cp.user_id=$1 AND cp.project_id=$2 AND cp.decision IN ('manual','confirmed','auto') AND c.deleted_at IS NULL`
+	out := contract.ProjectOverview{TopTags: []contract.ProjectOverviewTag{}}
+	var exists bool
+	err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM projects WHERE user_id=$1 AND id=$2),
+		(SELECT count(*) FILTER (WHERE c.read_at IS NULL) `+filed+`),
+		(SELECT max(cp.updated_at) `+filed+`)`, uid, c.Param("id")).Scan(&exists, &out.UnreadCount, &out.LastActivityAt)
+	if err != nil {
+		return nil, err
+	}
+	if !exists {
+		return nil, notFound
+	}
+	rows, err := tx.Query(ctx, `SELECT t.id,t.name,count(*) AS n
+		FROM collection_tags ct
+		JOIN tags t ON (t.user_id,t.id)=(ct.user_id,ct.tag_id)
+		WHERE ct.user_id=$1 AND ct.decision<>'rejected' AND ct.collection_id IN (SELECT cp.collection_id `+filed+`)
+		GROUP BY t.id,t.name ORDER BY n DESC,t.name,t.id LIMIT $3`, uid, c.Param("id"), projectOverviewTagLimit)
+	if err != nil {
+		return nil, err
+	}
+	tags, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (contract.ProjectOverviewTag, error) {
+		var tag contract.ProjectOverviewTag
+		return tag, r.Scan(&tag.Id, &tag.Name, &tag.CollectionCount)
+	})
+	if err != nil {
+		return nil, err
+	}
+	out.TopTags = append(out.TopTags, tags...)
 	return out, nil
 }

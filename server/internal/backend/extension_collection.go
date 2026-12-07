@@ -13,7 +13,7 @@ import (
 )
 
 func (s *Server) listExtensionProjects(c *gin.Context) (any, error) {
-	rows, limit, err := s.queryProjectPage(c, "active", `SELECT p.id,p.name,p.created_at FROM projects p `)
+	rows, limit, err := s.queryProjectPage(c, "active", `SELECT p.id,p.name,p.created_at FROM projects p `, "p.created_at")
 	if err != nil {
 		return nil, err
 	}

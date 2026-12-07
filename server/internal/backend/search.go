@@ -116,9 +116,9 @@ func (s *Server) findCollections(c *gin.Context, q querier, terms []string, tota
 	}
 	switch c.Query("scope") {
 	case "trash":
-		where = append(where, "c.deleted_at IS NOT NULL", "c.purge_requested_at IS NULL")
+		where = append(where, trashedCollection)
 	case "unclassified":
-		where = append(where, "c.deleted_at IS NULL", "NOT EXISTS (SELECT 1 FROM collection_projects cp WHERE cp.user_id=c.user_id AND cp.collection_id=c.id AND cp.decision IN ('manual','confirmed','auto'))")
+		where = append(where, "c.deleted_at IS NULL", unclassifiedCollection)
 	default:
 		where = append(where, "c.deleted_at IS NULL")
 	}
