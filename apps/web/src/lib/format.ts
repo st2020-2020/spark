@@ -45,12 +45,6 @@ export function formatUnitsToYuan(units: number): string {
   return `¥${(units / 1_000_000).toFixed(4)}`;
 }
 
-/** Money as a person reads it: two decimals, and tiny non-zero amounts not shown as ¥0.00. */
-export function formatYuan(units: number): string {
-  if (units > 0 && units < 10_000) return '不到 ¥0.01';
-  return `¥${(units / 1_000_000).toFixed(2)}`;
-}
-
 export function formatRemainingTrashDays(purgeAfter?: string): string {
   if (!purgeAfter) return '即将清理';
   const target = new Date(purgeAfter).getTime();

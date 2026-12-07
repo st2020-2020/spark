@@ -23,7 +23,7 @@ import {
 } from '../lib/appearance';
 import { resolveSessionKind } from '../lib/devicePair';
 import { confirmLeavingImageDraft } from '../lib/drafts';
-import { formatDateTime, formatDeviceLabel, formatYuan } from '../lib/format';
+import { formatDateTime, formatDeviceLabel, formatUnitsToYuan } from '../lib/format';
 import { formatShortcut } from '../lib/shortcuts';
 
 export function SettingsPage() {
@@ -119,7 +119,13 @@ export function SettingsPage() {
           </div>
         </section>
 
-        {/* Order: account, look and feel, AI and privacy, your data, devices, then reference. */}
+        <section className="sp-card" aria-label="键盘快捷键">
+          <h2 className="sp-card-title">键盘快捷键</h2>
+          <p><kbd>J</kbd> / <kbd>K</kbd> 选择下一条或上一条收藏。纸条获得焦点后，<kbd>Enter</kbd> 打开，<kbd>E</kbd> 编辑，<kbd>R</kbd> 切换已读。</p>
+          <p><kbd>N</kbd> 记一条，<kbd>{formatShortcut('K')}</kbd> 打开命令面板，<kbd>{formatShortcut('Enter')}</kbd> 保存收藏。编辑正文时用 <kbd>#</kbd> 选标签，<kbd>@</kbd> 选项目。</p>
+        </section>
+        <ResurfaceSetting />
+
         <section className="sp-card" aria-label="界面外观">
           <h2 className="sp-card-title">主题配色</h2>
           <div className="sp-palette-grid" role="group" aria-label="选择主题配色">
@@ -165,7 +171,7 @@ export function SettingsPage() {
           </div>
         </section>
 
-        <ResurfaceSetting />
+        <ImageAnalysisSettingsCard />
 
         <section className="sp-card" aria-label="平台 AI 自动整理">
           <h2 className="sp-card-title">AI 自动整理</h2>
@@ -230,17 +236,16 @@ export function SettingsPage() {
               <div className="sp-help">{getFriendlyErrorMessage(usageQuery.error)}</div>
             ) : usageQuery.data ? (
               <div className="sp-stack sp-stack--tight">
-                {usageQuery.data.limit_units > 0 && (
-                  <div className="sp-help sp-tabular" title={`按北京时间 ${usageQuery.data.budget_day} 计算`}>
-                    今日 AI 额度：已用 {formatYuan(usageQuery.data.settled_units)}，共{' '}
-                    {formatYuan(usageQuery.data.limit_units)}
-                    {usageQuery.data.reserved_units > 0 &&
-                      `，另有 ${formatYuan(usageQuery.data.reserved_units)} 正在整理中`}
-                  </div>
-                )}
+                <div className="sp-help sp-tabular">
+                  当日额度（{usageQuery.data.budget_day} · 北京时间）：已结算{' '}
+                  {formatUnitsToYuan(usageQuery.data.settled_units)} / 预留{' '}
+                  {formatUnitsToYuan(usageQuery.data.reserved_units)} / 上限{' '}
+                  {formatUnitsToYuan(usageQuery.data.limit_units)}
+                  {usageQuery.data.limit_units === 0 ? '（当前额度为 0）' : ''}
+                </div>
                 {usageQuery.data.limit_units === 0 ? (
                   <div className="sp-banner sp-banner--info" role="status">
-                    <span>当前账号今日 AI 额度为 0，管理员分配额度前不会进行 AI 整理；收藏仍可正常保存。</span>
+                    <span>当前账号当日额度为 0（有效初始值），管理员分配预算前暂不发起计费整理；收藏仍可正常保存。</span>
                   </div>
                 ) : (
                   usageQuery.data.blocked && (
@@ -253,8 +258,6 @@ export function SettingsPage() {
             ) : null}
           </div>
         </section>
-
-        <ImageAnalysisSettingsCard />
 
         <DataExport key={user?.id} />
 
@@ -323,12 +326,6 @@ export function SettingsPage() {
               })}
             </div>
           )}
-        </section>
-
-        <section className="sp-card" aria-label="键盘快捷键">
-          <h2 className="sp-card-title">键盘快捷键</h2>
-          <p><kbd>J</kbd> / <kbd>K</kbd> 选择下一条或上一条收藏。纸条获得焦点后，<kbd>Enter</kbd> 打开，<kbd>E</kbd> 编辑，<kbd>R</kbd> 切换已读。</p>
-          <p><kbd>N</kbd> 记一条，<kbd>{formatShortcut('K')}</kbd> 打开命令面板，<kbd>{formatShortcut('Enter')}</kbd> 保存收藏。编辑正文时用 <kbd>#</kbd> 选标签，<kbd>@</kbd> 选项目。</p>
         </section>
       </div>
 

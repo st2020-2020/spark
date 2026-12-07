@@ -1,26 +1,16 @@
 import { MoreProjectChoices, useProjectChoices } from '../components/ProjectChoices';
 import { contentTypeLabels } from '../lib/format';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useFlipList, useSegmentIndicator } from '../lib/motion';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
-import { ListChecks, SlidersHorizontal, X } from 'lucide-react';
+import { SlidersHorizontal, X } from 'lucide-react';
 import { collectionFilters } from '../lib/collectionFilters';
 import { useAuth } from '../context/AuthContext';
-import { useRecentSearches } from '../lib/recentSearches';
-import { BulkActionBar } from '../components/BulkActionBar';
 import { CollectionCard } from '../components/CollectionCard';
-import { useBulkSelection } from '../lib/bulk';
 import { PageHeader } from '../components/PageHeader';
 import { EmptyState, ErrorBanner, LoadMore, LoadingState } from '../components/StateBlocks';
 import { useApi } from '../context/ApiContext';
-
-const DAY_MS = 24 * 60 * 60 * 1000;
-const WITHIN_OPTIONS = [
-  { value: '7', label: '近 7 天' },
-  { value: '30', label: '近 30 天' },
-  { value: '365', label: '近一年' },
-] as const;
 
 export function CollectionsPage() {
   const api = useApi();
@@ -34,23 +24,11 @@ export function CollectionsPage() {
   const sort = searchParams.get('sort') === 'recent' ? 'recent' : 'relevance';
   const { user } = useAuth();
   const client = useQueryClient();
-  const withinFilter = WITHIN_OPTIONS.some((o) => o.value === searchParams.get('within'))
-    ? (searchParams.get('within') as string)
-    : '';
-  // Fixed when the filter is chosen, so paging through results keeps the same window.
-  const createdFrom = useMemo(
-    () => (withinFilter ? new Date(Date.now() - Number(withinFilter) * DAY_MS).toISOString() : undefined),
-    [withinFilter],
-  );
-  const recent = useRecentSearches(user?.id ?? '');
   const shouldAutoFocusSearch = searchParams.get('focus') === 'search';
 
   const [inputQ, setInputQ] = useState(urlQ);
   const [debouncedQ, setDebouncedQ] = useState(urlQ.trim());
-  const [filtersOpen, setFiltersOpen] = useState(
-    Boolean(projectId || typeFilter || readFilter || withinFilter),
-  );
-  const selection = useBulkSelection();
+  const [filtersOpen, setFiltersOpen] = useState(Boolean(projectId || typeFilter || readFilter));
 
   useEffect(() => {
     setInputQ(urlQ);
@@ -77,7 +55,7 @@ export function CollectionsPage() {
   useSegmentIndicator(sortButtons, debouncedQ ? sort : undefined);
 
   const queryKey = (order: string) => ['collections', 'all', {
-    q: debouncedQ, tagId, projectId, typeFilter, readFilter, createdFrom, sort: debouncedQ ? order : undefined, userId: user?.id,
+    q: debouncedQ, tagId, projectId, typeFilter, readFilter, sort: debouncedQ ? order : undefined, userId: user?.id,
   }];
   const listOrSearchQuery = useInfiniteQuery({
     queryKey: queryKey(sort),
@@ -88,7 +66,6 @@ export function CollectionsPage() {
             q: debouncedQ,
             sort,
             ...filters,
-            created_from: createdFrom,
             scope: 'active',
             cursor: pageParam,
             limit: 30,
@@ -103,7 +80,6 @@ export function CollectionsPage() {
       const res = await api.listCollections(
         {
           ...filters,
-          created_from: createdFrom,
           scope: 'active',
           cursor: pageParam,
           limit: 30,
@@ -134,7 +110,7 @@ export function CollectionsPage() {
 
   const projects = projectsQuery.data?.pages.flatMap(page => page.items) ?? [];
   const activeProjectName = projects.find((p) => p.id === projectId)?.name;
-  const hasFilters = Boolean(debouncedQ || tagId || projectId || typeFilter || readFilter || withinFilter);
+  const hasFilters = Boolean(debouncedQ || tagId || projectId || typeFilter || readFilter);
   const hits = listOrSearchQuery.data?.pages.flatMap((p) => p.items) ?? [];
   const listRef = useRef<HTMLDivElement | null>(null);
   useFlipList(listRef, hits.map((hit) => hit.collection.id).join('|'));
@@ -150,7 +126,6 @@ export function CollectionsPage() {
         onSearchSubmit={(trimmed) => {
           setDebouncedQ(trimmed);
           setFilterParam('q', trimmed);
-          recent.remember(trimmed);
         }}
         onSearchClear={() => {
           setInputQ('');
@@ -160,28 +135,16 @@ export function CollectionsPage() {
         searchPlaceholder="搜索文字或网址…"
         autoFocusSearch={shouldAutoFocusSearch}
         actions={
-          <div className="sp-row">
-            <button
-              type="button"
-              className="sp-btn--quiet"
-              aria-pressed={selection.active}
-              disabled={hits.length === 0}
-              onClick={selection.active ? selection.stop : selection.start}
-            >
-              <ListChecks size={16} strokeWidth={2} aria-hidden="true" />
-              <span>选择</span>
-            </button>
-            <button
-              type="button"
-              className="sp-btn--quiet"
-              aria-expanded={filtersOpen}
-              aria-pressed={Boolean(projectId || typeFilter || readFilter || withinFilter)}
-              onClick={() => setFiltersOpen((v) => !v)}
-            >
-              <SlidersHorizontal size={16} strokeWidth={2} aria-hidden="true" />
-              <span>筛选</span>
-            </button>
-          </div>
+          <button
+            type="button"
+            className="sp-btn--quiet"
+            aria-expanded={filtersOpen}
+            aria-pressed={Boolean(projectId || typeFilter || readFilter)}
+            onClick={() => setFiltersOpen((v) => !v)}
+          >
+            <SlidersHorizontal size={16} strokeWidth={2} aria-hidden="true" />
+            <span>筛选</span>
+          </button>
         }
       />
 
@@ -225,45 +188,10 @@ export function CollectionsPage() {
             <option value="false">未读</option>
             <option value="true">已读</option>
           </select>
-
-          <select
-            aria-label="按保存时间筛选"
-            className="sp-select sp-select--compact"
-            value={withinFilter}
-            onChange={(e) => setFilterParam('within', e.target.value)}
-          >
-            <option value="">全部时间</option>
-            {WITHIN_OPTIONS.map((o) => (
-              <option key={o.value} value={o.value}>{o.label}</option>
-            ))}
-          </select>
         </div>
       )}
 
-      {!inputQ && recent.items.length > 0 && (
-        <div className="sp-recent-searches" role="group" aria-label="最近搜索">
-          <span className="sp-recent-searches-label">最近搜索</span>
-          {recent.items.map((q) => (
-            <button
-              key={q}
-              type="button"
-              className="sp-tag sp-tag--quiet"
-              onClick={() => {
-                setInputQ(q);
-                setDebouncedQ(q);
-                setFilterParam('q', q);
-              }}
-            >
-              {q}
-            </button>
-          ))}
-          <button type="button" className="sp-btn--quiet sp-btn--sm" onClick={recent.clear}>
-            清除
-          </button>
-        </div>
-      )}
-
-      {(tagId || projectId || typeFilter || readFilter || withinFilter) && (
+      {(tagId || projectId || typeFilter || readFilter) && (
         <div className="sp-active-filters">
           {tagId && <button className="sp-tag" aria-label="清除标签筛选" onClick={() => setFilterParam('tag_id', '')}>
             #{location.state?.tagName ?? hits.flatMap(h => h.collection.tags).find(t => t.tag_id === tagId)?.path ?? '已选标签'} ×
@@ -307,19 +235,6 @@ export function CollectionsPage() {
               </button>
             </span>
           )}
-          {withinFilter && (
-            <span className="sp-pill sp-pill--green">
-              <span>{WITHIN_OPTIONS.find((o) => o.value === withinFilter)?.label}</span>
-              <button
-                type="button"
-                className="sp-chip-remove"
-                aria-label="清除时间筛选"
-                onClick={() => setFilterParam('within', '')}
-              >
-                <X size={12} strokeWidth={2.4} aria-hidden="true" />
-              </button>
-            </span>
-          )}
           <button type="button" className="sp-btn--quiet sp-btn--sm" onClick={clearAllFilters}>
             全部清除
           </button>
@@ -327,9 +242,8 @@ export function CollectionsPage() {
       )}
 
       {debouncedQ && <div className="sp-search-summary-row">
-        {/* No count on an empty result: the empty state below already says nothing matched. */}
         <div className="sp-result-summary" role="status">
-          {!listOrSearchQuery.isLoading && !listOrSearchQuery.isError && hits.length > 0 && (listOrSearchQuery.hasNextPage
+          {!listOrSearchQuery.isLoading && !listOrSearchQuery.isError && (listOrSearchQuery.hasNextPage
             ? `搜索「${debouncedQ}」结果：${hits.length} 条以上`
             : `搜索「${debouncedQ}」结果：共 ${hits.length} 条`)}
         </div>
@@ -378,35 +292,16 @@ export function CollectionsPage() {
         />
       )}
 
-      {/* Opening a result is the clearest sign a search was worth keeping. */}
-      <div
-        className="sp-note-list"
-        ref={listRef}
-        onClickCapture={() => {
-          if (debouncedQ && !selection.active) recent.remember(debouncedQ);
-        }}
-      >
+      <div className="sp-note-list" ref={listRef}>
         {hits.map((hit) => (
           <CollectionCard
             key={hit.collection.id}
             collection={hit.collection}
             snippets={hit.snippets}
             searchQuery={debouncedQ}
-            selection={
-              selection.active
-                ? {
-                    selected: selection.selectedIds.has(hit.collection.id),
-                    onToggle: () => selection.toggle(hit.collection.id),
-                  }
-                : undefined
-            }
           />
         ))}
       </div>
-
-      {selection.active && (
-        <BulkActionBar selection={selection} items={hits.map((hit) => hit.collection)} />
-      )}
 
       <LoadMore
         hasNextPage={listOrSearchQuery.hasNextPage}
