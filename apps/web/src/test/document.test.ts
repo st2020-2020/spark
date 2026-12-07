@@ -5,6 +5,7 @@ import {
   derivePlainText,
   extractFirstHttpUrl,
   inspectSparkDocumentSupport,
+  isTextJustTheLink,
   isValidHttpUrl,
   sanitizeDocumentRoot,
 } from '../lib/document';
@@ -36,6 +37,14 @@ describe('document protocol v1', () => {
     const support = inspectSparkDocumentSupport(exampleDoc);
     expect(support.supported).toBe(true);
     expect(derivePlainText(exampleDoc as Parameters<typeof derivePlainText>[0])).toBe('收藏离线同步方案');
+  });
+
+  it('only hides text when its link points to the same saved resource', () => {
+    expect(isTextJustTheLink(' https://example.test ', 'https://example.test/')).toBe(true);
+    for (const url of ['https://example.test/notes', 'https://example.test/?path=a', 'https://example.test/#chapter']) {
+      expect(isTextJustTheLink(url + '/', url)).toBe(false);
+      expect(isTextJustTheLink(url, url)).toBe(true);
+    }
   });
 
   it('uses the saved primary URL from plain prose for duplicate lookup', () => {
