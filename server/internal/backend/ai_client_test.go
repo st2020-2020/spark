@@ -43,3 +43,47 @@ func TestAIRouteConfigurationHasOneSourceForBudgets(t *testing.T) {
 		}
 	}
 }
+
+func TestAIRouteConfigurationAcceptsThinkingCapacity(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "routes.json")
+	keyFile := filepath.Join(dir, "key")
+	if err := os.WriteFile(keyFile, []byte("local-test-only"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	cfg := AIConfig{Version: "long-text-test", MaxAttempts: 1, TimeoutSeconds: 600, MaxInputChars: 5000,
+		Routes: []AIRoute{{Name: "text", Endpoint: "https://api.deepseek.com/chat/completions", Model: "deepseek-flash",
+			APIKeyFile: keyFile, OutputMode: "json_object", MaxOutputTokens: 8192, MaxContextTokens: 32768,
+			InputPrice: 2_000_000, OutputPrice: 8_000_000}}}
+	if err := os.WriteFile(path, jsonBytes(cfg), 0600); err != nil {
+		t.Fatal(err)
+	}
+	loaded, err := LoadAIConfig(path, "production")
+	if err != nil || loaded.TimeoutSeconds != 600 || loaded.Routes[0].MaxOutputTokens != 8192 {
+		t.Fatalf("production cannot load its proposed thinking limits: %v", err)
+	}
+	cfg.Routes[0].MaxContextTokens = cfg.Routes[0].MaxOutputTokens
+	if err := os.WriteFile(path, jsonBytes(cfg), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := LoadAIConfig(path, "production"); err == nil {
+		t.Fatal("config accepted a context with no capacity for the prompt")
+	}
+}
+
+func TestCompatibleTextClientStopsAnIncompleteThinkingResponse(t *testing.T) {
+	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte("\n"))
+		w.(http.Flusher).Flush()
+		<-r.Context().Done()
+	}))
+	defer provider.Close()
+	client := NewTextClient()
+	defer client.Close()
+	out := client.Generate(t.Context(), AIRoute{Endpoint: provider.URL, MaxOutputTokens: 8192},
+		AIConfig{TimeoutSeconds: 1}, []byte("{}"), 4096)
+	if out.ErrorCode != "provider_timeout" || out.Usage != nil || out.Content != "" ||
+		!out.Sent || out.Retryable || out.SafeFailure {
+		t.Fatalf("a timed-out body must leave sent usage unresolved without retry: %+v", out)
+	}
+}

@@ -16,6 +16,11 @@ import (
 	"time"
 )
 
+const (
+	maxTextTimeoutSeconds = 600
+	maxTextOutputTokens   = 65536
+)
+
 type AIConfig struct {
 	Version        string                 `json:"version"`
 	MaxAttempts    int                    `json:"max_attempts"`
@@ -57,7 +62,7 @@ func LoadAIConfig(path, env string) (AIConfig, error) {
 	if dec.Decode(&extra) != io.EOF {
 		return cfg, errors.New("unexpected trailing AI configuration")
 	}
-	if cfg.Version == "" || len(cfg.Version) > 100 || cfg.MaxAttempts < 1 || cfg.MaxAttempts > 3 || cfg.TimeoutSeconds < 1 || cfg.TimeoutSeconds > 120 || cfg.MaxInputChars < 100 || cfg.MaxInputChars > 12000 || len(cfg.Routes) < 1 || len(cfg.Routes) > 2 {
+	if cfg.Version == "" || len(cfg.Version) > 100 || cfg.MaxAttempts < 1 || cfg.MaxAttempts > 3 || cfg.TimeoutSeconds < 1 || cfg.TimeoutSeconds > maxTextTimeoutSeconds || cfg.MaxInputChars < 100 || cfg.MaxInputChars > 12000 || len(cfg.Routes) < 1 || len(cfg.Routes) > 2 {
 		return cfg, errors.New("invalid AI limits or route count")
 	}
 	names := map[string]bool{}
@@ -74,7 +79,7 @@ func LoadAIConfig(path, env string) (AIConfig, error) {
 		if r.MaxContextTokens == 0 {
 			r.MaxContextTokens = 32768
 		}
-		if r.MaxOutputTokens < 100 || r.MaxOutputTokens > 4096 || r.MaxContextTokens < 2048 || r.MaxContextTokens > 200000 || r.MaxOutputTokens >= r.MaxContextTokens || r.InputPrice < 0 || r.OutputPrice < 0 || r.InputPrice > 1000000000000 || r.OutputPrice > 1000000000000 {
+		if r.MaxOutputTokens < 100 || r.MaxOutputTokens > maxTextOutputTokens || r.MaxContextTokens < 2048 || r.MaxContextTokens > 200000 || r.MaxOutputTokens >= r.MaxContextTokens || r.InputPrice < 0 || r.OutputPrice < 0 || r.InputPrice > 1000000000000 || r.OutputPrice > 1000000000000 {
 			return cfg, errors.New("invalid AI route capacity or estimated price")
 		}
 		if r.AllowUnauthenticatedDevelopment && (env != "development" || !(isLoopback(u.Hostname()) || u.Hostname() == "host.docker.internal")) {
@@ -161,8 +166,16 @@ func (c *CompatibleTextClient) Generate(ctx context.Context, route AIRoute, cfg 
 		}
 		return out
 	}
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, (256<<10)+1))
-	if err != nil || len(raw) > 256<<10 {
+	// A non-streaming response can carry reasoning and keep-alive bytes
+	// before the final content. Scale the read limit with the route's cap,
+	// retaining a bounded maximum and decoding only the final content.
+	responseLimit := max(256<<10, min(route.MaxOutputTokens, maxTextOutputTokens)*64)
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, int64(responseLimit)+1))
+	if err != nil && ctx.Err() != nil {
+		out.ErrorCode = "provider_timeout"
+		return out
+	}
+	if err != nil || len(raw) > responseLimit {
 		out.ErrorCode = "invalid_model_output"
 		return out
 	}
