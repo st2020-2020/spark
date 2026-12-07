@@ -149,7 +149,7 @@ export function BulkActionBar({
 
   const run = async <T,>(
     targets: CollectionSummary[],
-    task: (collection: CollectionSummary) => Promise<T>,
+    task: (collection: CollectionSummary, isCurrent: () => boolean) => Promise<T>,
     onDone: (outcome: BulkOutcome<T>, originSession: AuthSessionSnapshot) => void,
   ) => {
     if (busy || runningRef.current || targets.length === 0) return;
@@ -158,16 +158,13 @@ export function BulkActionBar({
     const byId = new Map(targets.map((c) => [c.id, c]));
     runningRef.current = true;
     setBusy(true);
+    const isCurrent = () =>
+      mountedRef.current && runId === activeRunIdRef.current && isSameAuthSession(originSession);
     try {
       const outcome = await runBulk(
         targets.map((c) => c.id),
-        (id) => task(byId.get(id)!),
-        {
-          shouldContinue: () =>
-            mountedRef.current &&
-            runId === activeRunIdRef.current &&
-            isSameAuthSession(originSession),
-        },
+        (id) => task(byId.get(id)!, isCurrent),
+        { shouldContinue: isCurrent },
       );
       if (!isSameAuthSession(originSession)) return;
       if (!mountedRef.current || runId !== activeRunIdRef.current) {
@@ -201,7 +198,9 @@ export function BulkActionBar({
     }
     void run(
       pending,
-      (c) => decideCollectionProjectSafely(api, { collectionId: c.id, projectId: project.id, action: 'include' }),
+      (c, isCurrent) => decideCollectionProjectSafely(api, {
+        collectionId: c.id, projectId: project.id, action: 'include', canSubmit: isCurrent,
+      }),
       (outcome) =>
         finish(
           outcome,

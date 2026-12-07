@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, expect, it, vi } from 'vitest';
@@ -128,6 +128,30 @@ it('files the selected notes via the searchable project picker (no native select
   const filed = await api.getCollection(first.id);
   expect(filed.projects.some((p) => p.project_id === project.id)).toBe(true);
   expect((await api.getCollection(second.id)).projects).toHaveLength(1);
+});
+
+it('does not file a note after leaving while its version is being read', async () => {
+  const api = await admin();
+  const ui = userEvent.setup();
+  const project = await api.createProject({ name: '离页目标', description: '', focus_points: [] }, 'leave-project');
+  const item = await note(api, '离页前的笔记');
+  mount(api, '/collections');
+  await screen.findByText('离页前的笔记');
+  await ui.click(screen.getByRole('button', { name: '选择' }));
+  await ui.click(screen.getByRole('checkbox', { name: '选择「离页前的笔记」' }));
+  const bar = screen.getByRole('region', { name: '批量操作' });
+  await ui.click(within(bar).getByRole('button', { name: '加入项目' }));
+  const picker = await screen.findByRole('dialog', { name: '选择要加入的项目' });
+  let release!: (value: Collection) => void;
+  const pending = new Promise<Collection>((resolve) => { release = resolve; });
+  const read = vi.spyOn(api, 'getCollection').mockReturnValueOnce(pending);
+  const write = vi.spyOn(api, 'updateProjectDecisions');
+  await ui.click(within(picker).getByRole('button', { name: project.name }));
+  expect(read).toHaveBeenCalledWith(item.id);
+  await ui.click(screen.getAllByRole('link', { name: '收件箱' })[0]);
+  await screen.findByRole('heading', { name: '收件箱' });
+  await act(async () => { release(item); await pending; });
+  expect(write).not.toHaveBeenCalled();
 });
 
 it('filters saved time with pill buttons instead of a native select on /collections', async () => {
