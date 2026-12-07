@@ -162,7 +162,7 @@ func TestWorkerRejectsUntrustedCandidates(t *testing.T) {
 				source = "project_description"
 			}
 			provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				result := map[string]any{"title": "不应应用的标题", "tag_candidates": []any{}, "project_candidates": []any{map[string]any{"project_id": projectID, "reason": "依据", "confidence": 0.9, "evidence": []any{map[string]any{"source_id": source, "quote": quote}}}}}
+				result := map[string]any{"title": "合成同步标题", "tag_candidates": []any{}, "project_candidates": []any{map[string]any{"project_id": projectID, "reason": "依据", "confidence": 0.9, "evidence": []any{map[string]any{"source_id": source, "quote": quote}}}}}
 				_ = json.NewEncoder(w).Encode(map[string]any{"choices": []any{map[string]any{"finish_reason": "stop", "message": map[string]any{"content": string(jsonBytes(result))}}}, "usage": map[string]any{"prompt_tokens": 10, "completion_tokens": 10}})
 			}))
 			defer provider.Close()
@@ -176,9 +176,16 @@ func TestWorkerRejectsUntrustedCandidates(t *testing.T) {
 			defer worker.Stop(ctx)
 			id := uuid.NewString()
 			user.do("POST", "/collections", collectionInput(id, "离线同步文章"), uuid.NewString()).want(t, 201)
-			row := waitOrganization(t, user, id, "failed")
-			if row["organization"].(map[string]any)["error_code"] != "invalid_model_output" || len(row["projects"].([]any)) != 0 || row["display_title"] == "不应应用的标题" {
-				t.Fatal("untrusted model output reached collection")
+			row := waitOrganization(t, user, id, "failed", "partial")
+			org := row["organization"].(map[string]any)
+			wantStage := "organization_invalid_project_evidence"
+			if kind == "foreign_project" {
+				wantStage = "organization_project_not_offered"
+			}
+			if org["status"] != "partial" || org["error_code"] != "organization_fields_discarded" ||
+				org["stages"].([]any)[0].(map[string]any)["error_code"] != wantStage ||
+				len(row["projects"].([]any)) != 0 || row["display_title"] != "合成同步标题" {
+				t.Fatal("invalid project influenced the collection or erased its independent title")
 			}
 		})
 	}

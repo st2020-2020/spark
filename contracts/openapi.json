@@ -6915,7 +6915,8 @@
             ]
           },
           "error_code": {
-            "type": "string"
+            "type": "string",
+            "description": "生成阶段的校验细因使用固定的 organization_* 或 web_archive_* 错误码。旧运行可能只有通用错误码。"
           },
           "attempts": {
             "type": "integer",
@@ -6966,7 +6967,8 @@
             "type": "string"
           },
           "error_code": {
-            "type": "string"
+            "type": "string",
+            "description": "普通文字整理保留已验证字段时可返回 partial 与 organization_fields_discarded。整体校验失败仍返回 failed 与 invalid_model_output。网页归类沿用既有错误码。"
           },
           "updated_at": {
             "type": "string",
