@@ -13,9 +13,6 @@ const MAX_REMEMBERED = 50;
 // chasing the old offset after this long so a slow load never yanks the view later.
 const RESTORE_WINDOW_MS = 800;
 
-const byEntry = new Map<string, number>();
-const byUrl = new Map<string, number>();
-
 function remember(map: Map<string, number>, key: string, y: number) {
   map.delete(key);
   map.set(key, y);
@@ -54,18 +51,19 @@ function restoreTo(y: number): () => void {
   return stop;
 }
 
-export function useRouteScroll() {
+export function useRouteScroll(accountId: string | undefined) {
   const location = useLocation();
   const navigationType = useNavigationType();
   const url = `${location.pathname}${location.search}`;
-  const current = useRef({ key: location.key, url, pathname: location.pathname });
+  const current = useRef({ key: location.key, url, pathname: location.pathname, accountId });
+  const positions = useRef({ byEntry: new Map<string, number>(), byUrl: new Map<string, number>() });
 
   useEffect(() => {
     const previous = window.history.scrollRestoration;
     window.history.scrollRestoration = 'manual';
     const onScroll = () => {
-      remember(byEntry, current.current.key, window.scrollY);
-      remember(byUrl, current.current.url, window.scrollY);
+      remember(positions.current.byEntry, current.current.key, window.scrollY);
+      remember(positions.current.byUrl, current.current.url, window.scrollY);
     };
     window.addEventListener('scroll', onScroll, { passive: true });
     return () => {
@@ -75,17 +73,25 @@ export function useRouteScroll() {
   }, []);
 
   useLayoutEffect(() => {
-    const samePage = current.current.pathname === location.pathname;
-    current.current = { key: location.key, url, pathname: location.pathname };
+    const previous = current.current;
+    const { byEntry, byUrl } = positions.current;
+    current.current = { key: location.key, url, pathname: location.pathname, accountId };
+    if (previous.accountId !== accountId) {
+      byEntry.clear();
+      byUrl.clear();
+    }
+
+    let target = 0;
     if (navigationType === 'POP') {
-      return restoreTo(byEntry.get(location.key) ?? 0);
+      target = byEntry.get(location.key) ?? 0;
+    } else if (wantsRestore(location.state)) {
+      target = byUrl.get(url) ?? 0;
+    } else if (previous.accountId === accountId && previous.pathname === location.pathname) {
+      // A query change creates a history entry even when no scroll event fires.
+      target = byEntry.get(previous.key) ?? window.scrollY;
     }
-    if (wantsRestore(location.state)) {
-      return restoreTo(byUrl.get(url) ?? 0);
-    }
-    // Filters and sort live in the query string; changing them keeps the reader in place.
-    if (!samePage) window.scrollTo(0, 0);
-    return undefined;
-    // Each history entry has its own key, so the key alone marks a navigation.
-  }, [location.key]);
+    remember(byEntry, location.key, target);
+    remember(byUrl, url, target);
+    return restoreTo(target);
+  }, [location.key, location.pathname, location.state, url, navigationType, accountId]);
 }
