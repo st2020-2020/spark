@@ -438,6 +438,43 @@
         ]
       }
     },
+    "/me/counts": {
+      "get": {
+        "operationId": "getCounts",
+        "summary": "读取导航计数",
+        "description": "一次返回当前账号的未读、待归类和回收站条数。口径与对应列表一致：未读与待归类只统计未删除的收藏，回收站不含已申请永久删除的收藏。",
+        "tags": [
+          "me"
+        ],
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "操作成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Counts"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "错误码和对应 HTTP 状态见 docs/design/API.md",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/me/resurface": {
       "get": {
         "operationId": "getResurface",
@@ -1097,6 +1134,20 @@
               "maxLength": 200
             },
             "description": "按项目名称字面包含匹配，不区分大小写。"
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "created",
+                "activity"
+              ],
+              "default": "created"
+            },
+            "description": "created 按创建时间倒序；activity 按最近一次加入资料的时间倒序，没有资料的项目按创建时间参与排序。游标只能用于签发它的排序方式。"
           }
         ]
       }
@@ -1304,6 +1355,54 @@
             }
           }
         ]
+      }
+    },
+    "/projects/{id}/overview": {
+      "get": {
+        "operationId": "getProjectOverview",
+        "summary": "读取项目概览",
+        "description": "只统计本人未删除、有效归属（manual、confirmed、auto）的收藏。他人或不存在的项目返回 404。",
+        "tags": [
+          "projects"
+        ],
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "操作成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectOverview"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "错误码和对应 HTTP 状态见 docs/design/API.md",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/tags": {
@@ -6428,6 +6527,11 @@
             "type": "integer",
             "minimum": 0
           },
+          "last_activity_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "本人未删除收藏最近一次有效加入该项目的时间；没有有效资料时省略。"
+          },
           "created_at": {
             "type": "string",
             "format": "date-time"
@@ -7993,6 +8097,77 @@
           "stage",
           "error_code",
           "count"
+        ]
+      },
+      "Counts": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "unread": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "unclassified": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "trash": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "unread",
+          "unclassified",
+          "trash"
+        ]
+      },
+      "ProjectOverview": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "unread_count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "last_activity_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "top_tags": {
+            "type": "array",
+            "maxItems": 5,
+            "items": {
+              "$ref": "#/components/schemas/ProjectOverviewTag"
+            }
+          }
+        },
+        "required": [
+          "unread_count",
+          "top_tags"
+        ]
+      },
+      "ProjectOverviewTag": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "collection_count": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "项目内带有此标签的本人未删除收藏数量。"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "collection_count"
         ]
       },
       "ProjectPage": {
