@@ -50,6 +50,7 @@ func TestWebArchiveKeepsIndependentlyValidFields(t *testing.T) {
 	}, uuid.NewString(), headers).want(t, 201)
 	row := waitOrganization(t, owner.apiClient, id, "succeeded", "partial", "failed")
 	org := row["organization"].(map[string]any)
+	requireTextPromptVersion(t, app, org["run_id"].(string), "text-v1")
 	if org["status"] != "partial" || org["error_code"] != "web_archive_fields_discarded" ||
 		org["generated_title"] != "花园滴灌维护" || org["summary"] != summary {
 		t.Fatalf("valid fields did not survive the rejected tag: %v", org)
