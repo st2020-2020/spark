@@ -1150,6 +1150,7 @@ export async function decideCollectionProjectSafely(
     requireSuggestionSnapshot?: boolean;
     expectedSuggestion?: ExpectedProjectSuggestion;
     idempotencyKey?: string;
+    canSubmit?: () => boolean;
   },
 ): Promise<Collection> {
   const fresh = await api.getCollection(params.collectionId);
@@ -1177,6 +1178,9 @@ export async function decideCollectionProjectSafely(
     : params.requireSuggested
       ? (params.expectedSuggestion ?? toExpectedSuggestion(assoc))
       : undefined;
+  if (params.canSubmit && !params.canSubmit()) {
+    throw new DOMException('批量操作已结束', 'AbortError');
+  }
   return api.updateProjectDecisions(
     params.collectionId,
     {
