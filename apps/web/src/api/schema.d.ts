@@ -1644,6 +1644,7 @@ export interface components {
             name: "extract_url" | "extract_images" | "generate" | "match_projects" | "apply";
             /** @enum {string} */
             status: "queued" | "running" | "succeeded" | "partial" | "failed" | "skipped" | "blocked";
+            /** @description 生成阶段的校验细因使用固定的 organization_* 或 web_archive_* 错误码。旧运行可能只有通用错误码。 */
             error_code?: string;
             attempts: number;
         };
@@ -1656,6 +1657,7 @@ export interface components {
             stages: components["schemas"]["Stage"][];
             generated_title?: string;
             summary?: string;
+            /** @description 普通文字整理保留已验证字段时可返回 partial 与 organization_fields_discarded。整体校验失败仍返回 failed 与 invalid_model_output。网页归类沿用既有错误码。 */
             error_code?: string;
             /** Format: date-time */
             updated_at: string;
