@@ -39,6 +39,27 @@ import { RichTextEditor } from './RichTextEditor';
 import { SavedUrlHint } from './SavedUrlHint';
 import { UploadQueueTray } from './UploadQueueTray';
 
+// The invite is a suggestion, not a setting: once dismissed on this browser it stays out of
+// the composer, and Settings keeps the way in.
+const AI_INVITE_DISMISSED_KEY = 'spark:ai-invite-dismissed:';
+
+function isAiInviteDismissed(userId: string): boolean {
+  if (!userId) return false;
+  try {
+    return window.localStorage.getItem(AI_INVITE_DISMISSED_KEY + userId) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function dismissAiInvite(userId: string): void {
+  try {
+    window.localStorage.setItem(AI_INVITE_DISMISSED_KEY + userId, '1');
+  } catch {
+    // Storage may be unavailable (private mode); the bar still hides for this visit.
+  }
+}
+
 export interface ComposerDraftSnapshot {
   hasUnsavedContent: boolean;
   hasPendingImageFiles: boolean;
@@ -73,6 +94,7 @@ export function CollectionComposer({
   const [aiConsentOpen, setAiConsentOpen] = useState(false);
 
   const userId = user?.id ?? '';
+  const [aiInviteDismissed, setAiInviteDismissed] = useState(() => isAiInviteDismissed(userId));
   const draftScope = followUpSource
     ? followUpDraftScope(followUpSource.id)
     : defaultProjectId
@@ -1075,7 +1097,8 @@ export function CollectionComposer({
       />
       </div>
 
-      {showAiEntry && user && aiPlatformEnabled && aiTrialEligible && (
+      {showAiEntry && user && aiPlatformEnabled && aiTrialEligible &&
+        (user.ai_enabled || !aiInviteDismissed) && (
         user.ai_enabled ? (
           aiExcluded ? (
             <div
@@ -1115,6 +1138,18 @@ export function CollectionComposer({
             >
               <Sparkles size={14} strokeWidth={2} aria-hidden="true" />
               <span>开启 AI 整理</span>
+            </button>
+            <button
+              type="button"
+              className="sp-btn--quiet sp-btn--icon sp-composer-ai-dismiss"
+              aria-label="关闭 AI 整理提示"
+              data-tooltip="不再提示，可在设置中开启"
+              onClick={() => {
+                dismissAiInvite(user.id);
+                setAiInviteDismissed(true);
+              }}
+            >
+              <X size={15} strokeWidth={2} aria-hidden="true" />
             </button>
           </div>
         )
