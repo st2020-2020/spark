@@ -360,6 +360,15 @@
     opacity var(--sp-dur-fast) var(--sp-ease-out);
 }
 
+/* In the card's meta row the quick action sits beside the menu without growing the row. */
+.sp-note-meta .sp-note-follow-up-btn {
+  margin: -4px 0 -4px auto;
+}
+
+.sp-note-meta .sp-note-follow-up-btn + .sp-note-more-wrap {
+  margin-left: 0;
+}
+
 @media (hover: hover) and (min-width: 768px) {
   .sp-note-follow-up-btn {
     opacity: 0;
@@ -511,6 +520,10 @@
   .sp-note-follow-up-btn {
     min-height: 40px;
     padding: 6px 12px;
+  }
+
+  .sp-note-meta .sp-note-follow-up-btn {
+    margin-block: -8px;
   }
 
   .sp-follow-up-sheet-actions {

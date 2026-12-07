@@ -1654,14 +1654,18 @@ describe('organization display helpers', () => {
       expect(screen.queryByRole('region', { name: '归类结果' })).toBeNull();
       await act(async () => allowGet());
     }
-    await screen.findByRole('button', { name: '标为未读' });
+    // Read state now sits in the detail's 更多 menu; it offers 标为未读 once the note is read.
+    await user.click(await screen.findByRole('button', { name: '更多操作' }));
+    await screen.findByRole('menuitem', { name: '标为未读' });
+    await user.keyboard('{Escape}');
     await waitFor(() => expect(read).toHaveBeenCalledTimes(1));
     expect(await screen.findByRole('button', { name: '重试网页归类' })).toBeVisible();
     if (entry === 'detail') {
       // Another edit made the prior run ineligible. A read receipt spanning both changes requires a fresh GET.
       concurrentlyEdited = true;
       const previousGets = getDetail.mock.calls.length;
-      await user.click(screen.getByRole('button', { name: '标为未读' }));
+      await user.click(screen.getByRole('button', { name: '更多操作' }));
+      await user.click(screen.getByRole('menuitem', { name: '标为未读' }));
       await screen.findByRole('heading', { name: '更新后的网页' });
       expect(getDetail.mock.calls.length).toBeGreaterThan(previousGets);
       expect(screen.queryByRole('button', { name: '重试网页归类' })).toBeNull();

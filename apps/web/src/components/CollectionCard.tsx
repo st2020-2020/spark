@@ -1,8 +1,8 @@
 import { confirmLeavingImageDraft } from '../lib/drafts';
-import { isValidHttpUrl } from '../lib/document';
+import { isTextJustTheLink, isValidHttpUrl } from '../lib/document';
 import { followUpCountLabel, toFollowUpSourceFromSummary } from '../lib/followUp';
 import { CollectionLink, useRecordOpened } from './CollectionLink';
-import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react';
+import { useEffect, useState, type MouseEvent as ReactMouseEvent } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import {
@@ -23,7 +23,7 @@ import { useFollowUp } from '../context/FollowUpContext';
 import { useToast } from '../context/ToastContext';
 import { applyReadReceipt } from '../lib/collectionReadState';
 import { captureAuthSession, isSameAuthSession, type AuthSessionSnapshot } from '../lib/authSession';
-import { canAnimateMotion, SHEET_EXIT_MS, usePresence } from '../lib/motion';
+import { canAnimateMotion } from '../lib/motion';
 import {
   formatDateTime,
   formatRelativeTime,
@@ -31,8 +31,8 @@ import {
   searchFieldLabel,
 } from '../lib/format';
 import { formatClock, isJustCreated } from '../lib/journal';
-import { handleMenuKeyDown } from '../lib/menuKeyboard';
 import { projectToneClass } from '../lib/projectTone';
+import { ActionMenu } from './ActionMenu';
 import { AttachmentGallery } from './AttachmentGallery';
 import { LinkPreviewCard } from './LinkPreviewCard';
 import { HighlightText } from './StateBlocks';
@@ -58,6 +58,31 @@ function shouldShowDistinctTitle(collection: CollectionSummary): boolean {
   return true;
 }
 
+function sameText(value: string | undefined): string {
+  return (value ?? '').replace(/\s+/g, ' ').trim();
+}
+
+/**
+ * Search snippets earn their space only when they show text the card does not already show:
+ * a short note's body, its title and its link card make a matching snippet a plain repeat.
+ * Long bodies keep their snippets, since the match may sit past the clamped lines.
+ */
+function distinctSnippets(
+  collection: CollectionSummary,
+  snippets: SearchHit['snippets'],
+  linkShown: boolean,
+): SearchHit['snippets'] {
+  const title = sameText(collection.display_title);
+  const excerpt = sameText(collection.excerpt);
+  return snippets.filter((snip) => {
+    const text = sameText(snip.text);
+    if (!text) return false;
+    if (text === title || text === excerpt) return false;
+    if (linkShown && isTextJustTheLink(text, collection.original_url)) return false;
+    return !(excerpt.length <= 160 && excerpt.includes(text));
+  });
+}
+
 export function CollectionCard({
   collection,
   attachments,
@@ -65,6 +90,7 @@ export function CollectionCard({
   searchQuery = '',
   timeStyle = 'relative',
   flipKey,
+  selection,
 }: {
   collection: CollectionSummary;
   attachments?: Attachment[];
@@ -74,6 +100,8 @@ export function CollectionCard({
   timeStyle?: 'relative' | 'clock';
   /** List motion key; pass null when a wrapper around the card owns the motion instead. */
   flipKey?: string | null;
+  /** Selection mode: the card toggles its checkbox instead of opening, and hides its actions. */
+  selection?: { selected: boolean; onToggle: () => void; disabled?: boolean };
 }) {
   const api = useApi();
   const { pushToast } = useToast();
@@ -83,11 +111,6 @@ export function CollectionCard({
   const queryClient = useQueryClient();
   const { openFollowUp } = useFollowUp();
 
-  const [menuOpen, setMenuOpen] = useState(false);
-  // Phones show this menu as a bottom sheet, which needs the longer sheet exit.
-  const menuPresence = usePresence(menuOpen, SHEET_EXIT_MS);
-  const menuWrapRef = useRef<HTMLDivElement | null>(null);
-  const moreBtnRef = useRef<HTMLButtonElement | null>(null);
   const isUnread = !collection.read_at;
   const [prevUnread, setPrevUnread] = useState(isUnread);
   const [justRead, setJustRead] = useState(false);
@@ -106,32 +129,6 @@ export function CollectionCard({
     const timer = window.setTimeout(() => setJustRead(false), 160);
     return () => window.clearTimeout(timer);
   }, [justRead]);
-
-  useEffect(() => {
-    if (!menuOpen) return;
-    const onClickOutside = (event: MouseEvent) => {
-      if (menuWrapRef.current && !menuWrapRef.current.contains(event.target as Node)) {
-        setMenuOpen(false);
-      }
-    };
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        event.preventDefault();
-        event.stopPropagation();
-        const active = document.activeElement;
-        setMenuOpen(false);
-        if (menuWrapRef.current?.contains(active)) {
-          moreBtnRef.current?.focus();
-        }
-      }
-    };
-    document.addEventListener('mousedown', onClickOutside);
-    window.addEventListener('keydown', onKeyDown, true);
-    return () => {
-      document.removeEventListener('mousedown', onClickOutside);
-      window.removeEventListener('keydown', onKeyDown, true);
-    };
-  }, [menuOpen]);
 
   type ListRow = CollectionSummary | SearchHit;
   type InfiniteListCache = {
@@ -234,7 +231,6 @@ export function CollectionCard({
   >({
     mutationFn: (targetRead) => api.setReadState(collection.id, { read: targetRead }),
     onMutate: async (targetRead) => {
-      setMenuOpen(false);
       const capturedSession = captureAuthSession();
       adjustInFlightReads(capturedSession.generation, 1);
 
@@ -281,8 +277,6 @@ export function CollectionCard({
   });
 
   const trashMutation = useMutation({
-    // Respond on press: the menu closes and the card starts leaving before the server answers.
-    onMutate: () => setMenuOpen(false),
     mutationFn: async () => {
       const session = captureAuthSession();
       const trashed = await api.trashCollection(collection.id, {
@@ -293,7 +287,6 @@ export function CollectionCard({
     onSuccess: ({ trashed, session }) => {
       if (!isSameAuthSession(session)) return;
       void queryClient.invalidateQueries({ queryKey: ['tags'] });
-      setMenuOpen(false);
       void queryClient.invalidateQueries({ queryKey: ['collections'] });
       void queryClient.invalidateQueries({ queryKey: ['collection', collection.id] });
       void queryClient.invalidateQueries({ queryKey: ['collection-thread'] });
@@ -387,6 +380,11 @@ export function CollectionCard({
           ]
         : [];
   const hasRenderedThumbnails = effectiveAttachments.length > 0;
+  // A note whose whole body is its link reads better as the link card alone.
+  const showExcerpt =
+    Boolean(collection.excerpt) &&
+    !(hasRenderedUrlBar && isTextJustTheLink(collection.excerpt, collection.original_url));
+  const visibleSnippets = snippets ? distinctSnippets(collection, snippets, hasRenderedUrlBar) : [];
   const followUpCountText = followUpCountLabel(collection.follow_up_count);
 
   const handleCardClick = (e: ReactMouseEvent<HTMLElement>) => {
@@ -406,6 +404,10 @@ export function CollectionCard({
     ) {
       return;
     }
+    if (selection) {
+      if (!selection.disabled) selection.onToggle();
+      return;
+    }
     if (!confirmLeavingImageDraft()) return;
     recordOpened(collection.id);
     navigate(`/collections/${collection.id}`, { state: detailState });
@@ -421,6 +423,13 @@ export function CollectionCard({
         if (e.target !== e.currentTarget || e.nativeEvent.isComposing || e.keyCode === 229 ||
             e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.repeat) return;
         const key = e.key.toLowerCase();
+        if (selection) {
+          if (key === 'enter' || key === ' ') {
+            e.preventDefault();
+            if (!selection.disabled) selection.onToggle();
+          }
+          return;
+        }
         if (key === 'enter' || key === 'e') {
           e.preventDefault();
           if (!confirmLeavingImageDraft()) return;
@@ -437,9 +446,19 @@ export function CollectionCard({
       aria-busy={trashMutation.isPending || undefined}
       className={`sp-note ${isJustCreated(collection.created_at) ? 'sp-note--fresh' : ''} ${
         trashMutation.isPending ? 'is-leaving' : ''
-      }`}
+      } ${selection ? 'is-selecting' : ''} ${selection?.selected ? 'is-selected' : ''}`}
     >
       <div className="sp-note-meta">
+        {selection && (
+          <input
+            type="checkbox"
+            className="sp-note-select"
+            aria-label={`选择「${collection.display_title}」`}
+            checked={selection.selected}
+            disabled={selection.disabled}
+            onChange={selection.onToggle}
+          />
+        )}
         <CollectionLink
           id={collection.id}
           state={detailState}
@@ -498,99 +517,91 @@ export function CollectionCard({
             </span>
           ))}
 
-        <div
-          className="sp-note-more-wrap"
-          ref={menuWrapRef}
-          onKeyDown={(e) => {
-            if (menuOpen) handleMenuKeyDown(e);
-          }}
+        {/* Lives in the meta row so a note without projects or tags needs no footer line. */}
+        {!selection && (
+        <button
+          type="button"
+          className="sp-note-follow-up-btn"
+          aria-label={`续写 ${collection.display_title}`}
+          onClick={() => openFollowUp(toFollowUpSourceFromSummary(collection))}
         >
-          <button
-            ref={moreBtnRef}
-            type="button"
-            className="sp-note-more-btn"
-            aria-haspopup="menu"
-            aria-expanded={menuOpen}
-            aria-label="更多操作"
-            onClick={() => setMenuOpen((v) => !v)}
-          >
-            <MoreHorizontal size={16} strokeWidth={2} aria-hidden="true" />
-          </button>
+          <MessageSquarePlus size={13} strokeWidth={2} aria-hidden="true" />
+          <span>续写</span>
+        </button>
+        )}
 
-          {menuPresence.mounted && (
+        {!selection && (
+        <ActionMenu
+          label="更多操作"
+          menuLabel="收藏操作菜单"
+          wrapClassName="sp-note-more-wrap"
+          triggerClassName="sp-note-more-btn"
+          trigger={<MoreHorizontal size={16} strokeWidth={2} aria-hidden="true" />}
+        >
+          {(close) => (
             <>
-              {/* Phone-only scrim: absorbs the outside tap so it never activates the card below. */}
-              <div
-                className={`sp-sheet-scrim ${menuPresence.closing ? 'is-closing' : ''}`}
-                aria-hidden="true"
-                onClick={() => setMenuOpen(false)}
-              />
-              <div
-                className={`sp-popover sp-popover--right sp-popover--sheet ${
-                  menuPresence.closing ? 'is-closing' : ''
-                }`}
-                role={menuPresence.closing ? undefined : 'menu'}
-                aria-hidden={menuPresence.closing || undefined}
-                inert={menuPresence.closing || undefined}
-                aria-label="收藏操作菜单"
+              <button
+                type="button"
+                role="menuitem"
+                className="sp-menu-item"
+                disabled={toggleReadMutation.isPending}
+                onClick={() => {
+                  close();
+                  toggleReadMutation.mutate(Boolean(isUnread));
+                }}
               >
-                <button
-                  type="button"
-                  role="menuitem"
-                  className="sp-menu-item"
-                  disabled={toggleReadMutation.isPending}
-                  onClick={() => toggleReadMutation.mutate(Boolean(isUnread))}
-                >
-                  {collection.read_at ? (
-                    <Mail size={16} strokeWidth={2} aria-hidden="true" />
-                  ) : (
-                    <MailOpen size={16} strokeWidth={2} aria-hidden="true" />
-                  )}
-                  <span>{collection.read_at ? '标为未读' : '标为已读'}</span>
-                </button>
-                <button
-                  type="button"
-                  role="menuitem"
-                  className="sp-menu-item"
-                  onClick={() => {
-                    setMenuOpen(false);
-                    openFollowUp(toFollowUpSourceFromSummary(collection));
-                  }}
-                >
-                  <MessageSquarePlus size={16} strokeWidth={2} aria-hidden="true" />
-                  <span>续写</span>
-                </button>
-                <button
-                  type="button"
-                  role="menuitem"
-                  className="sp-menu-item"
-                  onClick={() => {
-                    setMenuOpen(false);
-                    recordOpened(collection.id);
-                    navigate(`/collections/${collection.id}`, { state: { ...detailState, edit: true } });
-                  }}
-                >
-                  <Pencil size={16} strokeWidth={2} aria-hidden="true" />
-                  <span>编辑</span>
-                </button>
-                <div className="sp-menu-divider" role="separator" />
-                <button
-                  type="button"
-                  role="menuitem"
-                  className="sp-menu-item sp-menu-item--danger"
-                  disabled={trashMutation.isPending}
-                  onClick={() => {
-                    if (trashMutation.isPending) return;
-                    trashMutation.mutate();
-                  }}
-                >
-                  <Trash2 size={16} strokeWidth={2} aria-hidden="true" />
-                  <span>移入回收站</span>
-                </button>
-              </div>
+                {collection.read_at ? (
+                  <Mail size={16} strokeWidth={2} aria-hidden="true" />
+                ) : (
+                  <MailOpen size={16} strokeWidth={2} aria-hidden="true" />
+                )}
+                <span>{collection.read_at ? '标为未读' : '标为已读'}</span>
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                className="sp-menu-item"
+                onClick={() => {
+                  close();
+                  openFollowUp(toFollowUpSourceFromSummary(collection));
+                }}
+              >
+                <MessageSquarePlus size={16} strokeWidth={2} aria-hidden="true" />
+                <span>续写</span>
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                className="sp-menu-item"
+                onClick={() => {
+                  close();
+                  recordOpened(collection.id);
+                  navigate(`/collections/${collection.id}`, { state: { ...detailState, edit: true } });
+                }}
+              >
+                <Pencil size={16} strokeWidth={2} aria-hidden="true" />
+                <span>编辑</span>
+              </button>
+              <div className="sp-menu-divider" role="separator" />
+              <button
+                type="button"
+                role="menuitem"
+                className="sp-menu-item sp-menu-item--danger"
+                disabled={trashMutation.isPending}
+                onClick={() => {
+                  if (trashMutation.isPending) return;
+                  // Respond on press: the menu closes and the card starts leaving before the server answers.
+                  close();
+                  trashMutation.mutate();
+                }}
+              >
+                <Trash2 size={16} strokeWidth={2} aria-hidden="true" />
+                <span>移入回收站</span>
+              </button>
             </>
           )}
-        </div>
+        </ActionMenu>
+        )}
       </div>
 
       {showTitle && (
@@ -605,7 +616,7 @@ export function CollectionCard({
         </h3>
       )}
 
-      {collection.excerpt && (
+      {showExcerpt && collection.excerpt && (
         <p className="sp-note-body sp-note-body--clamped">
           {searchQuery ? (
             <HighlightText text={collection.excerpt} query={searchQuery} />
@@ -615,9 +626,9 @@ export function CollectionCard({
         </p>
       )}
 
-      {snippets && snippets.length > 0 && (
+      {visibleSnippets.length > 0 && (
         <div className="sp-note-snippets">
-          {snippets.slice(0, 4).map((snip, idx) => (
+          {visibleSnippets.slice(0, 4).map((snip, idx) => (
             <div key={idx} className="sp-break-anywhere">
               <span className="sp-note-snippet-field">{searchFieldLabel(snip.field)}</span>
               <HighlightText text={snip.text} query={searchQuery} />
@@ -647,7 +658,7 @@ export function CollectionCard({
         </div>
       )}
 
-      {(visibleProjects.length > 0 || visibleTags.length > 0 || followUpCountText || true) && (
+      {(visibleProjects.length > 0 || visibleTags.length > 0 || followUpCountText) && (
         <div className="sp-note-footer">
           {(visibleProjects.length > 0 || visibleTags.length > 0) && (
             <div className="sp-note-footer-meta">
@@ -704,8 +715,8 @@ export function CollectionCard({
             </div>
           )}
 
-          <div className="sp-note-footer-actions">
-            {followUpCountText && (
+          {followUpCountText && (
+            <div className="sp-note-footer-actions">
               <CollectionLink
                 id={collection.id}
                 state={detailState}
@@ -717,18 +728,8 @@ export function CollectionCard({
                 <CornerDownRight size={12} strokeWidth={2} aria-hidden="true" />
                 <span>{collection.follow_up_count} 条续写</span>
               </CollectionLink>
-            )}
-
-            <button
-              type="button"
-              className="sp-note-follow-up-btn"
-              aria-label={`续写 ${collection.display_title}`}
-              onClick={() => openFollowUp(toFollowUpSourceFromSummary(collection))}
-            >
-              <MessageSquarePlus size={13} strokeWidth={2} aria-hidden="true" />
-              <span>续写</span>
-            </button>
-          </div>
+            </div>
+          )}
         </div>
       )}
     </article>

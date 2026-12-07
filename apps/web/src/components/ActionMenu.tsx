@@ -1,0 +1,98 @@
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { handleMenuKeyDown } from '../lib/menuKeyboard';
+import { SHEET_EXIT_MS, usePresence } from '../lib/motion';
+
+/**
+ * A "more actions" button with its menu: a popover on wide screens, a bottom sheet on phones.
+ * Closes on Escape (returning focus to the button), on an outside press, and when an item
+ * calls `close`; arrow keys move between items.
+ */
+export function ActionMenu({
+  label,
+  menuLabel,
+  trigger,
+  triggerClassName,
+  wrapClassName,
+  children,
+}: {
+  /** Accessible name of the button. */
+  label: string;
+  /** Accessible name of the menu. */
+  menuLabel: string;
+  trigger: ReactNode;
+  triggerClassName: string;
+  wrapClassName?: string;
+  children: (close: () => void) => ReactNode;
+}) {
+  const [open, setOpen] = useState(false);
+  const presence = usePresence(open, SHEET_EXIT_MS);
+  const wrapRef = useRef<HTMLDivElement | null>(null);
+  const buttonRef = useRef<HTMLButtonElement | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const onPointerDown = (event: MouseEvent) => {
+      if (wrapRef.current && !wrapRef.current.contains(event.target as Node)) setOpen(false);
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      event.stopPropagation();
+      const focusWasInside = wrapRef.current?.contains(document.activeElement);
+      setOpen(false);
+      if (focusWasInside) buttonRef.current?.focus();
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown);
+      window.removeEventListener('keydown', onKeyDown, true);
+    };
+  }, [open]);
+
+  const close = () => setOpen(false);
+
+  return (
+    <div
+      ref={wrapRef}
+      className={`sp-action-menu ${wrapClassName ?? ''}`}
+      onKeyDown={(event) => {
+        if (open) handleMenuKeyDown(event);
+      }}
+    >
+      <button
+        ref={buttonRef}
+        type="button"
+        className={triggerClassName}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-label={label}
+        onClick={() => setOpen((value) => !value)}
+      >
+        {trigger}
+      </button>
+
+      {presence.mounted && (
+        <>
+          {/* Phone-only scrim: absorbs the outside tap so it never activates what lies below. */}
+          <div
+            className={`sp-sheet-scrim ${presence.closing ? 'is-closing' : ''}`}
+            aria-hidden="true"
+            onClick={close}
+          />
+          <div
+            className={`sp-popover sp-popover--right sp-popover--sheet ${
+              presence.closing ? 'is-closing' : ''
+            }`}
+            role={presence.closing ? undefined : 'menu'}
+            aria-hidden={presence.closing || undefined}
+            inert={presence.closing || undefined}
+            aria-label={menuLabel}
+          >
+            {children(close)}
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
