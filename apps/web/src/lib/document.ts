@@ -303,13 +303,10 @@ export function derivePlainText(doc: SparkDocument): string {
   return lines.join('\n');
 }
 
-/**
- * True when a body says nothing beyond its saved link, so the link card can stand in for it.
- * Whitespace and a trailing slash are ignored; anything else (a note, a second line) counts.
- */
+// A bare origin and its root path are equivalent. A slash in a path, query or fragment is data.
 export function isTextJustTheLink(text: string | undefined, url: string | undefined): boolean {
   const normalize = (value: string | undefined) =>
-    (value ?? '').replace(/\s+/g, ' ').trim().replace(/\/+$/, '');
+    (value ?? '').trim().replace(/^(https?:\/\/[^/?#\s]+)\/$/i, '$1');
   const link = normalize(url);
   return link !== '' && normalize(text) === link;
 }
