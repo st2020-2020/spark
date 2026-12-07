@@ -329,7 +329,7 @@ OrbStack Docker 29.8.2 内以 `postgres:17.6-alpine`、`golang:1.27.3-alpine`、
 
 手动重整复用同一输入/策略的活动运行。平台未配置返回 503 `integration_not_configured`，未同意或已排除为 403 `ai_disabled` / `ai_excluded`，无有效文字或用途为 422 `insufficient_material`，额度不足为 429 `quota_exceeded`。自动保存不因模型、额度或网关失败而丢失原文；任务可以在排队后进入 `blocked`。
 
-Worker 只发送截断后的 `original_text` / `intent` 以及当前账号的活动项目候选，不访问材料中的 URL、不提供工具。候选集先按项目名称、描述、关注点筛选并受上下文预算裁剪。共享结果 Schema、最多一个候选、空标签、具体来源中的逐字引文与候选 ID 白名单共同校验输出；未知来源、虚假引文或跨用户项目导致 `invalid_model_output`，不会写入关联。项目建议为 `suggested`，确认/忽略继续使用既有项目人工决定接口，`evidence`、`reason`、`project_version` 供展示依据。
+Worker 只发送截断后的 `original_text` / `intent` 以及当前账号的活动项目候选，不访问材料中的 URL、不提供工具。候选集先按项目名称、描述、关注点筛选并受上下文预算裁剪。文字 Worker 验证最终回答中的标题、摘要、候选 ID 和逐字引文。未知来源、虚假引文和未在本次提供的项目不能建立关联；可独立验证的文字仍可保存。缺少可用文字或无法解析 JSON 时记录 `failed / invalid_model_output`。项目建议为 `suggested`，确认/忽略继续使用既有项目人工决定接口，`evidence`、`reason`、`project_version` 供展示依据。
 
 结果应用再次检查用户状态、内容与两种策略版本、回收站状态和最新人工决定。编辑、快速关闭再开启、排除、删除/恢复都会使旧结果失效；`manual` / `confirmed` / `rejected` 不被机器写回覆盖。手动标题优先；生成标题可参与搜索。项目版本过期时跳过该建议并安排按新项目版本的补充运行；用量不明时不自动补跑。
 
