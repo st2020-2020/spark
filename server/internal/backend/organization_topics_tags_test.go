@@ -71,6 +71,11 @@ func TestOrganizationCreatesMaterialTagsWithAnEmptyCatalog(t *testing.T) {
 						map[string]any{"name": "轮值维护", "evidence": []modelEvidence{{SourceID: "original_text", Quote: "上线以后持续维护"}}},
 					}}
 				if mode == "json_schema" {
+					prompt := request.Messages[0].Content
+					if strings.Contains(prompt, "may omit summary") || strings.Contains(prompt, "omit tag_id") ||
+						!strings.Contains(prompt, "set tag_id to null") {
+						t.Error("strict schema requires nullable fields the prompt told the provider to omit")
+					}
 					for _, raw := range reply["tag_candidates"].([]any) {
 						tag := raw.(map[string]any)
 						tag["tag_id"] = nil
@@ -205,7 +210,7 @@ func TestOrganizationTagAuthorizationAndInvalidUsage(t *testing.T) {
 		reply := map[string]any{"title": "运行记录", "project_candidates": []any{}, "tag_candidates": tags}
 		modelReply(w, "stop", string(jsonBytes(reply)), usage)
 	})
-	for i, want := range []string{"succeeded", "failed", "failed", "failed", "partial"} {
+	for i, want := range []string{"succeeded", "partial", "partial", "partial", "partial"} {
 		if i == 1 {
 			useOrganizationConsent(t, owner, textImageTagsConsentVersion)
 		}
@@ -217,8 +222,8 @@ func TestOrganizationTagAuthorizationAndInvalidUsage(t *testing.T) {
 			if len(tags) != 1 || tags[0].(map[string]any)["tag_id"] != oldTag {
 				t.Fatal("legacy authorization did not keep only the catalog match")
 			}
-		} else if len(tags) != 0 {
-			t.Fatal("invalid or unmetered output wrote a tag")
+		} else if len(tags) != 0 || row["organization"].(map[string]any)["generated_title"] != "运行记录" {
+			t.Fatal("invalid or unmetered tags were written or the independent title was lost")
 		}
 	}
 	if tags := owner.do("GET", "/tags", nil, "").want(t, 200)["items"].([]any); len(tags) != 1 {

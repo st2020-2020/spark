@@ -102,13 +102,15 @@ type modelProject struct {
 	Confidence float64         `json:"confidence"`
 }
 type organizationResult struct {
-	Title          string         `json:"title"`
-	Summary        string         `json:"summary,omitempty"`
-	Tags           []modelTag     `json:"tag_candidates"`
-	Projects       []modelProject `json:"project_candidates"`
-	Topic          *modelTopic    `json:"topic_candidate,omitempty"`
-	rejectedTopic  bool
-	validationCode string
+	Title              string         `json:"title"`
+	Summary            string         `json:"summary,omitempty"`
+	Tags               []modelTag     `json:"tag_candidates"`
+	Projects           []modelProject `json:"project_candidates"`
+	Topic              *modelTopic    `json:"topic_candidate,omitempty"`
+	rejectedTopic      bool
+	validationIssue    string
+	replaceTags        bool
+	replaceSuggestions bool
 }
 type modelTopic struct {
 	Name     string          `json:"name"`
@@ -502,10 +504,15 @@ func modelPayload(route AIRoute, cfg AIConfig, input textInput) ([]byte, int64, 
 		}
 		if input.webArchive {
 			system += " A new tag without a quote must appear literally in the supplied sources."
+		} else {
+			system += " Return title, tag_candidates and project_candidates as top-level fields. Use [] for any candidate list without a supported match."
 		}
-		if compactResult && route.OutputMode == "json_schema" {
+		if route.OutputMode == "json_schema" {
 			system = strings.Replace(system, "A short note may omit summary.", "Use null when a summary would add no value.", 1)
 			system = strings.Replace(system, "For a new tag omit tag_id or set it to null.", "For a new tag set tag_id to null. Set evidence to null for a literal label without a quote.", 1)
+			if input.archivesImage() {
+				system += " Set topic_candidate to null when unused."
+			}
 		}
 		body := map[string]any{"model": route.Model, "stream": false, "max_tokens": route.MaxOutputTokens, "messages": []any{map[string]any{"role": "system", "content": system}, map[string]any{"role": "user", "content": string(jsonBytes(input))}}}
 		if disableThinking {
@@ -572,51 +579,6 @@ func evidenceValidator(input textInput) func([]modelEvidence, bool) bool {
 		}
 		return !requireImage || hasImage
 	}
-}
-
-func (w *TextWorker) validateResult(raw string, input textInput) (organizationResult, error) {
-	if input.webArchive {
-		return w.validateWebArchiveResult(raw, input)
-	}
-	var result organizationResult
-	var fields map[string]any
-	if json.Unmarshal([]byte(raw), &fields) != nil || fields == nil {
-		return result, errors.New("invalid_model_output")
-	}
-	topicValue := fields["topic_candidate"]
-	delete(fields, "topic_candidate")
-	if w.Schema.Validate(fields) != nil || json.Unmarshal(jsonBytes(fields), &result) != nil ||
-		strings.TrimSpace(result.Title) == "" || len(result.Projects) > 1 {
-		return result, errors.New("invalid_model_output")
-	}
-	candidates := map[string]bool{}
-	for _, p := range input.Projects {
-		candidates[p.ID] = true
-	}
-	validEvidence := evidenceValidator(input)
-	for _, p := range result.Projects {
-		if !candidates[p.ID] || strings.TrimSpace(p.Reason) == "" || !validEvidence(p.Evidence, input.archivesImage()) {
-			return result, errors.New("invalid_model_output")
-		}
-	}
-	var validTags bool
-	result.Tags, validTags = validateOrganizationTags(input, result.Tags, validEvidence)
-	if !validTags {
-		return result, errors.New("invalid_model_output")
-	}
-	if topicValue != nil {
-		var topic modelTopic
-		if input.archivesProject() && len(result.Projects) == 0 &&
-			w.Schema.Properties["topic_candidate"].Validate(topicValue) == nil &&
-			json.Unmarshal(jsonBytes(topicValue), &topic) == nil &&
-			strings.TrimSpace(topic.Reason) != "" && !strings.ContainsRune(topic.Reason, 0) &&
-			normalizeModelTopic(topic.Name) != "" && validEvidence(topic.Evidence, input.archivesImage()) {
-			result.Topic = &topic
-		} else {
-			result.rejectedTopic = true
-		}
-	}
-	return result, nil
 }
 
 func (w *TextWorker) imageInputChanged(ctx context.Context, tx pgx.Tx, r runSnapshot, input textInput) (changed, arrived bool, err error) {
@@ -788,8 +750,8 @@ func (w *TextWorker) complete(ctx context.Context, r runSnapshot, route AIRoute,
 	}
 	if out.ErrorCode != "" && out.ErrorCode != "usage_uncertain" {
 		stageCode := out.ErrorCode
-		if input.webArchive && out.ErrorCode == "invalid_model_output" {
-			stageCode = "web_archive_invalid_provider_response"
+		if out.ErrorCode == "invalid_model_output" {
+			stageCode = input.resultDiagnostic("invalid_provider_response")
 		}
 		if err = setRunStateWithStageCode(ctx, tx, r, "failed", out.ErrorCode, stageCode); err != nil {
 			return false, err
@@ -799,20 +761,23 @@ func (w *TextWorker) complete(ctx context.Context, r runSnapshot, route AIRoute,
 	result, err := w.validateResult(out.Content, input)
 	if err != nil {
 		stageCode := "invalid_model_output"
-		if result.validationCode != "" {
-			stageCode = result.validationCode
+		if result.validationIssue != "" {
+			stageCode = input.resultDiagnostic(result.validationIssue)
 		}
 		if err = setRunStateWithStageCode(ctx, tx, r, "failed", "invalid_model_output", stageCode); err != nil {
 			return false, err
 		}
 		return false, tx.Commit(ctx)
 	}
-	// Remove only machine suggestions. Human decisions survive every run.
-	if _, err = tx.Exec(ctx, `DELETE FROM collection_projects WHERE user_id=$1 AND collection_id=$2 AND decision='suggested'`, r.UID, r.CollectionID); err != nil {
-		return false, err
+	// Remove only machine suggestions when the response contains a usable
+	// list. Human decisions and the original material survive every run.
+	if result.replaceSuggestions {
+		if _, err = tx.Exec(ctx, `DELETE FROM collection_projects WHERE user_id=$1 AND collection_id=$2 AND decision='suggested'`, r.UID, r.CollectionID); err != nil {
+			return false, err
+		}
 	}
 	var tagsChanged bool
-	if input.tagConsent && (!input.createTags || out.ErrorCode == "") {
+	if result.replaceTags && input.tagConsent && (!input.createTags || out.ErrorCode == "") {
 		tagsChanged, err = applyOrganizationTags(ctx, tx, r, result.Tags)
 		if err != nil {
 			return false, err
@@ -826,10 +791,10 @@ func (w *TextWorker) complete(ctx context.Context, r runSnapshot, route AIRoute,
 			if err != nil {
 				return false, err
 			}
-			if input.webArchive && result.rejectedTopic {
-				result.discardWebField("web_archive_invalid_topic_candidate")
+			if result.rejectedTopic {
+				result.discardField("invalid_topic_candidate")
 			}
-			if input.webArchive && archive == "" && result.validationCode == "" {
+			if input.webArchive && archive == "" && result.validationIssue == "" {
 				topic, err := webFilingTopic(ctx, tx, r, result.Tags, input.Sources, false)
 				if err != nil {
 					return false, err
@@ -878,7 +843,7 @@ func (w *TextWorker) complete(ctx context.Context, r runSnapshot, route AIRoute,
 		webArchive = archive
 		// Older servers can file a no_match from its tags when the detail is
 		// opened. Leave the outcome unset if validation discarded a candidate.
-		if webArchive == "" && !staleProject && out.ErrorCode == "" && result.validationCode == "" {
+		if webArchive == "" && !staleProject && out.ErrorCode == "" && result.validationIssue == "" {
 			webArchive = "no_match"
 		}
 	} else {
@@ -890,11 +855,14 @@ func (w *TextWorker) complete(ctx context.Context, r runSnapshot, route AIRoute,
 		return false, err
 	}
 	state, code := "succeeded", ""
-	if result.rejectedTopic {
-		state, code = "partial", "invalid_topic_candidate"
-	}
-	if result.validationCode != "" {
-		state, code = "partial", webArchiveFieldsDiscarded
+	if result.validationIssue != "" {
+		state, code = "partial", organizationFieldsDiscarded
+		switch {
+		case input.webArchive:
+			code = webArchiveFieldsDiscarded
+		case result.rejectedTopic && (result.validationIssue == "invalid_topic_candidate" || result.validationIssue == "invalid_topic_evidence"):
+			code = "invalid_topic_candidate"
+		}
 	}
 	if out.ErrorCode == "usage_uncertain" {
 		state, code = "partial", "usage_uncertain"
@@ -903,8 +871,8 @@ func (w *TextWorker) complete(ctx context.Context, r runSnapshot, route AIRoute,
 		state, code = "partial", "project_changed"
 	}
 	stageCode := code
-	if result.validationCode != "" {
-		stageCode = result.validationCode
+	if result.validationIssue != "" {
+		stageCode = input.resultDiagnostic(result.validationIssue)
 	}
 	if err = setRunStateWithStageCode(ctx, tx, r, state, code, stageCode); err != nil {
 		return false, err
@@ -918,7 +886,7 @@ func (w *TextWorker) complete(ctx context.Context, r runSnapshot, route AIRoute,
 	if err = record(ctx, tx, r.UID, "collection", r.CollectionID, version); err != nil {
 		return false, err
 	}
-	if staleProject && out.ErrorCode == "" && !input.archivesProject() {
+	if staleProject && result.validationIssue == "" && out.ErrorCode == "" && !input.archivesProject() {
 		if _, _, err = w.Organizer.Enqueue(ctx, tx, r.UID, r.CollectionID, false); err != nil {
 			return false, err
 		}
