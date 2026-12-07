@@ -1391,9 +1391,12 @@ export function CollectionDetailPage() {
     canUseImages,
     hasExtractedImageText: Boolean(hasExtractedImageText),
     hasProjects: availableProjects.length > 0,
+    completeProjectChoices: projectsQuery.isSuccess && !projectsQuery.isFetching && !projectsQuery.hasNextPage
+      ? allProjects : undefined,
     isInTrash,
     backfillState,
   });
+  const { titleMatch } = filing;
   const filingPillClass =
     filing.pillTone === 'green'
       ? 'sp-pill sp-pill--success'
@@ -1990,7 +1993,7 @@ export function CollectionDetailPage() {
                 </span>
                 {(filing.outcome === 'organizing' || filing.outcome === 'pending_action') &&
                   filing.headline !== filing.badgeLabel && (
-                    <span className="sp-help">{filing.headline}</span>
+                    titleMatch ? <strong>{filing.headline}</strong> : <span className="sp-help">{filing.headline}</span>
                   )}
               </div>
             </div>
@@ -2022,9 +2025,27 @@ export function CollectionDetailPage() {
 
             {filing.effectiveProjects.length === 0 && filing.suggestedProjects.length === 0 && (
               <div className="sp-stack sp-stack--tight">
-                <p className="sp-help sp-org-desc">
-                  {filing.reason}{filing.nextStep.kind === 'restart_org' && textRetryHint}
-                </p>
+                {filing.reason && (
+                  <p className="sp-help sp-org-desc">
+                    {filing.reason}{filing.nextStep.kind === 'restart_org' && textRetryHint}
+                  </p>
+                )}
+                {titleMatch && (
+                  <div className="sp-stack sp-stack--tight">
+                    <Link to={`/projects/${titleMatch.project.id}`}>{titleMatch.project.name}</Link>
+                    <p className="sp-help">标题命中{titleMatch.source}「{titleMatch.term}」。</p>
+                    <div className="sp-filing-actions">
+                      <button type="button" className="sp-btn sp-btn--sm sp-btn--primary"
+                        aria-label={`加入项目：${titleMatch.project.name}`}
+                        disabled={projectDecisionMutation.isPending}
+                        onClick={() => projectDecisionMutation.mutate({
+                          baseVersion: collection.decision_version, projectId: titleMatch.project.id, action: 'include',
+                        })}>
+                        加入项目
+                      </button>
+                    </div>
+                  </div>
+                )}
                 {filing.ledgerBlockedNote && <p className="sp-help">{filing.ledgerBlockedNote}</p>}
                 {!webArchiveConfirmOpen &&
                   !webArchiveRecoveryConfirmOpen &&
@@ -2037,7 +2058,7 @@ export function CollectionDetailPage() {
                     ) : (
                       <button
                         type="button"
-                        className="sp-btn sp-btn--sm sp-btn--primary"
+                        className={titleMatch ? "sp-btn sp-btn--sm" : "sp-btn sp-btn--sm sp-btn--primary"}
                         disabled={nextStepPending}
                         onClick={handleNextStepClick}
                       >

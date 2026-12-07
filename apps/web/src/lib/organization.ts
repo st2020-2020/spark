@@ -5,9 +5,11 @@ import type {
   Collection,
   ExpectedProjectSuggestion,
   Organization,
+  Project,
   ProjectAssociation,
   Stage,
 } from '../api/types';
+import { uniqueTitleProjectMatch, type TitleProjectMatch } from './titleProjectMatch';
 import { generateIdempotencyKey } from './idempotency';
 
 export const pendingSuggestionKey = ['collections', 'unclassified', 'suggested'] as const;
@@ -540,6 +542,7 @@ export interface CollectionFilingModel {
   suggestedProjects: ProjectAssociation[];
   rejectedProjects: ProjectAssociation[];
   nextStep: CollectionFilingNextStep;
+  titleMatch?: TitleProjectMatch;
   imageMaterialHint?: string;
   ledgerBlockedNote?: string;
 }
@@ -554,6 +557,7 @@ export function classifyCollectionFiling(params: {
   canUseImages: boolean;
   hasExtractedImageText: boolean;
   hasProjects: boolean;
+  completeProjectChoices?: readonly Project[];
   isInTrash: boolean;
   backfillState?: 'idle' | 'applying' | 'failed' | 'stopped_conflict';
 }): CollectionFilingModel {
@@ -1039,6 +1043,23 @@ export function classifyCollectionFiling(params: {
     webArchiveStatus === 'no_match' ||
     errCode === 'invalid_topic_candidate'
   ) {
+    const plainText = organization.status === 'succeeded' &&
+      !webArchiveStatus && !imageMaterial && !imageArchive && !collection.original_url &&
+      collection.attachments.length === 0 && collection.content_types.includes('text') &&
+      collection.content_types.every(type => type === 'text');
+    const titleMatch = plainText && aiPlatformEnabled && aiTrialEligible &&
+      !collection.has_suggestion && organization.content_version === collection.content_version &&
+      collection.manual_title && params.completeProjectChoices
+      ? uniqueTitleProjectMatch(collection.manual_title, params.completeProjectChoices,
+          new Set(rejectedProjects.map(project => project.project_id)))
+      : undefined;
+    if (plainText) {
+      return {
+        outcome: 'pending_action', badgeLabel: '仍待归类', pillTone: 'default',
+        headline: titleMatch ? '按你的标题推荐' : '本次整理没有推荐已有项目。', reason: '',
+        effectiveProjects, suggestedProjects, rejectedProjects, nextStep: manualStep, titleMatch,
+      };
+    }
     return {
       outcome: 'pending_action',
       badgeLabel: '仍待归类',
@@ -1049,7 +1070,9 @@ export function classifyCollectionFiling(params: {
           ? '已完成网页收藏分析，证据不足以自动匹配或创建项目；你仍可手动选择项目或补充标题/用途。'
           : errCode === 'invalid_topic_candidate'
             ? '已保留整理结果。本次未能确定合适的项目名称，你可以手动选择项目。'
-            : '已完成内容分析，当前没有足够线索自动匹配或新建项目；你仍可手动选择项目。',
+            : imageMaterial === 'included' && hasImageFilingConsent && canUseImages
+              ? '本次未按图片线索自动归入项目，你仍可手动选择项目。'
+              : '本次整理没有推荐已有项目。',
       effectiveProjects,
       suggestedProjects,
       rejectedProjects,

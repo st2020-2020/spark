@@ -312,11 +312,11 @@ describe('Platform AI organization & UI states', () => {
 
     await waitFor(
       () => {
-        expect(screen.getByText('暂无匹配项目')).toBeInTheDocument();
+        expect(screen.getByText('本次整理没有推荐已有项目。')).toBeInTheDocument();
       },
       { timeout: 7000 },
     );
-    await screen.findByText(/没有足够线索自动匹配或新建项目/);
+    expect(screen.queryByText(/自动匹配或新建项目/)).toBeNull();
   }, 15000);
 
   it('verifies no-credential interaction works cleanly when backend returns integration_not_configured', async () => {
