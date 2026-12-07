@@ -19,7 +19,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-it('opens a note at the top and returns to where the list was left', async () => {
+it.each([false, true])('restores the list offset after opening a note (change sort first: %s)', async (changeSort) => {
   const api = createTestAdapter();
   await api.login({ email: 'admin@spark.local', password: 'SparkAdmin1234!' });
   await api.createCollection(
@@ -38,7 +38,7 @@ it('opens a note at the top and returns to where the list was left', async () =>
   );
   const ui = userEvent.setup();
   render(
-    <MemoryRouter initialEntries={['/collections']}>
+    <MemoryRouter initialEntries={['/collections?q=滚动回归']}>
       <AppProviders api={api}>
         <AppRoutes />
       </AppProviders>
@@ -48,6 +48,10 @@ it('opens a note at the top and returns to where the list was left', async () =>
 
   scrollY = 640;
   fireEvent.scroll(window);
+  if (changeSort) {
+    await ui.click(screen.getByRole('button', { name: '最近收藏' }));
+    await screen.findByText('滚动回归');
+  }
   await ui.click(screen.getByRole('link', { name: '查看详情：滚动回归' }));
 
   const back = await screen.findByRole('link', { name: '返回' });

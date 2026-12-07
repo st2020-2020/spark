@@ -89,7 +89,8 @@ function ProjectDetailRoute() {
 }
 
 export function AppRoutes() {
-  useRouteScroll();
+  const { user } = useAuth();
+  useRouteScroll(user?.id);
   return (
     <Routes>
       <Route
