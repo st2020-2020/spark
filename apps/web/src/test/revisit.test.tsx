@@ -33,10 +33,13 @@ it.each([true, false])('preserves an explicit unread choice when initially read=
   }
   mount(api, initiallyRead ? '/collections' : '/collections?read=false');
   await ui.click(await screen.findByRole('link', { name: /查看详情：/ }));
-  await ui.click(await screen.findByRole('button', { name: '标为未读' }));
+  await ui.click(await screen.findByRole('button', { name: '更多操作' }));
+  await ui.click(screen.getByRole('menuitem', { name: '标为未读' }));
   release();
   await waitFor(() => expect(writes.mock.calls.map(([, body]) => body.read)).toEqual(initiallyRead ? [false] : [true, false]));
-  await screen.findByRole('button', { name: '标为已读' });
+  await ui.click(screen.getByRole('button', { name: '更多操作' }));
+  await screen.findByRole('menuitem', { name: '标为已读' });
+  await ui.keyboard('{Escape}');
   await ui.click(screen.getByRole('link', { name: '返回' }));
   expect(await screen.findByRole('img', { name: '未读' })).toBeVisible();
   expect((await api.getCollection(col.id)).read_at).toBeFalsy();
@@ -59,7 +62,8 @@ it.each([false, true])('orders trash after the entry read, preserving external c
   });
   const trash = vi.spyOn(api, 'trashCollection');
   mount(api, `/collections/${col.id}`);
-  await ui.click(await screen.findByRole('button', { name: '移入回收站' }));
+  await ui.click(await screen.findByRole('button', { name: '更多操作' }));
+  await ui.click(screen.getByRole('menuitem', { name: '移入回收站' }));
   expect(trash).not.toHaveBeenCalled();
   release();
   await screen.findByText(external ? '收藏状态已变更，请刷新后重试' : '已移入回收站');
