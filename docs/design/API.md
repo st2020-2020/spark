@@ -167,6 +167,14 @@ POST /organization 以最新内容版本重新整理，已有同输入活动运�
 
 查询只读，无需幂等键，也不访问目标网址。提示之后仍可保存新收藏。
 
+## 计数与项目概览
+
+`GET /me/counts` 返回 `{unread, unclassified, trash}`，三项都只统计本人收藏。未读为未删除且未读的条数；待归类为未删除、且没有有效项目归属（`manual`、`confirmed`、`auto`）的条数，只有 `suggested` 或 `rejected` 归属的收藏仍算待归类；回收站为已删除但未申请永久删除的条数。服务端与 `GET /collections` 的 `read=false`、`scope=unclassified`、`scope=trash` 共用同一组条件，计数与列表翻到底的条数一致。
+
+`Project.last_activity_at` 为该项目最近一次有效归属写入的时间，只统计本人未删除的收藏：收藏移入回收站后回退到其余资料的时间，恢复后重新计入；没有有效资料时省略该字段。`GET /projects` 的 `sort` 取 `created`（默认，保持 Mac 与扩展的既有顺序）或 `activity`。`activity` 按最近活动时间倒序，没有资料的项目按创建时间参与排序，同一时间按 ID 倒序。分页游标绑定查询参数，换用另一种排序后沿用旧游标返回 `400 invalid_cursor`。
+
+`GET /projects/{id}/overview` 返回 `unread_count`、可选的 `last_activity_at` 和最多 5 个 `top_tags`（`{id, name, collection_count}`）。三项来自同一个只读快照，只统计该项目内本人未删除、有效归属的收藏；标签排除 `rejected` 决定，按条数倒序、同数按名称排序。他人或不存在的项目返回 404。
+
 ## 导出本人数据
 
 `GET /me/export?format=markdown|json` 需要有效会话及对应的 `X-CSRF-Token` 请求头，返回 ZIP 下载。项目与未删除收藏来自当前账号的同一个数据库快照。导出按账号限流，每十分钟可发起一次。429 响应通过 `Retry-After` 返回实际剩余秒数；客户端可据此显示可再次导出的时间。具体参数和响应头见 [OpenAPI](../../contracts/openapi.json)。
