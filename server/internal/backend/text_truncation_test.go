@@ -1,24 +1,28 @@
 package backend
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 )
 
-func TestOfficialFlashTextOrganizationAndSettledTruncationRetry(t *testing.T) {
+func TestOfficialFlashLongTextOrganizationAndSettledTruncationRetry(t *testing.T) {
 	app, base := testBackend(t)
 	app.Organizer.Enabled = true
 	admin := imageTestAccount(t, app, base, "text-truncation-budget")
-	setImageTestBudget(admin, 1, 100_000, 100_000)
+	setImageTestBudget(admin, 1, 500_000, 500_000)
 	owner := signedExportAccount(t, app, base, "text-truncation-owner")
 	useOrganizationConsent(t, owner.apiClient, "spark-ai-v1")
 	project := projectForNote(t, owner.apiClient, "温室养护")
@@ -42,12 +46,17 @@ func TestOfficialFlashTextOrganizationAndSettledTruncationRetry(t *testing.T) {
 	}
 	legacy.Projects = []modelProject{legacyProject}
 	var calls atomic.Int32
+	firstBodyStarted, finishFirstBody := make(chan struct{}), make(chan struct{})
+	release := sync.OnceFunc(func() { close(finishFirstBody) })
+	defer release()
+	const reasoningMarker = "SYNTHETIC_REASONING_NOT_A_RESULT"
 	provider := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var request struct {
-			Model          string
-			MaxTokens      int `json:"max_tokens"`
-			Thinking       struct{ Type string }
-			ResponseFormat struct{ Type string } `json:"response_format"`
+			Model           string
+			MaxTokens       int                   `json:"max_tokens"`
+			Thinking        json.RawMessage       `json:"thinking"`
+			ReasoningEffort json.RawMessage       `json:"reasoning_effort"`
+			ResponseFormat  struct{ Type string } `json:"response_format"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
 			t.Errorf("decode test provider request: %v", err)
@@ -55,21 +64,36 @@ func TestOfficialFlashTextOrganizationAndSettledTruncationRetry(t *testing.T) {
 			return
 		}
 		if r.Method != http.MethodPost || r.Host != "api.deepseek.com" || r.URL.Path != "/chat/completions" ||
-			request.Model != "deepseek-flash" || request.MaxTokens != 2048 || request.ResponseFormat.Type != "json_object" {
-			t.Error("unexpected official Flash request or output budget")
+			request.Model != "deepseek-flash" || request.MaxTokens != 8192 || request.ResponseFormat.Type != "json_object" ||
+			request.Thinking != nil || request.ReasoningEffort != nil {
+			t.Error("unexpected official Flash request, thinking override or output budget")
 		}
-		// The official contract defaults to thinking. Simulate a full output
-		// budget there, and force one length termination even in non-thinking mode.
-		attempt := calls.Add(1)
-		if request.Thinking.Type != "disabled" || attempt == 2 {
-			modelReply(w, "length", string(jsonBytes(truncated)), map[string]int{"prompt_tokens": 1470, "completion_tokens": 2048})
-			return
+		switch calls.Add(1) {
+		case 1:
+			// DeepSeek sends leading newlines while keeping a non-streaming
+			// request alive. Finish the model reply after the saving client leaves.
+			_, _ = io.WriteString(w, "\n\n")
+			w.(http.Flusher).Flush()
+			close(firstBodyStarted)
+			select {
+			case <-finishFirstBody:
+			case <-r.Context().Done():
+				t.Error("the provider was cancelled with the saving client")
+				return
+			}
+			details := map[string]any{"reasoning_tokens": 4132}
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"choices": []any{map[string]any{"finish_reason": "stop", "message": map[string]any{
+					"content":           string(jsonBytes(valid)),
+					"reasoning_content": strings.Repeat(reasoningMarker, 10_000),
+				}}},
+				"usage": map[string]any{"prompt_tokens": 1470, "completion_tokens": 4260, "completion_tokens_details": details},
+			})
+		case 2:
+			modelReply(w, "length", string(jsonBytes(truncated)), map[string]int{"prompt_tokens": 1470, "completion_tokens": 8192})
+		default:
+			modelReply(w, "stop", string(jsonBytes(legacy)), map[string]int{"prompt_tokens": 1470, "completion_tokens": 128})
 		}
-		result := valid
-		if attempt == 3 {
-			result = legacy
-		}
-		modelReply(w, "stop", string(jsonBytes(result)), map[string]int{"prompt_tokens": 1470, "completion_tokens": 128})
 	}))
 	t.Cleanup(provider.Close)
 	httpClient := provider.Client()
@@ -82,9 +106,9 @@ func TestOfficialFlashTextOrganizationAndSettledTruncationRetry(t *testing.T) {
 		return (&net.Dialer{}).DialContext(ctx, network, provider.Listener.Addr().String())
 	}
 	client := &CompatibleTextClient{HTTP: httpClient}
-	cfg := AIConfig{Version: "test-flash-truncation", MaxAttempts: 2, TimeoutSeconds: 3, MaxInputChars: 5000,
+	cfg := AIConfig{Version: "test-flash-thinking", MaxAttempts: 1, TimeoutSeconds: 600, MaxInputChars: 5000,
 		Routes: []AIRoute{{Name: "text", Endpoint: "https://api.deepseek.com/chat/completions", Model: "deepseek-flash",
-			OutputMode: "json_object", MaxOutputTokens: 2048, MaxContextTokens: 32768, InputPrice: 2_000_000, OutputPrice: 8_000_000}}}
+			OutputMode: "json_object", MaxOutputTokens: 8192, MaxContextTokens: 32768, InputPrice: 2_000_000, OutputPrice: 8_000_000}}}
 	worker, err := StartTextWorker(t.Context(), app.Pool, cfg, app.Organizer.Trial, client)
 	if err != nil {
 		t.Fatal(err)
@@ -96,9 +120,50 @@ func TestOfficialFlashTextOrganizationAndSettledTruncationRetry(t *testing.T) {
 		owner.do("POST", "/collections", collectionInput(id, "温室滴灌维护记录\n检查传感器与接头"), uuid.NewString()).want(t, 201)
 		return id
 	}
-	row := waitOrganization(t, owner.apiClient, save(), "succeeded", "failed")
-	if org := row["organization"].(map[string]any); org["status"] != "succeeded" || org["generated_title"] != valid.Title {
+	firstID, saveKey := uuid.NewString(), uuid.NewString()
+	firstInput := collectionInput(firstID, "温室滴灌维护记录")
+	saveContext, cancelSave := context.WithCancel(t.Context())
+	defer cancelSave()
+	req, err := http.NewRequestWithContext(saveContext, http.MethodPost, owner.base+"/api/v1/collections", bytes.NewReader(jsonBytes(firstInput)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Origin", app.Config.Origin)
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-CSRF-Token", owner.csrf)
+	req.Header.Set("Idempotency-Key", saveKey)
+	resp, err := owner.http.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, readErr := io.Copy(io.Discard, resp.Body)
+	resp.Body.Close()
+	cancelSave()
+	if readErr != nil || resp.StatusCode != 201 {
+		t.Fatalf("saving the note did not return before the delayed model response: %d (%v)", resp.StatusCode, readErr)
+	}
+	select {
+	case <-firstBodyStarted:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the asynchronous worker did not call the provider")
+	}
+	if got := owner.do("GET", "/collections/"+firstID+"/organization", nil, "").want(t, 200); got["status"] != "running" {
+		t.Fatal("closing the submitting request interrupted the text job")
+	}
+	saveReplay := owner.do("POST", "/collections", firstInput, saveKey)
+	if saveReplay.want(t, 201)["id"] != firstID || saveReplay.header.Get("Idempotent-Replayed") != "true" || calls.Load() != 1 {
+		t.Fatal("retrying the save during the delayed response started another run")
+	}
+	release()
+	row := waitOrganization(t, owner.apiClient, firstID, "succeeded", "failed")
+	org := row["organization"].(map[string]any)
+	if org["status"] != "succeeded" || org["generated_title"] != valid.Title || org["summary"] != valid.Summary {
 		t.Fatalf("plain text did not complete with the configured Flash output budget: %v", org)
+	}
+	var savedResult string
+	if err := app.Pool.QueryRow(t.Context(), `SELECT result::text FROM organization_runs WHERE user_id=$1 AND id=$2`,
+		owner.uid, org["run_id"]).Scan(&savedResult); err != nil || strings.Contains(savedResult, reasoningMarker) {
+		t.Fatalf("stored result must contain only the final answer: %v", err)
 	}
 
 	id := save()
@@ -121,7 +186,7 @@ func TestOfficialFlashTextOrganizationAndSettledTruncationRetry(t *testing.T) {
 	recovered := waitOrganization(t, owner.apiClient, id, "succeeded", "failed")
 	if org := recovered["organization"].(map[string]any); org["status"] != "succeeded" ||
 		org["summary"] != legacy.Summary || len(recovered["projects"].([]any)) != 1 {
-		t.Fatal("the compact request narrowed validation of an existing supported response")
+		t.Fatal("retry did not preserve a supported response with multiple quotes")
 	}
 	replay := owner.do("POST", path, nil, key)
 	if replay.want(t, 202)["run_id"] != retry["run_id"] || replay.header.Get("Idempotent-Replayed") != "true" || calls.Load() != 3 {
@@ -129,12 +194,21 @@ func TestOfficialFlashTextOrganizationAndSettledTruncationRetry(t *testing.T) {
 	}
 	var attempts, truncationBills, retryBills int
 	err = app.Pool.QueryRow(t.Context(), `SELECT count(*),
-		count(*) FILTER (WHERE run_id=$2 AND state='settled' AND error_code=$4 AND input_tokens=1470 AND output_tokens=2048 AND actual_units=19324),
+		count(*) FILTER (WHERE run_id=$2 AND state='settled' AND error_code=$4 AND input_tokens=1470 AND output_tokens=8192 AND actual_units=68476),
 		count(*) FILTER (WHERE run_id=$3 AND state='settled' AND error_code IS NULL AND input_tokens=1470 AND output_tokens=128 AND actual_units=3964)
 		FROM usage_reservations WHERE user_id=$1 AND run_id IN ($2,$3)`,
 		owner.uid, original["run_id"], retry["run_id"], modelOutputTruncated).Scan(&attempts, &truncationBills, &retryBills)
 	if err != nil || attempts != 2 || truncationBills != 1 || retryBills != 1 {
 		t.Fatalf("expected distinct, settled bills for the original and explicit retry: %d/%d/%d, %v", attempts, truncationBills, retryBills, err)
+	}
+	usage := owner.do("GET", "/me/usage", nil, "").want(t, 200)
+	if usage["settled_units"] != float64(109460) || usage["reserved_units"] != float64(0) {
+		t.Fatal("thinking usage was not settled once from the provider's total completion tokens")
+	}
+	setImageTestBudget(admin, 2, 120_000, 120_000)
+	blocked := waitOrganization(t, owner.apiClient, save(), "blocked", "succeeded", "failed")
+	if blocked["organization"].(map[string]any)["error_code"] != "quota_exceeded" || calls.Load() != 3 {
+		t.Fatal("the worker dispatched without enough balance to reserve the configured cap")
 	}
 }
 

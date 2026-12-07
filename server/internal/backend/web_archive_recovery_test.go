@@ -13,23 +13,21 @@ import (
 	"github.com/santhosh-tekuri/jsonschema/v5"
 )
 
-func TestTextOrganizationRequestDisablesThinkingOnlyOnOfficialFlash(t *testing.T) {
+func TestTextOrganizationRequestsKeepThinkingDefaultsAndEvidenceContract(t *testing.T) {
 	for _, tc := range []struct {
-		name, endpoint, model string
-		web, image, disable   bool
+		name, endpoint string
+		web, image     bool
+		compact        bool
 	}{
-		{"official web archive", "https://api.deepseek.com/chat/completions", "deepseek-flash", true, false, true},
-		{"ordinary text", "https://api.deepseek.com/chat/completions", "deepseek-flash", false, false, true},
-		{"image-derived text", "https://api.deepseek.com/chat/completions", "deepseek-flash", false, true, true},
-		{"ordinary gateway", "https://gateway.example.test/chat/completions", "deepseek-flash", false, false, false},
-		{"official default port", "https://api.deepseek.com:443/v1/chat/completions", "deepseek-flash", false, false, true},
-		{"other port", "https://api.deepseek.com:444/chat/completions", "deepseek-flash", false, false, false},
-		{"other model", "https://api.deepseek.com/chat/completions", "deepseek-v4-pro", true, false, false},
-		{"compatible gateway", "https://api.deepseek.com.example.test/chat/completions", "deepseek-flash", true, false, false},
-		{"non-HTTPS", "http://api.deepseek.com/chat/completions", "deepseek-flash", true, false, false},
+		{"ordinary text", "https://api.deepseek.com/chat/completions", false, false, false},
+		{"official web archive", "https://api.deepseek.com/chat/completions", true, false, false},
+		{"image-derived text", "https://api.deepseek.com/chat/completions", false, true, false},
+		{"compatible gateway", "https://gateway.example.test/chat/completions", false, false, false},
+		{"gateway web archive", "https://gateway.example.test/chat/completions", true, false, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			route := AIRoute{Endpoint: tc.endpoint, Model: tc.model, OutputMode: "json_object", MaxOutputTokens: 2048, MaxContextTokens: 32768}
+			route := AIRoute{Endpoint: tc.endpoint, Model: "deepseek-flash", OutputMode: "json_object",
+				MaxOutputTokens: 8192, MaxContextTokens: 32768}
 			input := textInput{webArchive: tc.web, createTags: tc.web,
 				Sources: []textSource{{ID: "original_text"}, {ID: "intent"}}}
 			if tc.web {
@@ -46,19 +44,19 @@ func TestTextOrganizationRequestDisablesThinkingOnlyOnOfficialFlash(t *testing.T
 				t.Fatal(err)
 			}
 			var body struct {
-				Thinking  *struct{ Type string }
-				MaxTokens int `json:"max_tokens"`
-				Messages  []struct{ Content string }
+				Thinking        json.RawMessage `json:"thinking"`
+				ReasoningEffort json.RawMessage `json:"reasoning_effort"`
+				MaxTokens       int             `json:"max_tokens"`
+				Messages        []struct{ Content string }
 			}
 			if err := json.Unmarshal(payload, &body); err != nil {
 				t.Fatal(err)
 			}
-			if body.MaxTokens != 2048 || upper != int64(len(payload)+1024) || (body.Thinking != nil) != tc.disable ||
-				tc.disable && body.Thinking.Type != "disabled" {
-				t.Fatal("request changed the cap/accounting or used the wrong thinking policy")
+			if body.MaxTokens != 8192 || upper != int64(len(payload)+1024) ||
+				body.Thinking != nil || body.ReasoningEffort != nil {
+				t.Error("request changed the cap/accounting or overrode the provider's thinking defaults")
 			}
 			prompt := body.Messages[0].Content
-			compact := tc.web || tc.disable
 			_, schemaText, ok := strings.Cut(prompt, "matching this schema: ")
 			var schemaJSON json.RawMessage
 			if !ok || json.NewDecoder(strings.NewReader(schemaText)).Decode(&schemaJSON) != nil {
@@ -68,25 +66,20 @@ func TestTextOrganizationRequestDisablesThinkingOnlyOnOfficialFlash(t *testing.T
 			if err != nil {
 				t.Fatal(err)
 			}
-			result := map[string]any{"title": "温室巡查", "tag_candidates": []any{},
+			result := map[string]any{"title": "温室巡查", "summary": strings.Repeat("核对灌溉情况。", 18), "tag_candidates": []any{},
 				"project_candidates": []any{map[string]any{"project_id": "223ba4e2-962a-4eaa-a1c1-e7b3f4a16ef9",
-					"reason": "温室养护", "confidence": .9,
+					"reason": strings.Repeat("材料指向温室维护。", 10), "confidence": .9,
 					"evidence": []any{
-						map[string]any{"source_id": "original_text", "quote": "温室"},
+						map[string]any{"source_id": "original_text", "quote": strings.Repeat("温室维护记录", 12)},
 						map[string]any{"source_id": "original_text", "quote": "滴灌"},
 					}}}}
-			if acceptsMultipleQuotes := schema.Validate(result) == nil; acceptsMultipleQuotes == compact {
-				t.Fatal("request did not enforce the expected quote count")
+			if withFullEvidence := schema.Validate(result) == nil; withFullEvidence == tc.compact {
+				t.Error("the request did not preserve the expected summary, reason and evidence limits")
 			}
 			_, exampleText, hasExample := strings.Cut(prompt, "No-match example: ")
-			if hasExample != compact {
-				t.Fatal("request did not supply a compact example at the expected endpoint")
-			}
-			if hasExample {
-				var example any
-				if json.NewDecoder(strings.NewReader(exampleText)).Decode(&example) != nil || schema.Validate(example) != nil {
-					t.Fatal("request example does not satisfy its JSON schema")
-				}
+			var example any
+			if !hasExample || json.NewDecoder(strings.NewReader(exampleText)).Decode(&example) != nil || schema.Validate(example) != nil {
+				t.Error("the JSON output example does not satisfy its schema")
 			}
 		})
 	}
