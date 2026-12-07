@@ -73,6 +73,13 @@ type textSource struct {
 }
 
 const textTagConsentVersion = "spark-ai-tags-v1"
+const textProjectPurposePromptVersion = "text-v2"
+
+const textProjectPurposePrompt = `
+For ordinary text, assess both the subject and what this material is useful for. Prefer the user's stated intent when present. Consider each offered project's purpose using its description, focus points and name. Require that the use fits what the project collects. Candidate order carries no evidence.
+Distinguish reusable instructions, checklists and templates from records of a particular event. When the fit is strong and an exact excerpt supports it, recommend the best single offered project and explain the connection. Leave project_candidates empty when the fit is weak, ambiguous or unsupported.
+Fictional comparison. The project with ID 151a80bf-56c4-4f33-9948-0dad396bb1c8 collects reusable equipment calibration instructions. "周二换上新传感器，当时读数偏高。" is an event record. With only that project offered, use an empty project_candidates list.
+For the same fictional project, "每次更换传感器后先清零，再用标准砝码校对。" gives a procedure that can be used again. A supported result for this example is {"title":"传感器校准步骤","summary":null,"tag_candidates":[],"project_candidates":[{"project_id":"151a80bf-56c4-4f33-9948-0dad396bb1c8","reason":"这是可重复使用的校准步骤，符合项目收录用途。","confidence":0.94,"evidence":[{"source_id":"original_text","quote":"每次更换传感器后先清零，再用标准砝码校对。"}]}]}. For the actual result, use only the offered project IDs and actual sources.`
 
 type textInput struct {
 	tagConsent          bool
@@ -124,6 +131,10 @@ func (i textInput) archivesProject() bool {
 
 func (i textInput) archivesImage() bool {
 	return i.imageArchiveConsent && len(i.imageKeys) > 0
+}
+
+func (i textInput) usesTextProjectPurpose() bool {
+	return !i.webArchive && len(i.imageKeys) == 0
 }
 
 type runSnapshot struct {
@@ -347,8 +358,24 @@ func (w *TextWorker) prepare(ctx context.Context, args TextOrganizationArgs) (ru
 		projectMaterial.WriteString(source.Text)
 		projectMaterial.WriteByte(' ')
 	}
+	sourceMaterial := projectMaterial.String()
+	rankingMaterial := sourceMaterial
+	if input.usesTextProjectPurpose() {
+		// The title is a local shortlist signal. Sources, offered tags and
+		// evidence continue to come from the already authorized material.
+		rankingMaterial += material.title
+	}
 	input.Projects = []projectInput{}
-	rows, err := tx.Query(ctx, `SELECT id,name,description,focus_points,version FROM projects WHERE user_id=$1 AND state='active' AND NOT EXISTS(SELECT 1 FROM collection_projects cp WHERE cp.user_id=$1 AND cp.collection_id=$3 AND cp.project_id=projects.id AND cp.decision='rejected') ORDER BY ((CASE WHEN strpos(lower($2),lower(name))>0 THEN 3 ELSE 0 END)+(CASE WHEN description<>'' AND strpos(lower($2),lower(description))>0 THEN 1 ELSE 0 END)+(SELECT count(*) FROM jsonb_array_elements_text(focus_points) AS f(point) WHERE strpos(lower($2),lower(point))>0)) DESC,updated_at DESC,id LIMIT 20`, r.UID, projectMaterial.String(), r.CollectionID)
+	rows, err := tx.Query(ctx, `SELECT p.id,p.name,p.description,p.focus_points,p.version
+		FROM projects p
+		WHERE p.user_id=$1 AND p.state='active' AND NOT EXISTS(
+			SELECT 1 FROM collection_projects cp
+			WHERE cp.user_id=$1 AND cp.collection_id=$3 AND cp.project_id=p.id AND cp.decision='rejected')
+		ORDER BY (
+			CASE WHEN strpos(lower($2),lower(p.name))>0 THEN 3 ELSE 0 END
+			+ CASE WHEN p.description<>'' AND strpos(lower($2),lower(p.description))>0 THEN 1 ELSE 0 END
+			+ (SELECT count(*) FROM jsonb_array_elements_text(p.focus_points) AS f(point) WHERE strpos(lower($2),lower(point))>0)
+		) DESC,p.updated_at DESC,p.id LIMIT 20`, r.UID, rankingMaterial, r.CollectionID)
 	if err != nil {
 		return r, input, false, err
 	}
@@ -383,7 +410,7 @@ func (w *TextWorker) prepare(ctx context.Context, args TextOrganizationArgs) (ru
 	if input.tagConsent {
 		tagText, tagIntent := text, intent
 		if input.createTags {
-			tagText, tagIntent = projectMaterial.String(), ""
+			tagText, tagIntent = sourceMaterial, ""
 		}
 		input.Tags, err = textTagCandidates(ctx, tx, r, tagText, tagIntent)
 		if err != nil {
@@ -512,6 +539,9 @@ func modelPayload(route AIRoute, cfg AIConfig, input textInput) ([]byte, int64, 
 			if input.archivesImage() {
 				system += " Set topic_candidate to null when unused."
 			}
+		}
+		if input.usesTextProjectPurpose() {
+			system += textProjectPurposePrompt
 		}
 		body := map[string]any{"model": route.Model, "stream": false, "max_tokens": route.MaxOutputTokens, "messages": []any{map[string]any{"role": "system", "content": system}, map[string]any{"role": "user", "content": string(jsonBytes(input))}}}
 		switch route.OutputMode {
@@ -674,9 +704,14 @@ func (w *TextWorker) reserve(ctx context.Context, r runSnapshot, route AIRoute, 
 			return "", "", err
 		}
 	} else {
+		promptVersion := ""
+		if input.usesTextProjectPurpose() {
+			promptVersion = textProjectPurposePromptVersion
+		}
 		if _, err = tx.Exec(ctx, `UPDATE organization_runs SET project_snapshot=$3,image_extraction_ids=$4,
-			web_archive_decision_version=CASE WHEN web_archive THEN COALESCE(web_archive_decision_version,$5) END
-			WHERE user_id=$1 AND id=$2`, r.UID, r.ID, jsonBytes(input.Projects), input.imageKeys, input.decisionVersion); err != nil {
+			web_archive_decision_version=CASE WHEN web_archive THEN COALESCE(web_archive_decision_version,$5) END,
+			prompt_version=COALESCE(NULLIF($6::text,''),prompt_version)
+			WHERE user_id=$1 AND id=$2`, r.UID, r.ID, jsonBytes(input.Projects), input.imageKeys, input.decisionVersion, promptVersion); err != nil {
 			return "", "", err
 		}
 	}
