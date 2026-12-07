@@ -91,6 +91,7 @@ export function CollectionCard({
   timeStyle = 'relative',
   flipKey,
   selection,
+  currentProjectId,
 }: {
   collection: CollectionSummary;
   attachments?: Attachment[];
@@ -102,6 +103,8 @@ export function CollectionCard({
   flipKey?: string | null;
   /** Selection mode: the card toggles its checkbox instead of opening, and hides its actions. */
   selection?: { selected: boolean; onToggle: () => void; disabled?: boolean };
+  /** The project whose page lists this card; its chip is left out of the footer. */
+  currentProjectId?: string;
 }) {
   const api = useApi();
   const { pushToast } = useToast();
@@ -333,8 +336,12 @@ export function CollectionCard({
   const effectiveProjects = collection.projects.filter(
     (p) => p.decision === 'manual' || p.decision === 'confirmed' || p.decision === 'auto',
   );
-  const visibleProjects = effectiveProjects.slice(0, 2);
-  const hiddenProjects = effectiveProjects.slice(visibleProjects.length);
+  // On a project page every card belongs to that project, so its chip would only repeat the title.
+  const otherProjects = currentProjectId
+    ? effectiveProjects.filter((p) => p.project_id !== currentProjectId)
+    : effectiveProjects;
+  const visibleProjects = otherProjects.slice(0, 2);
+  const hiddenProjects = otherProjects.slice(visibleProjects.length);
   const extraProjectsCount = hiddenProjects.length;
   const extraProjectsLabel =
     extraProjectsCount > 0

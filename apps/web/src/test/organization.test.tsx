@@ -561,7 +561,8 @@ describe('Platform AI organization & UI states', () => {
       ? Promise.resolve({ items: [{ ...row, projects }] }) : list(filters, signal));
     act(() => api.emitMockOrganizationEvent({ collection_id: col.id, status: 'succeeded', has_suggestion: false }));
     const article = await screen.findByRole('article', { name: '观察图' });
-    expect(within(article).getByRole('link', { name: '自动归入 · 蓝图册' })).toBeVisible();
+    // The project page does not repeat its own chip on the cards it lists.
+    expect(within(article).queryByRole('link', { name: '自动归入 · 蓝图册' })).toBeNull();
     expect(screen.queryByText('有一条收藏的项目建议待确认')).toBeNull();
   });
 

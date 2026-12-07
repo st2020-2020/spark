@@ -178,6 +178,7 @@ export function OrganizationEventsProvider({ children }: { children: ReactNode }
               void queryClient.invalidateQueries({ queryKey: ['project-collections', id] });
             }
             void queryClient.invalidateQueries({ queryKey: ['collections', 'unclassified', 'all'] });
+            void queryClient.invalidateQueries({ queryKey: ['collections', 'counts'] });
             void queryClient.invalidateQueries({ queryKey: ['collections', 'all'], predicate: query => {
               const filters = query.queryKey[2];
               return !!filters && typeof filters === 'object' && 'projectId' in filters &&

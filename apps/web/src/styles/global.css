@@ -1101,6 +1101,28 @@ button:disabled {
   color: var(--sp-accent-fg);
 }
 
+.sp-footer-icon {
+  position: relative;
+}
+
+/* Trash size, not an alert: a quiet corner tag instead of the spark badge. */
+.sp-footer-count {
+  position: absolute;
+  top: -4px;
+  right: -6px;
+  min-width: 16px;
+  padding: 0 4px;
+  border-radius: var(--sp-radius-pill);
+  background: var(--sp-surface-muted);
+  box-shadow: var(--sp-shadow-hairline);
+  color: var(--sp-muted);
+  font-size: var(--sp-text-xs);
+  line-height: 16px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+
 .sp-account-trigger:hover,
 .sp-account-trigger[aria-expanded="true"] {
   background: var(--sp-surface-hover);
@@ -3705,6 +3727,88 @@ a.sp-tape:hover {
 .sp-list-toolbar .sp-search-bar {
   flex: 1;
   min-width: 0;
+}
+
+/* A filter switch that reads as a control when off: outlined like the compact select beside it. */
+.sp-btn--quiet.sp-btn--toggle {
+  height: 38px;
+  border-color: var(--sp-border-strong);
+  color: var(--sp-fg-soft);
+  font-size: var(--sp-text-sm);
+}
+
+.sp-btn--quiet.sp-btn--toggle[aria-pressed="true"] {
+  border-color: transparent;
+  color: var(--sp-accent-fg);
+}
+
+/* Project overview: unread, last addition and frequent tags, each a filter for the list below. */
+.sp-project-overview {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  margin: 0 0 14px;
+}
+
+.sp-overview-meta {
+  color: var(--sp-muted);
+  font-size: var(--sp-text-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.sp-overview-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 28px;
+  max-width: 100%;
+  padding: 2px 10px;
+  border: 1px solid var(--sp-border);
+  border-radius: var(--sp-radius-pill);
+  background: transparent;
+  color: var(--sp-fg-soft);
+  font: inherit;
+  font-size: var(--sp-text-xs);
+  font-weight: 550;
+  cursor: pointer;
+  transition: background-color var(--sp-dur-fast) var(--sp-ease-out),
+    color var(--sp-dur-fast) var(--sp-ease-out),
+    border-color var(--sp-dur-fast) var(--sp-ease-out);
+}
+
+.sp-overview-chip:hover {
+  background: var(--sp-surface-hover);
+  color: var(--sp-fg);
+}
+
+.sp-overview-chip[aria-pressed="true"] {
+  border-color: transparent;
+  background: var(--sp-accent);
+  color: var(--sp-accent-fg);
+}
+
+.sp-overview-chip .sp-truncate {
+  max-width: 12em;
+}
+
+.sp-overview-chip-count {
+  color: var(--sp-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.sp-overview-chip[aria-pressed="true"] .sp-overview-chip-count {
+  color: inherit;
+}
+
+@media (max-width: 767px) {
+  .sp-btn--quiet.sp-btn--toggle {
+    height: 44px;
+  }
+
+  .sp-overview-chip {
+    min-height: 34px;
+  }
 }
 
 @media (max-width: 767px) {

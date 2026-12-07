@@ -39,6 +39,9 @@ export type ProjectCreate = components['schemas']['ProjectCreate'];
 export type ProjectUpdate = components['schemas']['ProjectUpdate'];
 export type Project = components['schemas']['Project'];
 export type ProjectPage = components['schemas']['ProjectPage'];
+export type ProjectOverview = components['schemas']['ProjectOverview'];
+export type ProjectOverviewTag = components['schemas']['ProjectOverviewTag'];
+export type Counts = components['schemas']['Counts'];
 
 export type TagCreate = components['schemas']['TagCreate'];
 export type Tag = components['schemas']['Tag'];

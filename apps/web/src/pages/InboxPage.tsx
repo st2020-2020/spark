@@ -11,6 +11,7 @@ import { useBulkSelection } from '../lib/bulk';
 import { Resurface } from '../components/Resurface';
 import { useAuth } from '../context/AuthContext';
 import { useActivity, useLocalCalendar, validDate } from '../lib/revisit';
+import { useCollectionCounts } from '../lib/counts';
 import { CollectionComposer } from '../components/CollectionComposer';
 import { PageHeader } from '../components/PageHeader';
 import { PendingSuggestionsBanner } from '../components/PendingSuggestionsBanner';
@@ -67,17 +68,9 @@ export function InboxPage() {
 
   const items = collectionsQuery.data?.pages.flatMap((p) => p.items) ?? [];
   // A dedicated triage pass only pays off once a few notes are waiting; for one or two,
-  // the card itself is the quicker place to file them.
-  const unclassifiedLoadedCount = useMemo(
-    () =>
-      items.filter(
-        (c) =>
-          !c.projects.some(
-            (p) => p.decision === 'manual' || p.decision === 'confirmed' || p.decision === 'auto',
-          ),
-      ).length,
-    [items],
-  );
+  // the card itself is the quicker place to file them. The number is the same one the
+  // navigation shows, so it does not depend on how much of the inbox has loaded.
+  const unclassifiedCount = useCollectionCounts().data?.unclassified ?? 0;
   const dayGroups = useMemo(() => groupByDay(items, (c) => c.created_at), [items]);
   const filtersActive = Boolean(unreadOnly || typeFilter || date);
   // Filters only help once there is something to filter; an empty inbox shows just the jar.
@@ -86,7 +79,7 @@ export function InboxPage() {
   const showTriageHint =
     !collectionsQuery.isLoading &&
     !collectionsQuery.isError &&
-    unclassifiedLoadedCount >= 3 &&
+    unclassifiedCount >= 3 &&
     pendingSuggestionsCount === 0;
   const journalRef = useRef<HTMLDivElement | null>(null);
   const filterTabsRef = useRef<HTMLDivElement | null>(null);
@@ -151,11 +144,11 @@ export function InboxPage() {
           <Link
             to="/unclassified/triage"
             className="sp-triage-hint"
-            aria-label={`${unclassifiedLoadedCount} 条还没归入项目，去整理`}
+            aria-label={`${unclassifiedCount} 条还没归入项目，去整理`}
             title="逐条归入项目"
           >
             <Sparkles size={14} strokeWidth={2} aria-hidden="true" />
-            <span>{unclassifiedLoadedCount} 条待归类</span>
+            <span>{unclassifiedCount} 条待归类</span>
             <ArrowRight size={14} strokeWidth={2} aria-hidden="true" />
           </Link>
         )}

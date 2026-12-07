@@ -32,6 +32,7 @@ import {
   useSheetSwipeDismiss,
 } from '../lib/motion';
 import { projectToneClass } from '../lib/projectTone';
+import { useCollectionCounts } from '../lib/counts';
 import { formatShortcut, isTouchDevice } from '../lib/shortcuts';
 import {
   DEFAULT_SIDEBAR_ITEMS,
@@ -52,15 +53,6 @@ import { ActivityCalendar } from './ActivityCalendar';
 
 function formatBadgeCount(count: number): string {
   return count > 99 ? '99+' : String(count);
-}
-
-// Lists return no totals, so the nav reads one small page and says "20+" beyond it:
-// enough to tell "a few" from "a pile" without counting the whole library.
-const NAV_COUNT_LIMIT = 20;
-
-function pageCount(page: { items: unknown[]; next_cursor?: string } | undefined): string | null {
-  if (!page || page.items.length === 0) return null;
-  return page.next_cursor ? `${NAV_COUNT_LIMIT}+` : String(page.items.length);
 }
 
 export function AppShell({
@@ -194,22 +186,10 @@ export function AppShell({
     staleTime: 30_000,
   });
 
-  const unreadCountQuery = useQuery({
-    queryKey: ['collections', 'nav-count', 'unread', user?.id],
-    queryFn: ({ signal }) =>
-      api.listCollections({ scope: 'active', read: false, limit: NAV_COUNT_LIMIT }, signal),
-    enabled: Boolean(user),
-    staleTime: 30_000,
-  });
-  const unclassifiedCountQuery = useQuery({
-    queryKey: ['collections', 'nav-count', 'unclassified', user?.id],
-    queryFn: ({ signal }) =>
-      api.listCollections({ scope: 'unclassified', limit: NAV_COUNT_LIMIT }, signal),
-    enabled: Boolean(user),
-    staleTime: 30_000,
-  });
-  const unreadCount = pageCount(unreadCountQuery.data);
-  const unclassifiedCount = pageCount(unclassifiedCountQuery.data);
+  const counts = useCollectionCounts().data;
+  const unreadCount = counts?.unread ?? 0;
+  const unclassifiedCount = counts?.unclassified ?? 0;
+  const trashCount = counts?.trash ?? 0;
 
   const hasTrulyZeroProjects =
     activeProjectsQuery.isSuccess &&
@@ -314,10 +294,11 @@ export function AppShell({
     { to: '/collections', label: '全部收藏', icon: Library },
   ];
   const navCounts: Record<string, { text: string; description: string } | null> = {
-    '/inbox': unreadCount ? { text: `${unreadCount} 未读`, description: `${unreadCount} 条未读` } : null,
-    '/unclassified': unclassifiedCount
-      ? { text: unclassifiedCount, description: `${unclassifiedCount} 条待归类` }
-      : null,
+    '/inbox': unreadCount > 0 ? { text: `${unreadCount} 未读`, description: `${unreadCount} 条未读` } : null,
+    '/unclassified':
+      unclassifiedCount > 0
+        ? { text: String(unclassifiedCount), description: `${unclassifiedCount} 条待归类` }
+        : null,
   };
 
   const allActiveLoaded = activeProjectsQuery.isSuccess && !activeProjectsQuery.hasNextPage;
@@ -767,10 +748,19 @@ export function AppShell({
               to="/trash"
               className={({ isActive }) => `sp-icon-btn sp-footer-icon ${isActive ? 'active' : ''}`}
               aria-label="回收站"
-              title="回收站"
+              aria-describedby={trashCount > 0 ? 'sp-trash-count-sidebar' : undefined}
+              title={trashCount > 0 ? `回收站 · ${trashCount} 条` : '回收站'}
             >
               <Trash2 size={17} strokeWidth={2} aria-hidden="true" />
+              {trashCount > 0 && (
+                <span className="sp-footer-count" aria-hidden="true">
+                  {formatBadgeCount(trashCount)}
+                </span>
+              )}
             </NavLink>
+            {trashCount > 0 && (
+              <span id="sp-trash-count-sidebar" className="sp-sr-only">{trashCount} 条</span>
+            )}
             <NavLink
               to="/settings"
               className={({ isActive }) => `sp-icon-btn sp-footer-icon ${isActive ? 'active' : ''}`}
@@ -931,10 +921,17 @@ export function AppShell({
               <NavLink
                 to="/trash"
                 className={({ isActive }) => `sp-nav-link ${isActive ? 'active' : ''}`}
+                aria-describedby={trashCount > 0 ? 'sp-trash-count-drawer' : undefined}
               >
                 <Trash2 size={16} strokeWidth={2} aria-hidden="true" />
                 <span>回收站</span>
+                {trashCount > 0 && (
+                  <span className="sp-nav-count sp-nav-count--inline" aria-hidden="true">{trashCount}</span>
+                )}
               </NavLink>
+              {trashCount > 0 && (
+                <span id="sp-trash-count-drawer" className="sp-sr-only">{trashCount} 条</span>
+              )}
               {user?.role === 'admin' && (
                 <NavLink
                   to="/admin"
