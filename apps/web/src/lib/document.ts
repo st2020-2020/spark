@@ -303,6 +303,17 @@ export function derivePlainText(doc: SparkDocument): string {
   return lines.join('\n');
 }
 
+/**
+ * True when a body says nothing beyond its saved link, so the link card can stand in for it.
+ * Whitespace and a trailing slash are ignored; anything else (a note, a second line) counts.
+ */
+export function isTextJustTheLink(text: string | undefined, url: string | undefined): boolean {
+  const normalize = (value: string | undefined) =>
+    (value ?? '').replace(/\s+/g, ' ').trim().replace(/\/+$/, '');
+  const link = normalize(url);
+  return link !== '' && normalize(text) === link;
+}
+
 export function createDocumentFromPlainText(text: string): SparkDocument {
   const paragraphs = text.split(/\r?\n/);
   const content: Paragraph[] =

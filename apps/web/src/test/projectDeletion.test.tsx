@@ -370,11 +370,15 @@ describe('v0.10.0 project deletion and async cleanup safety', () => {
     const ui = userEvent.setup();
     const view1 = mount(api, `/collections/${col.id}`);
     await screen.findByText('敏感私人笔记标题不应该写入存储');
-    expect(screen.getByRole('button', { name: '移入回收站' })).toBeInTheDocument();
+    await ui.click(screen.getByRole('button', { name: '更多操作' }));
+    expect(screen.getByRole('menuitem', { name: '移入回收站' })).toBeInTheDocument();
+    await ui.keyboard('{Escape}');
 
     // Entering edit mode hides 移入回收站 to avoid accidental delete while editing
     await ui.click(screen.getByRole('button', { name: '编辑' }));
-    expect(screen.queryByRole('button', { name: '移入回收站' })).not.toBeInTheDocument();
+    await ui.click(screen.getByRole('button', { name: '更多操作' }));
+    expect(screen.queryByRole('menuitem', { name: '移入回收站' })).not.toBeInTheDocument();
+    await ui.keyboard('{Escape}');
     await ui.click(screen.getByRole('button', { name: '取消' }));
     view1.unmount();
     cleanup();
