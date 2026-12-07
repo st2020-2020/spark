@@ -9,20 +9,33 @@ const BULK_CONCURRENCY = 4;
 export interface BulkOutcome<T> {
   succeeded: Array<{ id: string; result: T }>;
   failed: Array<{ id: string; error: unknown }>;
+  aborted: boolean;
+}
+
+export interface RunBulkOptions {
+  /** Checked before dispatching each remaining item; returning false stops new dispatches. */
+  shouldContinue?: () => boolean;
 }
 
 /**
  * Runs one request per note with a small concurrency limit. Each note stands alone: a failure
  * is recorded and the rest carry on, and nothing that already succeeded is rolled back.
+ * When `shouldContinue` returns false, no additional pending writes are dispatched.
  */
 export async function runBulk<T>(
   ids: string[],
   task: (id: string) => Promise<T>,
+  options?: RunBulkOptions,
 ): Promise<BulkOutcome<T>> {
-  const outcome: BulkOutcome<T> = { succeeded: [], failed: [] };
+  const outcome: BulkOutcome<T> = { succeeded: [], failed: [], aborted: false };
+  const canContinue = options?.shouldContinue ?? (() => true);
   let next = 0;
   const worker = async () => {
     while (next < ids.length) {
+      if (!canContinue()) {
+        outcome.aborted = true;
+        return;
+      }
       const id = ids[next++];
       try {
         outcome.succeeded.push({ id, result: await task(id) });

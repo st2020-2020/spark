@@ -95,6 +95,9 @@ export function CollectionComposer({
 
   const userId = user?.id ?? '';
   const [aiInviteDismissed, setAiInviteDismissed] = useState(() => isAiInviteDismissed(userId));
+  useEffect(() => {
+    setAiInviteDismissed(isAiInviteDismissed(userId));
+  }, [userId]);
   const draftScope = followUpSource
     ? followUpDraftScope(followUpSource.id)
     : defaultProjectId
