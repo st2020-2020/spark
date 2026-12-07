@@ -23,6 +23,7 @@ import { ProjectsPage } from './pages/ProjectsPage';
 import { RegisterPage } from './pages/RegisterPage';
 import { ResetPasswordPage } from './pages/ResetPasswordPage';
 import { initAppearance } from './lib/appearance';
+import { useRouteScroll } from './lib/routeScroll';
 import { SettingsPage } from './pages/SettingsPage';
 import { TrashPage } from './pages/TrashPage';
 import { TriagePage } from './pages/TriagePage';
@@ -88,6 +89,7 @@ function ProjectDetailRoute() {
 }
 
 export function AppRoutes() {
+  useRouteScroll();
   return (
     <Routes>
       <Route

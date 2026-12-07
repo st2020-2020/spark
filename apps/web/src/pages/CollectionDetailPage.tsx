@@ -72,6 +72,7 @@ import { toFollowUpSourceFromCollection } from '../lib/followUp';
 import { formatDateTime, formatRemainingTrashDays } from '../lib/format';
 import { generateIdempotencyKey } from '../lib/idempotency';
 import { projectToneClass } from '../lib/projectTone';
+import { RETURN_SCROLL_STATE } from '../lib/routeScroll';
 import { MAX_ATTACHMENTS_PER_COLLECTION, useImageUploader } from '../lib/uploads';
 import {
   classifyCollectionFiling,
@@ -904,7 +905,7 @@ export function CollectionDetailPage() {
         },
       });
       if (mountedRef.current) {
-        navigate(backTo);
+        navigate(backTo, { state: RETURN_SCROLL_STATE });
       }
     },
     onError: (err) => {
@@ -1273,7 +1274,7 @@ export function CollectionDetailPage() {
     return (
       <div>
         <div className="sp-detail-bar">
-          <Link to={backTo} className="sp-btn--quiet sp-back-link">
+          <Link to={backTo} state={RETURN_SCROLL_STATE} className="sp-btn--quiet sp-back-link">
             <ArrowLeft size={18} strokeWidth={2} aria-hidden="true" />
             <span>返回</span>
           </Link>
@@ -1327,7 +1328,7 @@ export function CollectionDetailPage() {
     return (
       <div>
         <div className="sp-detail-bar">
-          <Link to={backTo} className="sp-btn--quiet sp-back-link">
+          <Link to={backTo} state={RETURN_SCROLL_STATE} className="sp-btn--quiet sp-back-link">
             <ArrowLeft size={18} strokeWidth={2} aria-hidden="true" />
             <span>返回</span>
           </Link>
@@ -1546,7 +1547,7 @@ export function CollectionDetailPage() {
   return (
     <div>
       <div className="sp-detail-bar">
-        <Link to={backTo} className="sp-btn--quiet sp-back-link">
+        <Link to={backTo} state={RETURN_SCROLL_STATE} className="sp-btn--quiet sp-back-link">
           <ArrowLeft size={18} strokeWidth={2} aria-hidden="true" />
           <span>返回</span>
         </Link>
