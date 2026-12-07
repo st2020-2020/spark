@@ -1838,9 +1838,23 @@ button:disabled {
   transform: scale(var(--sp-press-scale));
 }
 
-/* Anchors a "more actions" popover to its button. */
-.sp-action-menu {
-  position: relative;
+.sp-detail-actions-gap {
+  flex-shrink: 0;
+  width: 1px;
+  height: 18px;
+  margin: 0 6px;
+  background: var(--sp-border);
+}
+
+/* Undoable, but still the one action that removes something: quiet until you aim at it. */
+.sp-btn--quiet.sp-detail-trash {
+  color: var(--sp-muted);
+}
+
+.sp-btn--quiet.sp-detail-trash:hover:not(:disabled),
+.sp-btn--quiet.sp-detail-trash:focus-visible {
+  color: var(--sp-danger);
+  background: var(--sp-danger-bg);
 }
 
 .sp-intent-add {
@@ -2839,7 +2853,7 @@ button:disabled {
   background: var(--sp-surface);
   border: 1px solid color-mix(in srgb, var(--sp-border) 75%, transparent);
   border-radius: 18px;
-  padding: 16px 20px;
+  padding: 18px 22px 14px;
   min-width: 0;
   cursor: pointer;
   box-shadow: 0 1px 2px rgba(var(--sp-shadow-rgb), 0.03), 0 4px 14px rgba(var(--sp-shadow-rgb), 0.04);
@@ -3061,7 +3075,7 @@ a.sp-tape:hover {
 
 .sp-note-body--clamped {
   display: -webkit-box;
-  -webkit-line-clamp: 6;
+  -webkit-line-clamp: 8;
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
@@ -3244,7 +3258,7 @@ a.sp-tape:hover {
   }
 
   .sp-note {
-    padding: 12px 16px;
+    padding: 14px 16px 12px;
     border-radius: 16px;
   }
 
@@ -3765,21 +3779,6 @@ a.sp-tape:hover {
     z-index: 20;
     margin: -12px -16px 12px;
     padding: 4px 6px;
-  }
-
-  /* The bar's z-index caps its children; while its actions sheet is open, lift the whole bar
-     above the tab bar so the sheet and its scrim cover the page. */
-  .sp-detail-bar:has(.sp-popover--sheet) {
-    z-index: 80;
-  }
-
-  /* The blur lives on a layer behind the bar: a backdrop-filter on the bar itself would make
-     it the containing block of its fixed children, pinning the actions sheet to the bar. */
-  .sp-detail-bar::before {
-    content: '';
-    position: absolute;
-    inset: 0;
-    z-index: -1;
     background: var(--sp-bg-translucent);
     -webkit-backdrop-filter: saturate(180%) blur(18px);
     backdrop-filter: saturate(180%) blur(18px);
@@ -5672,13 +5671,6 @@ a.sp-pill:hover {
 
 .sp-ai-enable-btn {
   flex-shrink: 0;
-  margin-left: auto;
-}
-
-.sp-composer-ai-dismiss {
-  flex-shrink: 0;
-  margin-left: -4px;
-  color: var(--sp-muted);
 }
 
 .sp-composer-ai-bar--active {
@@ -5848,8 +5840,13 @@ a.sp-pill:hover {
    Triage mode (快速整理) & Inbox hint
    ========================================================================== */
 
+.sp-triage-hint-bar {
+  display: flex;
+  align-items: center;
+  margin-bottom: 14px;
+}
+
 .sp-triage-hint {
-  min-width: 0;
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -5867,17 +5864,6 @@ a.sp-pill:hover {
 .sp-triage-hint:hover {
   text-decoration: none;
   border-color: var(--sp-primary);
-}
-
-.sp-triage-hint svg {
-  flex-shrink: 0;
-}
-
-.sp-triage-hint span {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .sp-triage-page {
@@ -6413,88 +6399,6 @@ a.sp-pill:hover {
 
 .sp-trash-note--selected {
   border-color: color-mix(in srgb, var(--sp-accent-fg) 45%, var(--sp-border));
-}
-
-/* Selection mode in note lists: the whole slip toggles, links inside stay inert. */
-.sp-note.is-selecting a {
-  pointer-events: none;
-}
-
-.sp-note.is-selected {
-  border-color: color-mix(in srgb, var(--sp-primary) 55%, var(--sp-border));
-  box-shadow: 0 0 0 1px color-mix(in srgb, var(--sp-primary) 35%, transparent);
-}
-
-.sp-note-select {
-  width: 18px;
-  height: 18px;
-  margin: 0;
-  flex-shrink: 0;
-  accent-color: var(--sp-primary);
-  cursor: pointer;
-}
-
-.sp-recent-searches {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin: 0 0 14px;
-}
-
-.sp-recent-searches-label {
-  font-size: var(--sp-text-xs);
-  color: var(--sp-muted);
-  margin-right: 2px;
-}
-
-.sp-bulk-bar {
-  position: sticky;
-  bottom: 12px;
-  z-index: 15;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  margin-top: 14px;
-  padding: 12px 14px;
-  background: var(--sp-surface);
-  border: 1px solid var(--sp-border-strong);
-  border-radius: var(--sp-radius-card);
-  box-shadow: var(--sp-shadow-popover);
-}
-
-.sp-bulk-bar-head,
-.sp-bulk-bar-actions,
-.sp-bulk-project {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.sp-bulk-select-all {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: var(--sp-text-sm);
-  cursor: pointer;
-  user-select: none;
-}
-
-.sp-bulk-count {
-  font-size: var(--sp-text-sm);
-  color: var(--sp-muted);
-  font-variant-numeric: tabular-nums;
-}
-
-.sp-bulk-close {
-  margin-left: auto;
-}
-
-@media (max-width: 767px) {
-  .sp-bulk-bar {
-    bottom: calc(var(--sp-tabbar-h) + env(safe-area-inset-bottom) + 10px);
-  }
 }
 
 .sp-trash-expiry {

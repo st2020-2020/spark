@@ -15,7 +15,6 @@ import {
   Mail,
   MailOpen,
   MessageSquarePlus,
-  MoreHorizontal,
   Pencil,
   Plus,
   RefreshCw,
@@ -34,7 +33,6 @@ import type {
 } from '../api/types';
 import { ApiError, getFriendlyErrorMessage, isApiErrorCode } from '../api/errors';
 import { AIConsentModal, allowsImageFiling, allowsWebArchive } from '../components/AIConsentModal';
-import { ActionMenu } from '../components/ActionMenu';
 import { AttachmentGallery } from '../components/AttachmentGallery';
 import {
   ImageAnalysisPanel,
@@ -62,7 +60,6 @@ import {
   extractFirstHttpUrl,
   countUnicodeChars,
   derivePlainText,
-  isTextJustTheLink,
   isValidHttpUrl,
 } from '../lib/document';
 import { applyReadReceipt } from '../lib/collectionReadState';
@@ -1566,68 +1563,45 @@ export function CollectionDetailPage() {
                 <span className="sp-collapse-label">编辑</span>
               </button>
             )}
-            {/* Everything less frequent waits in one menu, the removal last and set apart. */}
-            <ActionMenu
-              label="更多操作"
-              menuLabel="收藏操作菜单"
-              triggerClassName="sp-btn--quiet sp-btn--icon"
-              trigger={<MoreHorizontal size={18} strokeWidth={2} aria-hidden="true" />}
+            {!isEditing && (
+              <button type="button" className="sp-btn--quiet" onClick={() => setSharing(true)}>
+                <ImageDown size={16} strokeWidth={2} aria-hidden="true" />
+                <span className="sp-collapse-label">生成卡片</span>
+              </button>
+            )}
+            <button
+              type="button"
+              className="sp-btn--quiet"
+              onClick={() => setRead({ read: !displayedRead })}
+              disabled={readMutation.isPending && !readMutation.variables.automatic}
             >
-              {(close) => (
-                <>
-                  {!isEditing && (
-                    <button
-                      type="button"
-                      role="menuitem"
-                      className="sp-menu-item"
-                      onClick={() => {
-                        close();
-                        setSharing(true);
-                      }}
-                    >
-                      <ImageDown size={16} strokeWidth={2} aria-hidden="true" />
-                      <span>生成卡片</span>
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    role="menuitem"
-                    className="sp-menu-item"
-                    disabled={readMutation.isPending && !readMutation.variables.automatic}
-                    onClick={() => {
-                      close();
-                      setRead({ read: !displayedRead });
-                    }}
-                  >
-                    {displayedRead ? (
-                      <Mail size={16} strokeWidth={2} aria-hidden="true" />
-                    ) : (
-                      <MailOpen size={16} strokeWidth={2} aria-hidden="true" />
-                    )}
-                    <span>{displayedRead ? '标为未读' : '标为已读'}</span>
-                  </button>
-                  {!isEditing && (
-                    <>
-                      <div className="sp-menu-divider" role="separator" />
-                      <button
-                        type="button"
-                        role="menuitem"
-                        className="sp-menu-item sp-menu-item--danger"
-                        disabled={trashMutation.isPending}
-                        onClick={() => {
-                          if (trashMutation.isPending) return;
-                          close();
-                          trashMutation.mutate(collection.resource_version);
-                        }}
-                      >
-                        <Trash2 size={16} strokeWidth={2} aria-hidden="true" />
-                        <span>移入回收站</span>
-                      </button>
-                    </>
-                  )}
-                </>
-              )}
-            </ActionMenu>
+              <span key={displayedRead ? 'read' : 'unread'} className="sp-icon-swap">
+                {displayedRead ? (
+                  <Mail size={16} strokeWidth={2} aria-hidden="true" />
+                ) : (
+                  <MailOpen size={16} strokeWidth={2} aria-hidden="true" />
+                )}
+              </span>
+              <span className="sp-collapse-label">
+                {displayedRead ? '标为未读' : '标为已读'}
+              </span>
+            </button>
+            {!isEditing && <span className="sp-detail-actions-gap" aria-hidden="true" />}
+            {!isEditing && (
+              <button
+                type="button"
+                className="sp-btn--quiet sp-detail-trash"
+                title="移入回收站"
+                onClick={() => {
+                  if (trashMutation.isPending) return;
+                  trashMutation.mutate(collection.resource_version);
+                }}
+                disabled={trashMutation.isPending}
+              >
+                <Trash2 size={16} strokeWidth={2} aria-hidden="true" />
+                <span className="sp-collapse-label">移入回收站</span>
+              </button>
+            )}
           </div>
         )}
       </div>
@@ -1695,13 +1669,8 @@ export function CollectionDetailPage() {
               <h1 className="sp-detail-title sp-break-anywhere">{collection.manual_title}</h1>
             )}
 
-            {/* A body that is only the saved link is already shown by the link card below. */}
-            {!(
-              collection.original_url &&
-              isTextJustTheLink(derivePlainText(collection.document), collection.original_url)
-            ) && <SafeDocumentView document={collection.document} />}
+            <SafeDocumentView document={collection.document} />
             <ImageNotes collection={collection} />
-
 
             {collection.original_url && (
               <LinkPreviewCard

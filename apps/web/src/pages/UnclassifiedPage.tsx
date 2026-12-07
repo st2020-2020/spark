@@ -123,18 +123,12 @@ export function UnclassifiedPage() {
   useSegmentIndicator(tabsRef, `${activeTab}:${showViewTabs}`);
   const projects = projectsQuery.data?.pages.flatMap(page => page.items) ?? [];
   const activeQuickProjects = projects.filter((p) => p.state === 'active').slice(0, 6);
-  // The picker only lists what the one-tap tapes do not already offer, so each project has a
-  // single way in and a short project list needs no picker at all.
-  const quickProjectIds = new Set(activeQuickProjects.map((p) => p.id));
-  const otherProjects = projects.filter((p) => !quickProjectIds.has(p.id));
 
   const renderQuickClassify = (col: CollectionSummary) => {
     const suggested = col.projects.filter((p) => p.decision === 'suggested');
     const chosenId = selectedProjectByCol[col.id] ?? '';
 
-    if (suggested.length === 0 && activeQuickProjects.length === 0 && otherProjects.length === 0) {
-      return null;
-    }
+    if (suggested.length === 0 && projects.length === 0) return null;
 
     return (
       <div className="sp-classify-tray">
@@ -216,7 +210,7 @@ export function UnclassifiedPage() {
           </div>
         )}
 
-        {otherProjects.length > 0 && (
+        {projects.length > 0 && (
           <div className="sp-classify-row">
             <select
               aria-label={`为「${col.display_title}」选择项目`}
@@ -226,8 +220,8 @@ export function UnclassifiedPage() {
                 setSelectedProjectByCol((prev) => ({ ...prev, [col.id]: e.target.value }))
               }
             >
-              <option value="">{activeQuickProjects.length > 0 ? '其他项目…' : '选择要关联的项目…'}</option>
-              {otherProjects.map((p) => (
+              <option value="">选择要关联的项目…</option>
+              {projects.map((p) => (
                 <option key={p.id} value={p.id}>
                   {p.name}
                 </option>
