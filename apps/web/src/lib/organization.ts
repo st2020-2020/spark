@@ -44,6 +44,8 @@ export interface OrganizationDisplayModel {
   noProjectSuggestion: boolean;
 }
 
+const backgroundOrganizationHint = '可以离开，稍后回到这条笔记查看结果。';
+
 export function isOrganizationActiveStatus(status?: Organization['status']): boolean {
   return status === 'queued' || status === 'running';
 }
@@ -281,10 +283,10 @@ export function classifyOrganizationDisplay(params: {
       pillTone: 'default',
       description:
         organization.image_material_status === 'waiting'
-          ? '正在等待本条图片的识别结果，项目匹配尚未完成。'
+          ? '正在等待图片识别结果。' + backgroundOrganizationHint
           : organization.status === 'queued'
-          ? '已加入后台整理队列，离开页面仍会继续处理，原文不会被覆盖。'
-          : '正在提取与整理标题、摘要和项目建议，离开页面不会中断处理。',
+            ? '笔记已加入后台整理队列。' + backgroundOrganizationHint
+            : '正在后台整理这条笔记。' + backgroundOrganizationHint,
       canTrigger: false,
       triggerLabel: '重新整理',
       noProjectSuggestion: false,
@@ -626,7 +628,7 @@ export function classifyCollectionFiling(params: {
     const archiveOutcome = webArchiveStatus || imageArchive;
     let reason = '';
     if (isActive) {
-      reason = '后台仍在补充标签或摘要，已归入的项目不会被覆盖。';
+      reason = '已归入项目，后台仍在整理。' + backgroundOrganizationHint;
     } else if (hasAuto && archiveOutcome === 'created') {
       reason = '已新建主题项目并自动归入。';
     } else if (hasAuto && archiveOutcome === 'linked') {
@@ -658,11 +660,7 @@ export function classifyCollectionFiling(params: {
     const reason =
       backfillState === 'applying'
         ? '正在复用已有具体标签与原文线索匹配或创建项目，不消耗模型额度。'
-        : imageMaterial === 'waiting'
-          ? '正在等待图片识别结果，完成后将自动为你匹配项目。'
-          : organization.status === 'queued'
-            ? '可以离开，整理会在后台继续。'
-            : '正在分析内容并匹配主题项目，完成后将实时更新。';
+        : orgDisplay.description;
     return {
       outcome: 'organizing',
       badgeLabel: '正在归类',

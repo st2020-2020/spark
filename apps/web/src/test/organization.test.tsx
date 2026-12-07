@@ -229,7 +229,7 @@ describe('Platform AI organization & UI states', () => {
     const firstVisit = renderApp(route, api);
     await screen.findByRole('button', { name: '重试整理' });
     firstVisit.unmount();
-    renderApp(route, api);
+    const retryVisit = renderApp(route, api);
     const filing = within(await screen.findByRole('region', { name: '归类结果' }));
     expect(filing.getByText(explanation, { exact: false })).toHaveTextContent('笔记原文已完整保留');
     expect(filing.getByText(/重试可能再次使用 AI 额度/)).toBeVisible();
@@ -244,6 +244,13 @@ describe('Platform AI organization & UI states', () => {
     expect(restart).toHaveBeenCalledTimes(1);
     await user.click(filing.getByRole('button', { name: '重试整理' }));
     await filing.findByText('正在归类');
+    expect(filing.getByText(/可以离开，稍后/)).toBeVisible();
+    retryVisit.unmount();
+    current = { ...queued, status: 'running', stages: [{ name: 'generate', status: 'running', attempts: 1 }] };
+    renderApp(route, api);
+    const reopened = within(await screen.findByRole('region', { name: '归类结果' }));
+    expect(reopened.getByText(/可以离开，稍后/)).toBeVisible();
+    expect(reopened.queryByRole('button', { name: '重试整理' })).toBeNull();
     expect(restart).toHaveBeenCalledTimes(2);
     expect(restart.mock.calls[0]).toEqual([col.id, expect.any(String)]);
     expect(restart.mock.calls[1]).toEqual(restart.mock.calls[0]);
