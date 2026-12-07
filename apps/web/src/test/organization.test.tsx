@@ -195,7 +195,11 @@ describe('Platform AI organization & UI states', () => {
     });
   }, 15000);
 
-  it('explains the cost and retries truncated plain text once per click, reusing the key after an unknown reply', async () => {
+  it.each([
+    ['model_output_truncated', 'model_output_truncated', '模型达到本次输出上限', '已达到模型输出上限'],
+    ['invalid_model_output', 'invalid_model_output', '无法确定具体原因', undefined],
+    ['invalid_model_output', 'organization_invalid_json', '本次整理结果未应用', '模型返回的结果格式无效'],
+  ] as const)('retries plain text %s only on click, reusing the key after an unknown reply', async (errorCode, stageCode, explanation, stageReason) => {
     const api = createTestAdapter();
     const user = userEvent.setup();
     await api.login({ email: 'admin@spark.local', password: 'SparkAdmin1234!' });
@@ -208,8 +212,8 @@ describe('Platform AI organization & UI states', () => {
     }, 'inventory');
     const detail = await api.setReadState(col.id, { read: true });
     const failed: Organization = {
-      ...detail.organization, run_id: crypto.randomUUID(), status: 'failed', error_code: 'model_output_truncated',
-      stages: [{ name: 'generate', status: 'failed', error_code: 'model_output_truncated', attempts: 1 }],
+      ...detail.organization, run_id: crypto.randomUUID(), status: 'failed', error_code: errorCode,
+      stages: [{ name: 'generate', status: 'failed', error_code: stageCode, attempts: 1 }],
     };
     const queued: Organization = { ...failed, run_id: crypto.randomUUID(), status: 'queued', error_code: undefined,
       stages: [{ name: 'generate', status: 'queued', attempts: 0 }] };
@@ -227,10 +231,10 @@ describe('Platform AI organization & UI states', () => {
     firstVisit.unmount();
     renderApp(route, api);
     const filing = within(await screen.findByRole('region', { name: '归类结果' }));
-    expect(filing.getByText(/模型达到本次输出上限/)).toHaveTextContent('笔记原文已完整保留');
+    expect(filing.getByText(explanation, { exact: false })).toHaveTextContent('笔记原文已完整保留');
     expect(filing.getByText(/重试可能再次使用 AI 额度/)).toBeVisible();
     await user.click(filing.getByText('更多管理与整理详情'));
-    expect(filing.getByText('已达到模型输出上限')).toBeVisible();
+    if (stageReason) expect(filing.getByText(stageReason)).toBeVisible();
     expect(restart).not.toHaveBeenCalled();
     await user.dblClick(filing.getByRole('button', { name: '重试整理' }));
     expect(restart).toHaveBeenCalledTimes(1);
@@ -483,10 +487,38 @@ describe('Platform AI organization & UI states', () => {
     }
     await userEvent.click(region.getByText('更多管理与整理详情'));
     expect(region.getByText('桥面宽度记录')).toBeVisible();
-    expect(region.getByText('已保留通过校验的整理结果，部分候选内容已跳过。')).toBeVisible();
+    expect(region.getByText('已保留摘要，未通过校验的内容已跳过。')).toBeVisible();
     expect(region.getByText('标签依据未通过校验')).toBeVisible();
     expect(region.queryByRole('button', { name: /重试|重新整理|按网页内容归类|按已有线索归类/ })).toBeNull();
     expect(apply).not.toHaveBeenCalled();
+  });
+
+  it('shows the retained summary and ignored candidate on an ordinary note without suggesting another paid run', async () => {
+    const api = createTestAdapter();
+    await api.login({ email: 'admin@spark.local', password: 'SparkAdmin1234!' });
+    await api.updatePreferences({ ai_enabled: true, consent_version: 'v1' });
+    const col = await api.createCollection({
+      id: crypto.randomUUID(), intent: '', manual_title: '展柜记录',
+      document: { schema_version: 1, content: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: '第二个展柜有四本旧书。' }] }] } },
+      upload_ids: [], project_ids: [], tag_ids: [], ai_excluded: true,
+    }, 'display-case');
+    const detail = await api.setReadState(col.id, { read: true });
+    vi.spyOn(api, 'getCollection').mockResolvedValue({
+      ...detail, ai_excluded: false,
+      organization: { ...detail.organization, status: 'partial', error_code: 'organization_fields_discarded',
+        summary: '第二个展柜的藏书数量为四本。', stages: [
+          { name: 'generate', status: 'partial', error_code: 'organization_invalid_project_evidence', attempts: 1 },
+        ] },
+    });
+    renderApp(['/collections/' + col.id], api);
+    const region = within(await screen.findByRole('region', { name: '归类结果' }));
+    expect(region.getByText('已保留摘要，未通过校验的内容已跳过。')).toBeVisible();
+    expect(region.getByText('仍待归类')).toBeVisible();
+    await userEvent.click(region.getByText('更多管理与整理详情'));
+    expect(region.getByText('第二个展柜的藏书数量为四本。')).toBeVisible();
+    expect(region.getByText('项目归类依据不足')).toBeVisible();
+    expect(region.queryByRole('button', { name: /重试|重新整理|按网页内容归类/ })).toBeNull();
+    expect(screen.getByText('第二个展柜有四本旧书。')).toBeVisible();
   });
 
   it('opens a historical automatic failure from a card while keeping its manual project', async () => {
@@ -813,7 +845,7 @@ describe('organization display helpers', () => {
     });
     expect(failed.kind).toBe('failed');
     expect(failed.triggerLabel).toBe('重试整理');
-    expect(failed.description).toContain('未通过内容与引用校验');
+    expect(failed.description).toContain('未通过校验');
     expect(failed.description).not.toMatch(/http|stack|openai|deepseek/i);
 
     for (const code of [

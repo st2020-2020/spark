@@ -72,23 +72,61 @@ export function stageStatusLabel(status: Stage['status']): string {
   return labels[status] ?? status;
 }
 
-export const partialWebArchiveDescription = '已保留通过校验的整理结果，部分候选内容已跳过。';
+export function retainedOrganizationDescription(organization: Organization): string {
+  const fields = [
+    organization.generated_title?.trim() && '标题',
+    organization.summary?.trim() && '摘要',
+  ].filter(Boolean).join('和');
+  return `已保留${fields || '通过校验的整理结果'}，未通过校验的内容已跳过。`;
+}
 
-export function hasPartialWebArchive(organization: Organization): boolean {
-  return organization.status === 'partial' && organization.error_code === 'web_archive_fields_discarded';
+export function hasDiscardedOrganizationFields(organization: Organization): boolean {
+  return organization.status === 'partial' && (
+    organization.error_code === 'web_archive_fields_discarded' || organization.error_code === 'organization_fields_discarded'
+  );
 }
 
 export function generationStageReason(stage: Stage): string | undefined {
   if (stage.name !== 'generate') return;
   switch (stage.error_code) {
+    case 'organization_invalid_provider_response':
+      return '模型响应格式无效';
+    case 'organization_invalid_json':
+      return '模型返回的结果格式无效';
+    case 'organization_unexpected_field':
+      return '返回字段不符合预期';
+    case 'organization_invalid_tag_list':
+      return '标签列表格式无效';
+    case 'organization_invalid_tag_candidate':
+      return '标签候选未通过校验';
+    case 'organization_unsupported_tag':
+      return '标签候选不符合本次整理要求';
+    case 'organization_duplicate_tag':
+      return '标签候选重复';
+    case 'organization_invalid_project_list':
+      return '项目列表格式无效';
+    case 'organization_ambiguous_filing':
+      return '项目归属不明确';
+    case 'organization_invalid_project_candidate':
+      return '项目候选未通过校验';
+    case 'organization_project_not_offered':
+      return '建议的项目不在本次候选范围内';
+    case 'organization_invalid_project_evidence':
+      return '项目归类依据不足';
+    case 'organization_invalid_topic_candidate':
+      return '主题项目候选未通过校验';
+    case 'organization_invalid_topic_evidence':
+      return '主题项目依据不足';
     case 'model_output_truncated':
       return '已达到模型输出上限';
     case 'web_archive_invalid_provider_response':
     case 'web_archive_invalid_json':
     case 'web_archive_unexpected_field':
       return '返回内容的格式未通过校验';
+    case 'organization_invalid_title':
     case 'web_archive_invalid_title':
       return '标题未通过校验';
+    case 'organization_invalid_summary':
     case 'web_archive_invalid_summary':
       return '摘要未通过校验';
     case 'web_archive_invalid_candidate_lists':
@@ -98,6 +136,7 @@ export function generationStageReason(stage: Stage): string | undefined {
     case 'web_archive_unsupported_tag':
     case 'web_archive_duplicate_tag':
       return '标签候选未通过校验';
+    case 'organization_invalid_tag_evidence':
     case 'web_archive_invalid_tag_evidence':
       return '标签依据未通过校验';
     case 'web_archive_invalid_project_evidence':
@@ -144,7 +183,7 @@ export function evidenceSourceLabel(sourceId: string, attachments?: Collection['
   return '原文材料';
 }
 
-export function organizationErrorMessage(errorCode?: string): string {
+export function organizationErrorMessage(errorCode?: string, stages?: Stage[]): string {
   switch (errorCode) {
     case 'integration_not_configured':
     case 'test_adapter_no_model':
@@ -173,8 +212,13 @@ export function organizationErrorMessage(errorCode?: string): string {
       return '平台模型服务暂时不可用，原文已安全保存，请稍后重试整理。';
     case 'invalid_model_output':
     case 'invalid_output':
-    case 'schema_validation_failed':
-      return '本次生成结果未通过内容与引用校验，已自动舍弃并保留原文。';
+    case 'schema_validation_failed': {
+      const generate = stages?.find(stage => stage.name === 'generate');
+      const reason = generate && generationStageReason(generate);
+      return reason
+        ? `${reason}，本次整理结果未应用。笔记原文已完整保留。`
+        : '本次整理结果未通过校验，现有记录无法确定具体原因。笔记原文已完整保留。';
+    }
     case 'model_output_truncated':
       return '模型达到本次输出上限，未能生成完整的整理结果。笔记原文已完整保留。';
     case 'usage_uncertain':
@@ -343,7 +387,7 @@ export function classifyOrganizationDisplay(params: {
       kind: 'failed',
       badgeLabel: '整理失败',
       pillTone: 'danger',
-      description: organizationErrorMessage(errCode),
+      description: organizationErrorMessage(errCode, organization.stages),
       canTrigger: !isWebArchiveLedgerBlocked && !hasRecoveryAction,
       triggerLabel: '重试整理',
       noProjectSuggestion: false,
@@ -363,12 +407,12 @@ export function classifyOrganizationDisplay(params: {
   }
 
   if (organization.status === 'partial') {
-    if (hasPartialWebArchive(organization)) {
+    if (hasDiscardedOrganizationFields(organization)) {
       return {
         kind: 'partial',
         badgeLabel: '部分完成',
         pillTone: 'warning',
-        description: partialWebArchiveDescription,
+        description: retainedOrganizationDescription(organization),
         canTrigger: false,
         triggerLabel: '重新整理',
         noProjectSuggestion: !hasSuggestedOrEffective,
@@ -665,13 +709,13 @@ export function classifyCollectionFiling(params: {
     };
   }
 
-  if (hasPartialWebArchive(organization)) {
+  if (hasDiscardedOrganizationFields(organization)) {
     return {
       outcome: 'pending_action',
       badgeLabel: '仍待归类',
       pillTone: 'default',
-      headline: '暂无匹配项目',
-      reason: '本次网页整理已部分完成，你仍可手动归入项目。',
+      headline: '整理部分完成',
+      reason: '你仍可手动归入项目。',
       effectiveProjects,
       suggestedProjects,
       rejectedProjects,
@@ -857,7 +901,7 @@ export function classifyCollectionFiling(params: {
         badgeLabel: '仍待归类',
         pillTone: 'danger',
         headline: errCode === 'model_output_truncated' ? '模型未完成整理' : '整理失败',
-        reason: organizationErrorMessage(errCode),
+        reason: orgDisplay.description,
         effectiveProjects,
         suggestedProjects,
         rejectedProjects,
@@ -872,7 +916,7 @@ export function classifyCollectionFiling(params: {
       : errCode === 'model_output_truncated'
         ? '模型未完成整理'
         : '整理失败';
-    const reason = organizationErrorMessage(isQuota ? 'quota_exceeded' : errCode);
+    const reason = isQuota ? organizationErrorMessage('quota_exceeded') : orgDisplay.description;
     const ledgerBlockedNote = webArchiveBlockedByLedger
       ? '上次网页归类已产生计费记录，为防重复计费不再提供直接重试；你可手动选择项目或编辑内容后重新整理。'
       : undefined;

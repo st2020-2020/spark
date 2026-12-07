@@ -75,8 +75,9 @@ import {
   classifyOrganizationDisplay,
   getExpectedProjectSuggestion,
   isOrganizationActiveStatus,
-  hasPartialWebArchive,
-  partialWebArchiveDescription,
+  organizationErrorMessage,
+  hasDiscardedOrganizationFields,
+  retainedOrganizationDescription,
   generationStageReason,
   stageNameLabel,
   stageStatusLabel,
@@ -489,7 +490,7 @@ export function CollectionDetailPage() {
       (collection.organization.status === 'succeeded' ||
         collection.organization.status === 'partial') &&
       collection.organization.web_archive_status === 'no_match';
-    if (!isSettledNoMatch || hasPartialWebArchive(collection.organization) || collection.organization.project_backfill_available !== true) {
+    if (!isSettledNoMatch || hasDiscardedOrganizationFields(collection.organization) || collection.organization.project_backfill_available !== true) {
       return;
     }
 
@@ -1356,9 +1357,9 @@ export function CollectionDetailPage() {
       p.decision === 'manual' ||
       p.decision === 'suggested',
   );
-  const partialWebArchive = hasPartialWebArchive(collection.organization);
+  const hasRetainedResults = hasDiscardedOrganizationFields(collection.organization);
   const webArchiveDone =
-    partialWebArchive ||
+    hasRetainedResults ||
     collection.organization.web_archive_status === 'no_match' ||
     collection.organization.web_archive_status === 'linked' ||
     collection.organization.web_archive_status === 'created';
@@ -1498,7 +1499,7 @@ export function CollectionDetailPage() {
     aiPlatformEnabled &&
     aiTrialEligible;
 
-  const textRetryHint = collection.organization.error_code === 'model_output_truncated'
+  const textRetryHint = collection.organization.status === 'failed'
     ? '主动重试可能再次使用 AI 额度。'
     : '';
 
@@ -1994,6 +1995,7 @@ export function CollectionDetailPage() {
               </div>
             </div>
 
+            {hasRetainedResults && <p className="sp-help">{retainedOrganizationDescription(collection.organization)}</p>}
             {filing.effectiveProjects.length > 0 && (
               <div className="sp-filing-projects">
                 <div className="sp-row">
@@ -2420,11 +2422,12 @@ export function CollectionDetailPage() {
                     </div>
                   )}
 
-                  {partialWebArchive && (
-                    <p className="sp-help">{partialWebArchiveDescription}</p>
-                  )}
-                  {collection.organization.status === 'failed' && filing.effectiveProjects.length > 0 && (
-                    <p className="sp-help">上次自动整理失败</p>
+                  {collection.organization.status === 'failed' && hasAnyProjectResult && (
+                    <p className="sp-help">
+                      上次自动整理失败
+                      {collection.organization.error_code === 'invalid_model_output' &&
+                        '。' + organizationErrorMessage('invalid_model_output', collection.organization.stages)}
+                    </p>
                   )}
                   {collection.organization.stages.length > 0 && (
                     <div className="sp-org-stages" aria-label="整理阶段进度">
