@@ -82,7 +82,7 @@ services:
       SPARK_AI_CONFIG_FILE: /run/spark-ai/routes.json
     volumes:
       - type: bind
-        source: ${SPARK_AI_CONFIG_HOST_PATH:-/etc/spark/ai/routes.json}
+        source: ${SPARK_AI_LONG_TASK_CONFIG_HOST_PATH:-${SPARK_AI_CONFIG_HOST_PATH:-/etc/spark/ai/routes.json}}
         target: /run/spark-ai/routes.json
         read_only: true
         bind:

@@ -548,12 +548,17 @@ if [[ "$WITH_WORKER" == "true" ]]; then
   [[ "$ai_enabled" == "true" ]] || { echo "--with-worker requires SPARK_AI_ENABLED=true in $ENV_FILE" >&2; exit 1; }
   trial_ids="$(env_val SPARK_AI_TRIAL_USER_IDS)"
   [[ -n "$trial_ids" ]] || { echo "--with-worker requires non-empty SPARK_AI_TRIAL_USER_IDS in $ENV_FILE" >&2; exit 1; }
-  cfg_path="$(env_val SPARK_AI_CONFIG_HOST_PATH)"
-  key_path="$(env_val SPARK_AI_GATEWAY_KEY_HOST_PATH)"
-  [[ -n "$cfg_path" ]] || cfg_path="/etc/spark/ai/routes.json"
-  [[ -n "$key_path" ]] || key_path="/etc/spark/ai/gateway-key"
-  check_file_readable "AI routes file" "$cfg_path"
-  check_secret_mode "AI gateway key" "$key_path"
+  ai_paths="$("${dcmd[@]}" compose --env-file "$ENV_FILE" -p spark-ai-preflight -f - config --environment \
+    <<<'services: {check: {image: scratch}}' |
+    awk '/^SPARK_AI_(LONG_TASK_CONFIG_HOST_PATH|CONFIG_HOST_PATH|GATEWAY_KEY_HOST_PATH)=/')"
+  cfg_path="$(sed -n 's/^SPARK_AI_CONFIG_HOST_PATH=//p' <<< "$ai_paths")"
+  long_cfg_path="$(sed -n 's/^SPARK_AI_LONG_TASK_CONFIG_HOST_PATH=//p' <<< "$ai_paths")"
+  key_path="$(sed -n 's/^SPARK_AI_GATEWAY_KEY_HOST_PATH=//p' <<< "$ai_paths")"
+  check_file_readable "AI routes file" "${cfg_path:-/etc/spark/ai/routes.json}"
+  if [[ -n "$long_cfg_path" ]]; then
+    check_file_readable "AI long-task routes file" "$long_cfg_path"
+  fi
+  check_secret_mode "AI gateway key" "${key_path:-/etc/spark/ai/gateway-key}"
 elif [[ "$ai_enabled" == "true" ]]; then
   echo "SPARK_AI_ENABLED=true in $ENV_FILE without --with-worker; pass --with-worker or set SPARK_AI_ENABLED=false" >&2
   exit 1
