@@ -472,7 +472,7 @@ export function CollectionCard({
           />
         )}
 
-        {hasUrl && collection.organization_status === 'partial' && (
+        {collection.organization_status === 'partial' && (
           <span className="sp-pill">整理部分完成</span>
         )}
         {showOrgStatus &&
