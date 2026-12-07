@@ -12,6 +12,7 @@ import type {
   CollectionPage,
   CollectionThread,
   CollectionUpdate,
+  Counts,
   DesktopGrantCreate,
   DownloadGrant,
   ExportDownloadResult,
@@ -49,6 +50,7 @@ import type {
   Project,
   ProjectBackfillRequest,
   ProjectCreate,
+  ProjectOverview,
   ProjectPage,
   ProjectUpdate,
   ReadUpdate,
@@ -112,6 +114,7 @@ export interface SparkApi {
     body: ImageAnalysisPreferencesUpdate,
   ): Promise<ImageAnalysisPreferences>;
   getUsage(): Promise<Usage>;
+  getCounts(signal?: AbortSignal): Promise<Counts>;
   exportMyData(format: ExportFormat, signal?: AbortSignal): Promise<ExportDownloadResult>;
   listSessions(): Promise<SessionList>;
   revokeSession(id: string): Promise<void>;
@@ -121,6 +124,7 @@ export interface SparkApi {
   createProject(body: ProjectCreate, idempotencyKey: string): Promise<Project>;
   listProjects(query?: ListProjectsQuery): Promise<ProjectPage>;
   getProject(id: string): Promise<Project>;
+  getProjectOverview(id: string, signal?: AbortSignal): Promise<ProjectOverview>;
   updateProject(id: string, body: ProjectUpdate): Promise<Project>;
   deleteProject(id: string, baseVersion: number, idempotencyKey: string): Promise<void>;
 
@@ -499,6 +503,7 @@ export function createRealApiClient(): SparkApi {
     setImageAnalysisPreferences: (body) =>
       request<ImageAnalysisPreferences>('PUT', '/me/image-analysis', { body, requiresCsrf: true }),
     getUsage: () => request<Usage>('GET', '/me/usage'),
+    getCounts: (signal) => request<Counts>('GET', '/me/counts', { signal }),
     exportMyData: (format, signal) => readResponse('GET', `/me/export${buildQuery({ format })}`, { signal, requiresCsrf: true }, async response => {
       if (response.headers.get('Content-Type')?.split(';')[0].trim() !== 'application/zip') {
         throw new Error('导出服务返回了意外的文件格式，请稍后重试。');
@@ -523,6 +528,8 @@ export function createRealApiClient(): SparkApi {
       }),
     listProjects: (query) => request<ProjectPage>('GET', `/projects${buildQuery(query)}`),
     getProject: (id) => request<Project>('GET', `/projects/${encodeURIComponent(id)}`),
+    getProjectOverview: (id, signal) =>
+      request<ProjectOverview>('GET', `/projects/${encodeURIComponent(id)}/overview`, { signal }),
     updateProject: (id, body) =>
       request<Project>('PATCH', `/projects/${encodeURIComponent(id)}`, {
         body,

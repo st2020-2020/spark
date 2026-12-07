@@ -174,6 +174,7 @@ export function createTestAdapter(): TestAdapter {
   let collections: StoredCollection[] = [];
   const revisitEnabled = new Map<string, boolean>();
   const openedAt = new Map<string, number>();
+  const filedAt = new Map<string, string>();
   const dailyRevisit = new Map<string, Array<{ id: string; reason: ResurfaceResult['items'][number]['reason'] }>>();
   let purges: Map<string, { user_id: string; operation_id: string; status: Accepted['status'] }> =
     new Map();
@@ -289,6 +290,7 @@ export function createTestAdapter(): TestAdapter {
     collections = [];
     revisitEnabled.clear();
     openedAt.clear();
+    filedAt.clear();
     dailyRevisit.clear();
     purges = new Map();
     idempotencyStore = new Map();
@@ -552,19 +554,47 @@ export function createTestAdapter(): TestAdapter {
     pendingOrgTimers.set(col.id, timerId);
   }
 
+  function isFiledInto(c: StoredCollection, projectId: string): boolean {
+    return c.projects.some(
+      (pa) =>
+        pa.project_id === projectId &&
+        (pa.decision === 'manual' || pa.decision === 'confirmed' || pa.decision === 'auto'),
+    );
+  }
+
+  function isUnclassified(c: StoredCollection): boolean {
+    return !c.projects.some(
+      (p) => p.decision === 'manual' || p.decision === 'confirmed' || p.decision === 'auto',
+    );
+  }
+
+  // Associations carry no timestamp in the contract, so the adapter stamps a filing the first time it
+  // sees it. The note's updated_at is the closest stand-in: filing a note bumps it, seeds keep their own.
+  function filingTime(c: StoredCollection, projectId: string): string {
+    const key = `${c.id}:${projectId}`;
+    let at = filedAt.get(key);
+    if (!at) {
+      at = c.updated_at;
+      filedAt.set(key, at);
+    }
+    return at;
+  }
+
   function refreshProjectCounts(userId: string): void {
     for (const proj of projects) {
       if (proj.user_id !== userId) continue;
-      proj.collection_count = collections.filter(
-        (c) =>
-          c.user_id === userId &&
-          !c.deleted_at &&
-          c.projects.some(
-            (pa) =>
-              pa.project_id === proj.id &&
-              (pa.decision === 'manual' || pa.decision === 'confirmed' || pa.decision === 'auto'),
-          ),
-      ).length;
+      const filed = collections.filter((c) => c.user_id === userId && !c.deleted_at && isFiledInto(c, proj.id));
+      proj.collection_count = filed.length;
+      const latest = filed.map((c) => filingTime(c, proj.id)).sort().at(-1);
+      if (latest) proj.last_activity_at = latest;
+      else delete proj.last_activity_at;
+    }
+    // Forget filings that were undone, so filing the note again counts as new activity.
+    const byId = new Map(collections.map((c) => [c.id, c]));
+    for (const key of filedAt.keys()) {
+      const [collectionId, projectId] = key.split(':');
+      const c = byId.get(collectionId);
+      if (c?.user_id === userId && !isFiledInto(c, projectId)) filedAt.delete(key);
     }
   }
 
@@ -1350,6 +1380,16 @@ export function createTestAdapter(): TestAdapter {
       };
     },
 
+    async getCounts() {
+      const user = requireUser(false);
+      const own = collections.filter((c) => c.user_id === user.id);
+      return {
+        unread: own.filter((c) => !c.deleted_at && !c.read_at).length,
+        unclassified: own.filter((c) => !c.deleted_at && isUnclassified(c)).length,
+        trash: own.filter((c) => c.deleted_at).length,
+      };
+    },
+
     async getUsage() {
       requireUser(false);
       return {
@@ -1498,6 +1538,10 @@ export function createTestAdapter(): TestAdapter {
         .filter(p => !query?.q || p.name.toLowerCase().includes(query.q.toLowerCase()))
         .filter((p) => !query?.state || p.state === query.state)
         .map(({ user_id: _u, ...rest }) => rest);
+      if (query?.sort === 'activity') {
+        const activity = (p: Project) => p.last_activity_at ?? p.created_at;
+        items.sort((a, b) => activity(b).localeCompare(activity(a)) || b.id.localeCompare(a.id));
+      }
       const start = Number(query?.cursor ?? 0);
       const end = start + (query?.limit ?? 30);
       return { items: items.slice(start, end), next_cursor: end < items.length ? String(end) : undefined };
@@ -1512,6 +1556,35 @@ export function createTestAdapter(): TestAdapter {
       }
       const { user_id: _u, ...pub } = proj;
       return pub;
+    },
+
+    async getProjectOverview(id) {
+      const user = requireUser(false);
+      refreshProjectCounts(user.id);
+      const proj = projects.find((p) => p.id === id && p.user_id === user.id);
+      if (!proj) {
+        throw new ApiError({ status: 404, code: 'not_found', message: '项目不存在' });
+      }
+      const filed = collections.filter((c) => c.user_id === user.id && !c.deleted_at && isFiledInto(c, id));
+      const tagCounts = new Map<string, number>();
+      for (const c of filed) {
+        for (const t of c.tags) {
+          if (t.decision !== 'rejected') tagCounts.set(t.tag_id, (tagCounts.get(t.tag_id) ?? 0) + 1);
+        }
+      }
+      const top_tags = [...tagCounts]
+        .map(([tagId, collection_count]) => ({
+          id: tagId,
+          name: tags.find((t) => t.id === tagId)?.name ?? '',
+          collection_count,
+        }))
+        .sort((a, b) => b.collection_count - a.collection_count || a.name.localeCompare(b.name) || a.id.localeCompare(b.id))
+        .slice(0, 5);
+      return {
+        unread_count: filed.filter((c) => !c.read_at).length,
+        last_activity_at: proj.last_activity_at,
+        top_tags,
+      };
     },
 
     async updateProject(id, body) {
@@ -1987,21 +2060,10 @@ export function createTestAdapter(): TestAdapter {
         .filter((c) => {
           if (scope === 'trash') return Boolean(c.deleted_at);
           if (c.deleted_at) return false;
-          if (scope === 'unclassified') {
-            return !c.projects.some(
-              (p) => p.decision === 'manual' || p.decision === 'confirmed' || p.decision === 'auto',
-            );
-          }
+          if (scope === 'unclassified') return isUnclassified(c);
           return true;
         })
-        .filter((c) => {
-          if (!query?.project_id) return true;
-          return c.projects.some(
-            (p) =>
-              p.project_id === query.project_id &&
-              (p.decision === 'manual' || p.decision === 'confirmed' || p.decision === 'auto'),
-          );
-        })
+        .filter((c) => !query?.project_id || isFiledInto(c, query.project_id))
         .filter((c) => {
           if (!query?.tag_id) return true;
           return c.tags.some(

@@ -9,7 +9,7 @@ import { PageHeader } from '../components/PageHeader';
 import { EmptyState, ErrorBanner, LoadingState } from '../components/StateBlocks';
 import { useApi } from '../context/ApiContext';
 import { useToast } from '../context/ToastContext';
-import { projectStateLabel } from '../lib/format';
+import { formatRelativeTime, projectStateLabel } from '../lib/format';
 import { generateIdempotencyKey } from '../lib/idempotency';
 import { projectToneClass } from '../lib/projectTone';
 
@@ -40,11 +40,13 @@ export function ProjectsPage() {
   const [createIdempotencyKey, setCreateIdempotencyKey] = useState(() => generateIdempotencyKey());
   const [formError, setFormError] = useState<string | null>(null);
 
+  // Projects in progress lead with the one that most recently received material.
   const activeProjectsQuery = useInfiniteQuery({
-    queryKey: ['projects', 'list', 'active'],
+    queryKey: ['projects', 'list', 'active', 'activity'],
     queryFn: ({ pageParam }) =>
       api.listProjects({
         state: 'active',
+        sort: 'activity',
         cursor: pageParam,
         limit: 50,
       }),
@@ -277,9 +279,13 @@ export function ProjectsPage() {
                     >
                       {projectStateLabel(proj.state)}
                     </span>
-                    {typeof proj.collection_count === 'number' && (
+                    {typeof proj.collection_count === 'number' && proj.collection_count > 0 && (
                       <span>{proj.collection_count} 条收藏</span>
                     )}
+                    {effectiveTab === 'active' && proj.last_activity_at && (
+                      <span>最近加入 · {formatRelativeTime(proj.last_activity_at)}</span>
+                    )}
+                    {proj.collection_count === 0 && <span>还没有收藏</span>}
                   </div>
                 </div>
                 <ChevronRight size={18} strokeWidth={2} className="sp-project-row-chevron" aria-hidden="true" />

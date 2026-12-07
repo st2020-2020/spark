@@ -21,7 +21,7 @@ import {
   removeProjectFromUserDrafts,
   type CollectionDraft,
 } from '../lib/drafts';
-import { contentTypeLabels, projectStateLabel } from '../lib/format';
+import { contentTypeLabels, formatRelativeTime, projectStateLabel } from '../lib/format';
 import { generateIdempotencyKey } from '../lib/idempotency';
 import { projectToneClass } from '../lib/projectTone';
 import { removeSidebarPinnedId } from '../lib/sidebarPrefs';
@@ -37,6 +37,7 @@ export function ProjectDetailPage() {
   const [params, setParams] = useSearchParams();
   const typeFilter = (params.get('type') ?? '') as CollectionType | '';
   const unreadOnly = params.get('read') === 'false';
+  const tagFilter = params.get('tag') ?? '';
   const searchKeyword = params.get('q') ?? '';
   const [searchText, setSearchText] = useState(searchKeyword);
   const [debouncedKeyword, setDebouncedKeyword] = useState(searchKeyword.trim());
@@ -164,14 +165,23 @@ export function ProjectDetailPage() {
     });
   };
 
+  // Under 'project-collections', so the writes that refresh this project's list refresh the overview too.
+  const overviewQuery = useQuery({
+    queryKey: ['project-collections', id, 'overview'],
+    queryFn: ({ signal }) => api.getProjectOverview(id, signal),
+    enabled: Boolean(id),
+    retry: false,
+  });
+
   const collectionsQuery = useInfiniteQuery({
-    queryKey: ['project-collections', id, { typeFilter, unreadOnly, debouncedKeyword }],
+    queryKey: ['project-collections', id, { typeFilter, unreadOnly, tagFilter, debouncedKeyword }],
     queryFn: async ({ pageParam, signal }) => {
       if (debouncedKeyword) {
         const res = await api.searchCollections(
           {
             q: debouncedKeyword,
             project_id: id,
+            tag_id: tagFilter || undefined,
             type: typeFilter || undefined,
             read: unreadOnly ? false : undefined,
             cursor: pageParam,
@@ -187,6 +197,7 @@ export function ProjectDetailPage() {
       const res = await api.listCollections(
         {
           project_id: id,
+          tag_id: tagFilter || undefined,
           type: typeFilter || undefined,
           read: unreadOnly ? false : undefined,
           cursor: pageParam,
@@ -379,6 +390,10 @@ export function ProjectDetailPage() {
   if (!project) return null;
 
   const hits = collectionsQuery.data?.pages.flatMap((p) => p.items) ?? [];
+  // A project without material keeps its empty state; a failed overview only drops this row.
+  const lastActivityAt = overviewQuery.data?.last_activity_at;
+  const overview = lastActivityAt ? overviewQuery.data : undefined;
+  const tagFilterListed = overview?.top_tags.some((tag) => tag.id === tagFilter) ?? false;
 
   return (
     <div>
@@ -434,6 +449,51 @@ export function ProjectDetailPage() {
             )}
           </div>
         </details>
+      )}
+
+      {overview && lastActivityAt && (
+        <section className="sp-project-overview" aria-label="项目概览">
+          {overview.unread_count > 0 && (
+            <button
+              type="button"
+              className="sp-overview-chip"
+              aria-pressed={unreadOnly}
+              onClick={() => updateFilter('read', unreadOnly ? '' : 'false')}
+            >
+              {overview.unread_count} 条未读
+            </button>
+          )}
+          <span className="sp-overview-meta">
+            最近加入 {formatRelativeTime(lastActivityAt)}
+          </span>
+          {overview.top_tags.map((tag) => (
+            <button
+              key={tag.id}
+              type="button"
+              className="sp-overview-chip"
+              aria-pressed={tagFilter === tag.id}
+              aria-label={`标签 ${tag.name}，${tag.collection_count} 条`}
+              title={`#${tag.name} · ${tag.collection_count} 条`}
+              onClick={() => updateFilter('tag', tagFilter === tag.id ? '' : tag.id)}
+            >
+              <span className="sp-truncate">#{tag.name}</span>
+              <span className="sp-overview-chip-count" aria-hidden="true">{tag.collection_count}</span>
+            </button>
+          ))}
+        </section>
+      )}
+      {tagFilter && !tagFilterListed && (
+        <div className="sp-project-overview">
+          <button
+            type="button"
+            className="sp-overview-chip"
+            aria-pressed="true"
+            onClick={() => updateFilter('tag', '')}
+          >
+            <span>已按标签筛选</span>
+            <X size={12} strokeWidth={2.4} aria-hidden="true" />
+          </button>
+        </div>
       )}
 
       {project.state !== 'active' && (
@@ -502,7 +562,7 @@ export function ProjectDetailPage() {
         </div>
         <button
           type="button"
-          className="sp-btn--quiet"
+          className="sp-btn--quiet sp-btn--toggle"
           aria-pressed={unreadOnly}
           onClick={() => updateFilter('read', unreadOnly ? '' : 'false')}
         >
@@ -539,6 +599,7 @@ export function ProjectDetailPage() {
             collection={hit.collection}
             snippets={hit.snippets}
             searchQuery={debouncedKeyword}
+            currentProjectId={project.id}
           />
         ))}
       </div>
