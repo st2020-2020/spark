@@ -180,6 +180,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/me/counts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 读取导航计数
+         * @description 一次返回当前账号的未读、待归类和回收站条数。口径与对应列表一致：未读与待归类只统计未删除的收藏，回收站不含已申请永久删除的收藏。
+         */
+        get: operations["getCounts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/me/resurface": {
         parameters: {
             query?: never;
@@ -365,6 +385,26 @@ export interface paths {
         head?: never;
         /** 版本化修改项目 */
         patch: operations["updateProject"];
+        trace?: never;
+    };
+    "/projects/{id}/overview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 读取项目概览
+         * @description 只统计本人未删除、有效归属（manual、confirmed、auto）的收藏。他人或不存在的项目返回 404。
+         */
+        get: operations["getProjectOverview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/tags": {
@@ -1514,6 +1554,11 @@ export interface components {
             state: "active" | "paused" | "completed";
             version: number;
             collection_count: number;
+            /**
+             * Format: date-time
+             * @description 本人未删除收藏最近一次有效加入该项目的时间；没有有效资料时省略。
+             */
+            last_activity_at?: string;
             /** Format: date-time */
             created_at: string;
             /** Format: date-time */
@@ -1963,6 +2008,24 @@ export interface components {
             stage: string;
             error_code: string;
             count: number;
+        };
+        Counts: {
+            unread: number;
+            unclassified: number;
+            trash: number;
+        };
+        ProjectOverview: {
+            unread_count: number;
+            /** Format: date-time */
+            last_activity_at?: string;
+            top_tags: components["schemas"]["ProjectOverviewTag"][];
+        };
+        ProjectOverviewTag: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            /** @description 项目内带有此标签的本人未删除收藏数量。 */
+            collection_count: number;
         };
         ProjectPage: {
             items: components["schemas"]["Project"][];
@@ -2530,6 +2593,35 @@ export interface operations {
             };
         };
     };
+    getCounts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 操作成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Counts"];
+                };
+            };
+            /** @description 错误码和对应 HTTP 状态见 docs/design/API.md */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
     getResurface: {
         parameters: {
             query: {
@@ -2878,6 +2970,8 @@ export interface operations {
                 state?: "active" | "paused" | "completed";
                 /** @description 按项目名称字面包含匹配，不区分大小写。 */
                 q?: string;
+                /** @description created 按创建时间倒序；activity 按最近一次加入资料的时间倒序，没有资料的项目按创建时间参与排序。游标只能用于签发它的排序方式。 */
+                sort?: "created" | "activity";
             };
             header?: never;
             path?: never;
@@ -3050,6 +3144,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Project"];
+                };
+            };
+            /** @description 错误码和对应 HTTP 状态见 docs/design/API.md */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    getProjectOverview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 操作成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectOverview"];
                 };
             };
             /** @description 错误码和对应 HTTP 状态见 docs/design/API.md */
