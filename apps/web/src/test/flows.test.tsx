@@ -442,8 +442,7 @@ describe('Spark Web key flows', () => {
     await screen.findByText('note.example.com');
 
     await user.click(screen.getByRole('link', { name: /查看详情/ }));
-    await user.click(await screen.findByRole('button', { name: '更多操作' }));
-    await user.click(screen.getByRole('menuitem', { name: '移入回收站' }));
+    await user.click(await screen.findByRole('button', { name: '移入回收站' }));
     const undoBtn = await screen.findByRole('button', { name: '撤销' });
     await user.click(undoBtn);
     await screen.findByText('已恢复收藏');

@@ -814,7 +814,7 @@ export function AppShell({
         </main>
       </div>
 
-      {/* Phone tab bar: 收件箱 / 项目 / 记一条 / 收藏 / 更多 */}
+      {/* Phone tab bar: 收件箱 / 项目 / 记一条 / 搜索 / 更多 */}
       <nav
         className={`sp-tabbar ${inputFocusedMobile ? 'sp-tabbar--hidden' : ''}`}
         aria-label="手机底部导航"
@@ -832,10 +832,9 @@ export function AppShell({
             <Plus size={24} strokeWidth={2.4} />
           </span>
         </button>
-        {/* Same name and icon as the sidebar's 全部收藏; search lives at the top of that page. */}
         <Link to="/collections" className={navClass('sp-tab', 'collections')} aria-current={navCurrent('collections')}>
-          <Library size={22} strokeWidth={1.9} aria-hidden="true" />
-          <span>收藏</span>
+          <Search size={22} strokeWidth={1.9} aria-hidden="true" />
+          <span>搜索</span>
         </Link>
         <button
           type="button"

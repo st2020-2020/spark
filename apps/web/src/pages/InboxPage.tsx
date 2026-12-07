@@ -3,11 +3,9 @@ import { useMemo, useRef, useState } from 'react';
 import { useFlipList, useSegmentIndicator } from '../lib/motion';
 import { useInfiniteQuery } from '@tanstack/react-query';
 import { Link, useSearchParams } from 'react-router-dom';
-import { ArrowRight, ListChecks, SlidersHorizontal, Sparkles, X } from 'lucide-react';
+import { ArrowRight, SlidersHorizontal, Sparkles, X } from 'lucide-react';
 import type { CollectionType } from '../api/types';
-import { BulkActionBar } from '../components/BulkActionBar';
 import { CollectionCard } from '../components/CollectionCard';
-import { useBulkSelection } from '../lib/bulk';
 import { Resurface } from '../components/Resurface';
 import { useAuth } from '../context/AuthContext';
 import { useActivity, useLocalCalendar, validDate } from '../lib/revisit';
@@ -30,7 +28,6 @@ export function InboxPage() {
   const unreadOnly = searchParams.get('read') === 'false';
   const typeFilter = (searchParams.get('type') as CollectionType | null) ?? undefined;
   const shouldFocusComposer = searchParams.get('focus') === 'composer';
-  const selection = useBulkSelection();
 
   const { user } = useAuth();
   const { pendingSuggestionsCount } = useOrganizationEvents();
@@ -82,12 +79,6 @@ export function InboxPage() {
   const filtersActive = Boolean(unreadOnly || typeFilter || date);
   // Filters only help once there is something to filter; an empty inbox shows just the jar.
   const showFilterBar = filtersActive || items.length > 0;
-  // Shares the filter row rather than taking a line of its own above the notes.
-  const showTriageHint =
-    !collectionsQuery.isLoading &&
-    !collectionsQuery.isError &&
-    unclassifiedLoadedCount >= 3 &&
-    pendingSuggestionsCount === 0;
   const journalRef = useRef<HTMLDivElement | null>(null);
   const filterTabsRef = useRef<HTMLDivElement | null>(null);
   useFlipList(journalRef, items.map((c) => c.id).join('|'));
@@ -147,32 +138,9 @@ export function InboxPage() {
             未读
           </button>
         </div>
-        {showTriageHint && (
-          <Link
-            to="/unclassified/triage"
-            className="sp-triage-hint"
-            aria-label={`${unclassifiedLoadedCount} 条还没归入项目，去整理`}
-            title="逐条归入项目"
-          >
-            <Sparkles size={14} strokeWidth={2} aria-hidden="true" />
-            <span>{unclassifiedLoadedCount} 条待归类</span>
-            <ArrowRight size={14} strokeWidth={2} aria-hidden="true" />
-          </Link>
-        )}
         <button
           type="button"
           className="sp-btn--quiet sp-btn--icon sp-note-footer-action"
-          aria-label="选择多条"
-          aria-pressed={selection.active}
-          data-tooltip="选择多条"
-          disabled={items.length === 0}
-          onClick={selection.active ? selection.stop : selection.start}
-        >
-          <ListChecks size={16} strokeWidth={2} aria-hidden="true" />
-        </button>
-        <button
-          type="button"
-          className="sp-btn--quiet sp-btn--icon"
           aria-label="展开类型筛选"
           aria-expanded={showSecondaryFilter}
           onClick={() => setShowSecondaryFilter((v) => !v)}
@@ -207,6 +175,19 @@ export function InboxPage() {
               清除
             </button>
           )}
+        </div>
+      )}
+
+      {!collectionsQuery.isLoading &&
+        !collectionsQuery.isError &&
+        unclassifiedLoadedCount >= 3 &&
+        pendingSuggestionsCount === 0 && (
+        <div className="sp-triage-hint-bar">
+          <Link to="/unclassified/triage" className="sp-triage-hint">
+            <Sparkles size={14} strokeWidth={2} aria-hidden="true" />
+            <span>{unclassifiedLoadedCount} 条还没归入项目，一次整理完</span>
+            <ArrowRight size={14} strokeWidth={2} aria-hidden="true" />
+          </Link>
         </div>
       )}
 
@@ -264,23 +245,12 @@ export function InboxPage() {
             </h2>
             <div className="sp-note-list">
               {group.items.map((col) => (
-                <CollectionCard
-                  key={col.id}
-                  collection={col}
-                  timeStyle="clock"
-                  selection={
-                    selection.active
-                      ? { selected: selection.selectedIds.has(col.id), onToggle: () => selection.toggle(col.id) }
-                      : undefined
-                  }
-                />
+                <CollectionCard key={col.id} collection={col} timeStyle="clock" />
               ))}
             </div>
           </section>
         ))}
       </div>
-
-      {selection.active && <BulkActionBar selection={selection} items={items} />}
 
       <LoadMore
         hasNextPage={collectionsQuery.hasNextPage}
