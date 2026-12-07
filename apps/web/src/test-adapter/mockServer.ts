@@ -3186,8 +3186,6 @@ export function createTestAdapter(): TestAdapter {
           if (query.read === undefined) return true;
           return query.read ? Boolean(c.read_at) : !c.read_at;
         })
-        .filter((c) => !query.created_from || Date.parse(c.created_at) >= Date.parse(query.created_from))
-        .filter((c) => !query.created_to || Date.parse(c.created_at) < Date.parse(query.created_to))
         .sort((a, b) => b.created_at.localeCompare(a.created_at) || b.id.localeCompare(a.id));
 
       for (const c of sorted) {
