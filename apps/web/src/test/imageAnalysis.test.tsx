@@ -284,7 +284,7 @@ describe('T05 image analysis consent, detail view and search snippets', () => {
     await api.setImageAnalysisPreferences({ enabled: true, consent_version: 'deepseek-images-v1' });
     const col = await createImageAttachmentCollection(api, { text: '周三白板', filename: '网格.png' });
     const read = await api.setReadState(col.id, { read: true });
-    await api.updatePreferences({ ai_enabled: true, consent_version: 'spark-ai-image-material-v1' });
+    await api.updatePreferences({ ai_enabled: true, consent_version: 'spark-ai-image-notes-v1' });
     const attachment = col.attachments[0].id;
     const extraction = { id: crypto.randomUUID(), source_kind: 'image' as const, source_id: attachment,
       content_version: col.content_version, updated_at: new Date().toISOString() };
@@ -320,7 +320,7 @@ describe('T05 image analysis consent, detail view and search snippets', () => {
     snapshot.has_suggestion = false;
     event();
     await screen.findByText('仍待归类');
-    await screen.findByText(/没有足够线索自动匹配或新建项目/);
+    await screen.findByText(/本次未按图片线索自动归入项目/);
     expect(screen.queryByRole('list', { name: '推荐依据摘录' })).toBeNull();
   });
 
