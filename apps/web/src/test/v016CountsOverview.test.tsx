@@ -1,7 +1,10 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
+import { QueryClient } from '@tanstack/react-query';
+import { ApiError } from '../api/errors';
+import type { SparkApi } from '../api/client';
 import type { SparkDocument } from '../api/types';
 import { AppProviders, AppRoutes } from '../App';
 import { createTestAdapter, type TestAdapter } from '../test-adapter/mockServer';
@@ -29,7 +32,7 @@ async function signedInAdapter() {
   return adapter;
 }
 
-function renderAt(path: string, adapter: TestAdapter) {
+function renderAt(path: string, adapter: SparkApi) {
   return render(
     <MemoryRouter initialEntries={[path]}>
       <AppProviders api={adapter}>
@@ -118,5 +121,108 @@ describe('v0.16 project overview', () => {
     renderAt(`/projects/${project.id}`, adapter);
     await screen.findByText('该项目下暂无匹配的收藏');
     expect(screen.queryByRole('region', { name: '项目概览' })).toBeNull();
+  });
+
+  it('refreshes active navigation counts after filing and undoing on the unclassified page', async () => {
+    const adapter = await signedInAdapter();
+    const project = await adapter.createProject({ name: '归类目标项目', description: '', focus_points: [] }, 'p-uncls');
+    await saveNote(adapter, '待归类第一条');
+    await saveNote(adapter, '待归类第二条');
+
+    const ui = userEvent.setup();
+    renderAt('/unclassified', adapter);
+    const sidebar = await screen.findByRole('complementary', { name: '主导航' });
+    await waitFor(() =>
+      expect(within(sidebar).getByRole('link', { name: '待归类' })).toHaveAccessibleDescription('2 条待归类'),
+    );
+
+    const card = (await screen.findByText('待归类第二条')).closest('article')!;
+    const fileButtons = within(card.parentElement!).getAllByRole('button', { name: `归入项目 ${project.name}` });
+    await ui.click(fileButtons[0]);
+
+    await waitFor(() =>
+      expect(within(sidebar).getByRole('link', { name: '待归类' })).toHaveAccessibleDescription('1 条待归类'),
+    );
+
+    const undoButton = await screen.findByRole('button', { name: '撤销' });
+    await ui.click(undoButton);
+
+    await waitFor(() =>
+      expect(within(sidebar).getByRole('link', { name: '待归类' })).toHaveAccessibleDescription('2 条待归类'),
+    );
+  });
+
+  it('invalidates project overview queries after filing and undoing in triage', async () => {
+    const adapter = await signedInAdapter();
+    const project = await adapter.createProject({ name: '逐条整理项目', description: '', focus_points: [] }, 'p-tri');
+    await saveNote(adapter, '逐条整理第一条');
+    await saveNote(adapter, '逐条整理第二条');
+
+    const invalidateSpy = vi.spyOn(QueryClient.prototype, 'invalidateQueries');
+    try {
+      const ui = userEvent.setup();
+      renderAt('/unclassified/triage', adapter);
+      await screen.findByText('逐条整理第二条');
+
+      const projectChoice = await screen.findByRole('button', { name: new RegExp(project.name) });
+      invalidateSpy.mockClear();
+      await ui.click(projectChoice);
+
+      await waitFor(() => {
+        const keys = invalidateSpy.mock.calls.map(([filters]) => filters?.queryKey);
+        expect(keys).toContainEqual(['project-collections']);
+        expect(keys).toContainEqual(['project']);
+      });
+
+      invalidateSpy.mockClear();
+      const undoButton = await screen.findByRole('button', { name: /撤销/ });
+      await ui.click(undoButton);
+
+      await waitFor(() => {
+        const keys = invalidateSpy.mock.calls.map(([filters]) => filters?.queryKey);
+        expect(keys).toContainEqual(['project-collections']);
+        expect(keys).toContainEqual(['project']);
+      });
+    } finally {
+      invalidateSpy.mockRestore();
+    }
+  });
+
+  it('degrades cleanly when an older server returns 404 for counts and overview and omits last_activity_at', async () => {
+    const base = await signedInAdapter();
+    const project = await base.createProject({ name: '旧服务项目', description: '', focus_points: [] }, 'p-old');
+    await saveNote(base, '旧服务里的资料', [project.id]);
+    const notFound = () => Promise.reject(new ApiError({ status: 404, code: 'not_found', message: 'Not Found' }));
+
+    const legacyApi: SparkApi = {
+      ...base,
+      getCounts: notFound,
+      getProjectOverview: notFound,
+      listProjects: async (query) => {
+        const page = await base.listProjects(query);
+        return {
+          ...page,
+          items: page.items.map((item) => {
+            const copy = { ...item };
+            delete copy.last_activity_at;
+            return copy;
+          }),
+        };
+      },
+    };
+
+    const { unmount } = renderAt(`/projects/${project.id}`, legacyApi);
+    await screen.findByText('旧服务里的资料');
+    const sidebar = screen.getByRole('complementary', { name: '主导航' });
+    expect(within(sidebar).getByRole('link', { name: '收件箱' })).not.toHaveAttribute('aria-describedby');
+    expect(within(sidebar).getByRole('link', { name: '待归类' })).not.toHaveAttribute('aria-describedby');
+    expect(screen.queryByRole('region', { name: '项目概览' })).toBeNull();
+    expect(screen.queryByRole('alert')).toBeNull();
+    unmount();
+
+    renderAt('/projects', legacyApi);
+    await screen.findByRole('heading', { level: 2, name: project.name });
+    expect(screen.queryByText(/最近加入/)).toBeNull();
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 });
