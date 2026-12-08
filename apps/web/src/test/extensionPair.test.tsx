@@ -261,7 +261,7 @@ describe('v0.7.2 Web archive consent, detail trigger and evidence labels', () =>
 
     const view = renderApp(`/collections/${bare.id}`, adapter);
     expect(
-      await screen.findByText(/当前网址收藏尚无可用于网页归类的标题、纯文本选文或用途/),
+      await screen.findByText(/这条网址收藏还没有可用的标题、正文摘录或用途/),
     ).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '按网页内容归类' })).not.toBeInTheDocument();
     view.unmount();
@@ -269,7 +269,7 @@ describe('v0.7.2 Web archive consent, detail trigger and evidence labels', () =>
     renderApp(`/collections/${noMatchCol.id}`, adapter);
     expect(await screen.findByText(/来自浏览器扩展/)).toBeInTheDocument();
     expect(
-      screen.getByText(/已完成网页收藏分析，证据不足以自动匹配或创建项目/),
+      screen.getByText(/没有找到合适的项目，可以手动选择项目/),
     ).toBeInTheDocument();
     expect(screen.queryByText(/已自动归入|已新建主题项目并自动归入/)).not.toBeInTheDocument();
   });
@@ -318,14 +318,14 @@ describe('v0.7.2 Web archive consent, detail trigger and evidence labels', () =>
     const firstView = renderApp(`/collections/${baseCol.id}`, adapter);
     expect(await screen.findByRole('button', { name: '重试网页归类' })).toBeInTheDocument();
     expect(
-      screen.queryByText(/上次网页归类已产生计费记录，为防重复计费不再提供直接重试/),
+      screen.queryByText(/上次网页归类已经用过 AI 额度，为了不重复使用额度，这里不再提供直接重试/),
     ).not.toBeInTheDocument();
     firstView.unmount();
 
     currentRetryAvailable = false;
     renderApp(`/collections/${baseCol.id}`, adapter);
     expect(
-      await screen.findByText(/上次网页归类已产生计费记录，为防重复计费不再提供直接重试/),
+      await screen.findByText(/上次网页归类已经用过 AI 额度，为了不重复使用额度，这里不再提供直接重试/),
     ).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '重试网页归类' })).not.toBeInTheDocument();
   });

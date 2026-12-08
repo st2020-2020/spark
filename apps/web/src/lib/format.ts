@@ -63,15 +63,16 @@ export function formatRemainingTrashDays(purgeAfter?: string): string {
 
 export function organizationStatusLabel(status: string): string {
   // Waiting in the queue and actively running look the same to the reader: still being filed.
+  // Same words as the detail's 「整理状态」; on a card, 「整理」 leads where the label alone is unclear.
   const labels: Record<string, string> = {
     queued: '整理中',
     running: '整理中',
     succeeded: '已整理',
-    partial: '部分整理',
-    failed: '整理失败',
+    partial: '整理部分完成',
+    failed: '整理没能完成',
     skipped: '未整理',
-    blocked: '额度受限暂停',
-    superseded: '等待新版本整理',
+    blocked: '额度已用完',
+    superseded: '内容已更新',
   };
   return labels[status] ?? status;
 }

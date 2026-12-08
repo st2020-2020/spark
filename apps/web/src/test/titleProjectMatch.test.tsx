@@ -48,7 +48,7 @@ it('offers a unique title match among six projects on reopen and records one man
   const region = within(await screen.findByRole('region', { name: '归类结果' }));
   expect(await region.findByText('标题命中项目关注点「提示词」。')).toBeVisible();
   expect(region.getByText('按你的标题推荐')).toBeVisible();
-  expect(region.queryByText('本次整理没有推荐已有项目。')).toBeNull();
+  expect(region.queryByText('这次整理没有推荐已有项目。')).toBeNull();
   expect(region.queryByText('AI 建议')).toBeNull();
   expect(write).not.toHaveBeenCalled();
   await userEvent.click(region.getByRole('button', { name: '加入项目：创作工具箱' }));
@@ -99,7 +99,7 @@ it.each([
   const filing = within(await screen.findByRole('region', { name: '归类结果' }));
   await userEvent.click(await filing.findByRole('button', { name: '手动选择项目' }));
   await filing.findByRole('option', { name: other.name });
-  expect(filing.getByText('本次整理没有推荐已有项目。')).toBeVisible();
+  expect(filing.getByText('这次整理没有推荐已有项目。')).toBeVisible();
   expect(filing.queryByText('按你的标题推荐')).toBeNull();
   expect(write).not.toHaveBeenCalled();
   if (scenario === 'shared term') {

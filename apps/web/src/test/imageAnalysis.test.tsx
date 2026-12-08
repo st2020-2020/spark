@@ -256,7 +256,7 @@ describe('T05 image analysis consent, detail view and search snippets', () => {
     const imageWrite = vi.spyOn(api, 'setImageAnalysisPreferences');
     const write = vi.spyOn(api, 'updatePreferences');
     renderWithAdapter(['/collections/' + col.id], api);
-    await screen.findByText('上次整理缺少使用图片识别结果的授权。');
+    await screen.findByText('上次整理没有获得使用图片识别结果的授权。');
     await screen.findByRole('button', { name: '授权使用图片识别结果' });
     await ui.click(screen.getByText('更多管理与整理详情'));
     await ui.click(screen.getByRole('button', { name: '重新整理' }));
@@ -268,7 +268,7 @@ describe('T05 image analysis consent, detail view and search snippets', () => {
     expect(write).not.toHaveBeenCalled();
     await ui.click(screen.getByRole('button', { name: '授权使用图片识别结果' }));
     await ui.click(screen.getByRole('button', { name: '确认更新授权' }));
-    await screen.findByText(/重新整理会检查已有识别结果/);
+    await screen.findByText(/重新整理会用上已有的识别结果/);
     expect(write).toHaveBeenCalledExactlyOnceWith({ ai_enabled: true, consent_version: 'spark-ai-extension-archive-v1' });
     expect(restart).toHaveBeenCalledTimes(1);
     await ui.click(screen.getByRole('button', { name: '重新整理' }));
@@ -296,7 +296,7 @@ describe('T05 image analysis consent, detail view and search snippets', () => {
     const event = () => act(() => api.emitMockOrganizationEvent({ collection_id: col.id,
       status: snapshot.organization.status, has_suggestion: Boolean(snapshot.has_suggestion) }));
     renderWithAdapter(['/collections/' + col.id], api);
-    await screen.findByText('等待图片识别');
+    await screen.findByText(/正在等图片识别完成/);
     expect(screen.queryByText(/暂无匹配的项目建议/)).toBeNull();
     api.setMockCollectionExtractions(col.id, [{ ...extraction, status: 'succeeded', text: '网格间隔 24', image_description: '蓝色方格' }]);
     snapshot.organization = { ...waiting, status: 'running', image_material_status: undefined, stages: [] };
@@ -320,7 +320,7 @@ describe('T05 image analysis consent, detail view and search snippets', () => {
     snapshot.has_suggestion = false;
     event();
     await screen.findByText('仍待归类');
-    await screen.findByText(/本次未按图片线索自动归入项目/);
+    await screen.findByText(/这次没有按图片内容归入项目/);
     expect(screen.queryByRole('list', { name: '推荐依据摘录' })).toBeNull();
   });
 

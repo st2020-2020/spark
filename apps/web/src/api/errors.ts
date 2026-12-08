@@ -37,7 +37,7 @@ const DEFAULT_CODE_MESSAGES: Record<string, string> = {
   web_archive_consent_required: '网页收藏归类需要确认最新 AI 整理授权（包含标题、纯文本选文与用途披露）。',
   organization_in_progress: '已有其他整理正在处理中，请稍候完成。',
   insufficient_material: '当前收藏缺少可用于整理的文字或用途说明，补充后再试。',
-  integration_not_configured: '当前平台尚未配置模型服务凭证，原文已完整保存，可继续手动归类。',
+  integration_not_configured: 'AI 整理暂时不可用，原文已保存，可以继续手动归类。',
   not_found: '目标内容不存在或无权访问。',
   content_conflict: '内容已被其他操作更新，请对比后重新保存。',
   decision_conflict: '关联决定已被更新，请刷新当前状态后再操作。',

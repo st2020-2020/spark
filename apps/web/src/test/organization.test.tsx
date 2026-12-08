@@ -169,14 +169,14 @@ describe('Platform AI organization & UI states', () => {
 
     // Open detail and verify excluded state + re-allow toggle
     await user.click(await screen.findByRole('link', { name: /查看详情：/ }));
-    await screen.findByText('已排除 AI');
-    expect(screen.queryByRole('button', { name: /重新整理|重试整理/ })).not.toBeInTheDocument();
+    await screen.findByText('未整理');
+    expect(screen.queryByRole('button', { name: /开始整理|重新整理|重试整理/ })).not.toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: '允许 AI 整理' }));
-    await screen.findByRole('button', { name: '重新整理' });
+    await screen.findByRole('button', { name: '开始整理' });
 
     // Trigger restartOrganization and poll to suggestion, then click 忽略 -> 恢复自动判断 (in collapsed management drawer)
-    await user.click(screen.getByRole('button', { name: '重新整理' }));
+    await user.click(screen.getByRole('button', { name: '开始整理' }));
     await waitFor(
       () => {
         expect(screen.getByText('AI 建议')).toBeInTheDocument();
@@ -196,9 +196,9 @@ describe('Platform AI organization & UI states', () => {
   }, 15000);
 
   it.each([
-    ['model_output_truncated', 'model_output_truncated', '模型达到本次输出上限', '已达到模型输出上限'],
-    ['invalid_model_output', 'invalid_model_output', '无法确定具体原因', undefined],
-    ['invalid_model_output', 'organization_invalid_json', '本次整理结果未应用', '模型返回的结果格式无效'],
+    ['model_output_truncated', 'model_output_truncated', '内容太长，这次没能生成完整的结果。', '长度：内容太长，结果没有生成完整'],
+    ['invalid_model_output', 'invalid_model_output', '这次生成的结果无法使用。', undefined],
+    ['invalid_model_output', 'organization_invalid_json', '结果：这次返回的内容无法使用。', '结果：这次返回的内容无法使用'],
   ] as const)('retries plain text %s only on click, reusing the key after an unknown reply', async (errorCode, stageCode, explanation, stageReason) => {
     const api = createTestAdapter();
     const user = userEvent.setup();
@@ -231,10 +231,12 @@ describe('Platform AI organization & UI states', () => {
     firstVisit.unmount();
     const retryVisit = renderApp(route, api);
     const filing = within(await screen.findByRole('region', { name: '归类结果' }));
-    expect(filing.getByText(explanation, { exact: false })).toHaveTextContent('笔记原文已完整保留');
-    expect(filing.getByText(/重试可能再次使用 AI 额度/)).toBeVisible();
+    // The status line gives the result; the cause waits in the collapsed details.
+    expect(filing.getByText(/这次没有整理出结果，原文已保存。/)).toHaveTextContent('重试可能再次使用 AI 额度');
+    expect(filing.queryByText(explanation, { exact: false })).toBeNull();
     await user.click(filing.getByText('更多管理与整理详情'));
-    if (stageReason) expect(filing.getByText(stageReason)).toBeVisible();
+    expect(filing.getByText('上次整理没能完成。' + explanation)).toBeVisible();
+    if (stageReason) expect(within(filing.getByLabelText('整理阶段进度')).getByText('· ' + stageReason)).toBeVisible();
     expect(restart).not.toHaveBeenCalled();
     await user.dblClick(filing.getByRole('button', { name: '重试整理' }));
     expect(restart).toHaveBeenCalledTimes(1);
@@ -244,12 +246,12 @@ describe('Platform AI organization & UI states', () => {
     expect(restart).toHaveBeenCalledTimes(1);
     await user.click(filing.getByRole('button', { name: '重试整理' }));
     await filing.findByText('正在归类');
-    expect(filing.getByText(/可以离开，稍后/)).toBeVisible();
+    expect(filing.getByText(/可以先离开，稍后/)).toBeVisible();
     retryVisit.unmount();
     current = { ...queued, status: 'running', stages: [{ name: 'generate', status: 'running', attempts: 1 }] };
     renderApp(route, api);
     const reopened = within(await screen.findByRole('region', { name: '归类结果' }));
-    expect(reopened.getByText(/可以离开，稍后/)).toBeVisible();
+    expect(reopened.getByText(/可以先离开，稍后/)).toBeVisible();
     expect(reopened.queryByRole('button', { name: '重试整理' })).toBeNull();
     expect(restart).toHaveBeenCalledTimes(2);
     expect(restart.mock.calls[0]).toEqual([col.id, expect.any(String)]);
@@ -291,7 +293,7 @@ describe('Platform AI organization & UI states', () => {
     // Wait for mock failure terminal state
     await waitFor(
       () => {
-        expect(screen.getByText('整理失败')).toBeInTheDocument();
+        expect(screen.getByText('没能完成')).toBeInTheDocument();
       },
       { timeout: 7000 },
     );
@@ -312,7 +314,7 @@ describe('Platform AI organization & UI states', () => {
 
     await waitFor(
       () => {
-        expect(screen.getByText('本次整理没有推荐已有项目。')).toBeInTheDocument();
+        expect(screen.getByText('这次整理没有推荐已有项目。')).toBeInTheDocument();
       },
       { timeout: 7000 },
     );
@@ -346,15 +348,15 @@ describe('Platform AI organization & UI states', () => {
     );
 
     renderApp([`/collections/${col.id}`], adapter);
-    await screen.findByText('未配置模型服务');
-    await screen.findByText(/尚未配置模型服务凭证/);
+    await screen.findByText('暂不可用');
+    await screen.findByText(/AI 整理暂时不可用，原文已保存/);
 
     // User can still toggle per-item exclusion cleanly inside collapsed management drawer
     await user.click(screen.getByText('更多管理与整理详情'));
     await user.click(screen.getByRole('button', { name: '不参与 AI 整理' }));
-    await screen.findByText('已排除 AI');
+    await screen.findByText('未整理');
     await user.click(screen.getByRole('button', { name: '允许 AI 整理' }));
-    await screen.findByText('未配置模型服务');
+    await screen.findByText('暂不可用');
   });
 
   it('never falls back to detail polling on SSE disconnect, deduplicates prompts, only prompts on has_suggestion=true, and syncs once on ready/resume', async () => {
@@ -494,8 +496,8 @@ describe('Platform AI organization & UI states', () => {
     }
     await userEvent.click(region.getByText('更多管理与整理详情'));
     expect(region.getByText('桥面宽度记录')).toBeVisible();
-    expect(region.getByText('已保留摘要，未通过校验的内容已跳过。')).toBeVisible();
-    expect(region.getByText('标签依据未通过校验')).toBeVisible();
+    expect(region.getByText('已保留摘要，其余内容这次没有生成。')).toBeVisible();
+    expect(region.getByText('· 标签：这次没有找到可靠的依据')).toBeVisible();
     expect(region.queryByRole('button', { name: /重试|重新整理|按网页内容归类|按已有线索归类/ })).toBeNull();
     expect(apply).not.toHaveBeenCalled();
   });
@@ -519,11 +521,11 @@ describe('Platform AI organization & UI states', () => {
     });
     renderApp(['/collections/' + col.id], api);
     const region = within(await screen.findByRole('region', { name: '归类结果' }));
-    expect(region.getByText('已保留摘要，未通过校验的内容已跳过。')).toBeVisible();
+    expect(region.getByText('已保留摘要，其余内容这次没有生成。')).toBeVisible();
     expect(region.getByText('仍待归类')).toBeVisible();
     await userEvent.click(region.getByText('更多管理与整理详情'));
     expect(region.getByText('第二个展柜的藏书数量为四本。')).toBeVisible();
-    expect(region.getByText('项目归类依据不足')).toBeVisible();
+    expect(region.getByText('· 项目：这次没有找到可靠的依据')).toBeVisible();
     expect(region.queryByRole('button', { name: /重试|重新整理|按网页内容归类/ })).toBeNull();
     expect(screen.getByText('第二个展柜有四本旧书。')).toBeVisible();
   });
@@ -540,7 +542,7 @@ describe('Platform AI organization & UI states', () => {
     renderApp(['/collections'], api);
     const card = within(await screen.findByRole('article', { name: col.display_title }));
     expect(card.getByRole('link', { name: project.name })).toBeVisible();
-    expect(card.getByRole('link', { name: '上次自动整理失败' })).toHaveAttribute('href', '/collections/' + col.id);
+    expect(card.getByRole('link', { name: '上次整理没能完成' })).toHaveAttribute('href', '/collections/' + col.id);
   });
 
   it('refreshes a previously empty project when an image is automatically filed there', async () => {
@@ -853,7 +855,8 @@ describe('organization display helpers', () => {
     });
     expect(failed.kind).toBe('failed');
     expect(failed.triggerLabel).toBe('重试整理');
-    expect(failed.description).toContain('未通过校验');
+    expect(failed.description).toBe('这次没有整理出结果，原文已保存。');
+    expect(failed.reasonDetail).toBe('这次生成的结果无法使用。');
     expect(failed.description).not.toMatch(/http|stack|openai|deepseek/i);
 
     for (const code of [
@@ -875,7 +878,7 @@ describe('organization display helpers', () => {
 
     const timedOut = classifyOrganizationDisplay({ organization: { ...baseOrg, status: 'failed', error_code: 'image_material_timeout' },
       aiEnabled: true, aiExcluded: false, projects: [] });
-    expect(timedOut.description).toContain('等待图片识别超时，本次整理未使用图片材料');
+    expect(timedOut.reasonDetail).toContain('等图片识别太久，这次没有用上图片内容');
     expect(timedOut.canTrigger).toBe(true);
     expect(timedOut.noProjectSuggestion).toBe(false);
 
@@ -892,7 +895,7 @@ describe('organization display helpers', () => {
       projects: [],
     });
     expect(partialProjectChanged.kind).toBe('partial');
-    expect(partialProjectChanged.description).toBe('项目已更新，本次项目建议未应用，可重新整理');
+    expect(partialProjectChanged.description).toBe('项目有变动，这次的项目建议没有使用，可以重新整理。');
     expect(partialProjectChanged.noProjectSuggestion).toBe(false);
     expect(partialProjectChanged.triggerLabel).toBe('重新整理');
 
@@ -902,7 +905,7 @@ describe('organization display helpers', () => {
       aiExcluded: false,
       projects: [],
     });
-    expect(noTopic.description).toContain('已保留整理结果');
+    expect(noTopic.description).toBe('已保留标题和摘要，项目没有确定，可以手动选择。');
     expect(noTopic.noProjectSuggestion).toBe(false);
 
     const partialUsageUncertain = classifyOrganizationDisplay({
@@ -925,7 +928,7 @@ describe('organization display helpers', () => {
     });
     expect(partialUsageUncertain.kind).toBe('partial');
     expect(partialUsageUncertain.canTrigger).toBe(false);
-    expect(partialUsageUncertain.description).toContain('无需重复重整');
+    expect(partialUsageUncertain.description).toContain('不用重复整理');
 
     for (const code of ['queue_expired', 'attempts_exhausted', 'provider_request_rejected']) {
       const res = classifyOrganizationDisplay({
@@ -1741,7 +1744,7 @@ describe('organization display helpers', () => {
     // 1. Settled legacy invalid_model_output with recovery available: single explicit CTA, zero drawer generic retry, no truncation claim on legacy error
     const view1 = renderApp([`/collections/${baseCol.id}`], adapter);
     const region1 = await screen.findByRole('region', { name: '归类结果' });
-    expect(within(region1).getByText(/上次网页归类已产生计费记录并保留/)).toBeInTheDocument();
+    expect(within(region1).getByText(/上次网页归类已经用过一次 AI 额度/)).toBeInTheDocument();
     expect(within(region1).queryByText(/截断/)).not.toBeInTheDocument();
     expect(within(region1).getByRole('button', { name: '重试网页归类' })).toBeInTheDocument();
     await user.click(within(region1).getByText('更多管理与整理详情'));
@@ -1751,7 +1754,7 @@ describe('organization display helpers', () => {
     // Open explicit confirmation panel -> unknown network error -> resend with EXACT same Idempotency-Key
     await user.click(within(region1).getByRole('button', { name: '重试网页归类' }));
     const confirmRegion1 = within(region1).getByRole('region', { name: '确认重试网页归类' });
-    expect(within(confirmRegion1).getByText(/发送时会再次使用 AI 额度/)).toBeInTheDocument();
+    expect(within(confirmRegion1).getByText(/会再用一次 AI 额度/)).toBeInTheDocument();
 
     recoverSpy.mockRejectedValueOnce(new Error('网络断开'));
     await user.click(within(confirmRegion1).getByRole('button', { name: '确认重新归类' }));
@@ -1860,8 +1863,10 @@ describe('organization display helpers', () => {
     };
     renderApp([`/collections/${baseCol.id}`], adapter);
     const region2 = await screen.findByRole('region', { name: '归类结果' });
-    expect(within(region2).getByText('模型未完成整理')).toBeInTheDocument();
-    expect(within(region2).getByText(/模型达到本次输出上限/)).toBeInTheDocument();
+    expect(within(region2).getByText('没能完成')).toBeInTheDocument();
+    expect(within(region2).getByText('这次没有整理出结果，原文已保存。')).toBeInTheDocument();
+    await userEvent.click(within(region2).getByText('更多管理与整理详情'));
+    expect(within(region2).getByText('上次整理没能完成。内容太长，这次没能生成完整的结果。')).toBeVisible();
     expect(within(region2).getByRole('button', { name: '重试网页归类' })).toBeInTheDocument();
   });
 
