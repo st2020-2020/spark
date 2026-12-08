@@ -512,7 +512,7 @@ export function CollectionCard({
         )}
 
         {collection.organization_status === 'partial' && (
-          <span className="sp-pill">整理部分完成</span>
+          <span className="sp-pill">{organizationStatusLabel('partial')}</span>
         )}
         {showOrgStatus &&
           (collection.organization_status === 'failed' ||
@@ -527,7 +527,7 @@ export function CollectionCard({
               }`}
             >
               {collection.organization_status === 'failed' && effectiveProjects.length > 0
-                ? '上次自动整理失败'
+                ? '上次整理没能完成'
                 : organizationStatusLabel(collection.organization_status)}
             </CollectionLink>
           ) : (

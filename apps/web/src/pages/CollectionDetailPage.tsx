@@ -79,7 +79,6 @@ import {
   classifyOrganizationDisplay,
   getExpectedProjectSuggestion,
   isOrganizationActiveStatus,
-  organizationErrorMessage,
   hasDiscardedOrganizationFields,
   retainedOrganizationDescription,
   generationStageReason,
@@ -1077,7 +1076,7 @@ export function CollectionDetailView({
       pushToast({
         message: updated.ai_excluded
           ? '已将该条排除在 AI 整理之外'
-          : '已允许该条参与 AI 整理（可点击重新整理立即处理）',
+          : '已允许这条参与 AI 整理',
       });
     },
     onError: (err) => setOrgActionError(getFriendlyErrorMessage(err)),
@@ -2293,8 +2292,8 @@ export function CollectionDetailView({
                 <p className="sp-help">
                   {collection.organization.status === 'blocked' &&
                   collection.organization.error_code === 'quota_exceeded'
-                    ? '上次恢复任务在发送给模型前因额度不足暂停，尚未产生新的模型调用；确认后会使用当前任务重新排队，发送时会再次使用 AI 额度。'
-                    : '上次网页归类已产生计费记录并保留。确认后将按以下已保存网页材料重新发起一次归类，发送时会再次使用 AI 额度。'}
+                    ? '上次重试因为今天的 AI 额度用完而暂停，还没有用掉额度。确认后会重新排队，发送时会使用 AI 额度。'
+                    : '上次网页归类已经用过一次 AI 额度。确认后会用下面这些已保存的网页内容再归类一次，会再用一次 AI 额度。'}
                 </p>
                 <p className="sp-help sp-break-anywhere">
                   标题：{collection.manual_title?.trim() || '（无）'}
@@ -2532,12 +2531,9 @@ export function CollectionDetailView({
                     </div>
                   )}
 
-                  {collection.organization.status === 'failed' && hasAnyProjectResult && (
-                    <p className="sp-help">
-                      上次自动整理失败
-                      {collection.organization.error_code === 'invalid_model_output' &&
-                        '。' + organizationErrorMessage('invalid_model_output', collection.organization.stages)}
-                    </p>
+                  {/* The status line says only that it did not finish; the plain-language cause lives here. */}
+                  {orgDisplay.reasonDetail && (
+                    <p className="sp-help">上次整理没能完成。{orgDisplay.reasonDetail}</p>
                   )}
                   {collection.organization.stages.length > 0 && (
                     <div className="sp-org-stages" aria-label="整理阶段进度">
@@ -2549,7 +2545,7 @@ export function CollectionDetailView({
                           <span>{stageNameLabel(stage.name)}</span>
                           <span>· {stageStatusLabel(stage.status)}</span>
                           {stage.attempts > 1 && <span>({stage.attempts}次)</span>}
-                          {generationStageReason(stage)}
+                          {generationStageReason(stage) && <span>· {generationStageReason(stage)}</span>}
                         </span>
                       ))}
                     </div>

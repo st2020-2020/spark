@@ -42,11 +42,18 @@ export interface OrganizationDisplayModel {
   pillTone: 'default' | 'green' | 'warning' | 'danger';
   description: string;
   canTrigger: boolean;
-  triggerLabel: '重试整理' | '重新整理';
+  /** 开始整理: never organized; 重试整理: the last run brought nothing back; 重新整理: there is a result. */
+  triggerLabel: '开始整理' | '重试整理' | '重新整理';
   noProjectSuggestion: boolean;
+  /** Why the last run failed, in plain words, for the collapsed 「整理详情」. */
+  reasonDetail?: string;
 }
 
-const backgroundOrganizationHint = '可以离开，稍后回到这条笔记查看结果。';
+// Interface wording follows the 「整理状态」 entry in CONTEXT.md: the label says how things
+// stand, the description gives the result and one next step, and internal causes (model,
+// validation, billing, candidates) only show up, reworded, in the collapsed details.
+const backgroundOrganizationHint = '可以先离开，稍后回来看结果。';
+const ORIGINAL_SAVED = '原文已保存。';
 
 export function isOrganizationActiveStatus(status?: Organization['status']): boolean {
   return status === 'queued' || status === 'running';
@@ -69,9 +76,9 @@ export function stageStatusLabel(status: Stage['status']): string {
     running: '进行中',
     succeeded: '已完成',
     partial: '部分完成',
-    failed: '失败',
+    failed: '没能完成',
     skipped: '已跳过',
-    blocked: '额度受限',
+    blocked: '额度已用完',
   };
   return labels[status] ?? status;
 }
@@ -81,7 +88,7 @@ export function retainedOrganizationDescription(organization: Organization): str
     organization.generated_title?.trim() && '标题',
     organization.summary?.trim() && '摘要',
   ].filter(Boolean).join('和');
-  return `已保留${fields || '通过校验的整理结果'}，未通过校验的内容已跳过。`;
+  return `已保留${fields || '部分整理结果'}，其余内容这次没有生成。`;
 }
 
 export function hasDiscardedOrganizationFields(organization: Organization): boolean {
@@ -92,65 +99,53 @@ export function hasDiscardedOrganizationFields(organization: Organization): bool
 
 export function generationStageReason(stage: Stage): string | undefined {
   if (stage.name !== 'generate') return;
+  // Several codes read the same to the user; the raw codes stay in the admin console.
   switch (stage.error_code) {
     case 'organization_invalid_provider_response':
-      return '模型响应格式无效';
     case 'organization_invalid_json':
-      return '模型返回的结果格式无效';
     case 'organization_unexpected_field':
-      return '返回字段不符合预期';
-    case 'organization_invalid_tag_list':
-      return '标签列表格式无效';
-    case 'organization_invalid_tag_candidate':
-      return '标签候选未通过校验';
-    case 'organization_unsupported_tag':
-      return '标签候选不符合本次整理要求';
-    case 'organization_duplicate_tag':
-      return '标签候选重复';
-    case 'organization_invalid_project_list':
-      return '项目列表格式无效';
-    case 'organization_ambiguous_filing':
-      return '项目归属不明确';
-    case 'organization_invalid_project_candidate':
-      return '项目候选未通过校验';
-    case 'organization_project_not_offered':
-      return '建议的项目不在本次候选范围内';
-    case 'organization_invalid_project_evidence':
-      return '项目归类依据不足';
-    case 'organization_invalid_topic_candidate':
-      return '主题项目候选未通过校验';
-    case 'organization_invalid_topic_evidence':
-      return '主题项目依据不足';
-    case 'model_output_truncated':
-      return '已达到模型输出上限';
     case 'web_archive_invalid_provider_response':
     case 'web_archive_invalid_json':
     case 'web_archive_unexpected_field':
-      return '返回内容的格式未通过校验';
-    case 'organization_invalid_title':
-    case 'web_archive_invalid_title':
-      return '标题未通过校验';
-    case 'organization_invalid_summary':
-    case 'web_archive_invalid_summary':
-      return '摘要未通过校验';
-    case 'web_archive_invalid_candidate_lists':
-      return '候选列表格式未通过校验';
+      return '结果：这次返回的内容无法使用';
+    case 'organization_invalid_tag_list':
+    case 'organization_invalid_tag_candidate':
+    case 'organization_unsupported_tag':
+    case 'organization_duplicate_tag':
     case 'web_archive_invalid_tag_list':
     case 'web_archive_invalid_tag_candidate':
     case 'web_archive_unsupported_tag':
     case 'web_archive_duplicate_tag':
-      return '标签候选未通过校验';
+      return '标签：这次没有生成可用的标签';
     case 'organization_invalid_tag_evidence':
     case 'web_archive_invalid_tag_evidence':
-      return '标签依据未通过校验';
-    case 'web_archive_invalid_project_evidence':
-    case 'web_archive_invalid_topic_evidence':
-      return '项目归类依据不足';
+      return '标签：这次没有找到可靠的依据';
+    case 'organization_invalid_project_list':
+    case 'organization_ambiguous_filing':
+    case 'organization_invalid_project_candidate':
+    case 'organization_project_not_offered':
     case 'web_archive_ambiguous_filing':
     case 'web_archive_invalid_project_candidate':
     case 'web_archive_project_not_offered':
+      return '项目：这次没能确定归入哪个项目';
+    case 'organization_invalid_project_evidence':
+    case 'web_archive_invalid_project_evidence':
+      return '项目：这次没有找到可靠的依据';
+    case 'organization_invalid_topic_candidate':
+    case 'organization_invalid_topic_evidence':
     case 'web_archive_invalid_topic_candidate':
-      return '项目候选未通过校验';
+    case 'web_archive_invalid_topic_evidence':
+      return '新项目：这次没能确定合适的项目名称';
+    case 'model_output_truncated':
+      return '长度：内容太长，结果没有生成完整';
+    case 'organization_invalid_title':
+    case 'web_archive_invalid_title':
+      return '标题：这次没有生成可用的标题';
+    case 'organization_invalid_summary':
+    case 'web_archive_invalid_summary':
+      return '摘要：这次没有生成可用的摘要';
+    case 'web_archive_invalid_candidate_lists':
+      return '标签和项目：这次没有生成可用的结果';
     default:
       return undefined;
   }
@@ -188,59 +183,58 @@ export function evidenceSourceLabel(sourceId: string, attachments?: Collection['
 }
 
 export function organizationErrorMessage(errorCode?: string, stages?: Stage[]): string {
+  // Reasons only: the status description already says the original is saved.
   switch (errorCode) {
     case 'integration_not_configured':
     case 'test_adapter_no_model':
-      return '当前平台环境尚未配置模型服务凭证，已完整保存你的原文，手动归类与搜索仍可正常使用。';
+      return 'AI 整理暂时不可用，原文已保存，手动归类和搜索不受影响。';
     case 'ai_disabled':
-      return '当前账号未开启 AI 自动整理，原有内容与手动归类不受影响。';
+      return 'AI 整理未开启，手动归类和搜索不受影响。';
     case 'ai_excluded':
-      return '你已设置该条收藏不参与 AI 整理。';
+      return '你设置了这条不参与 AI 整理。';
     case 'quota_exceeded':
-      return '今日 AI 整理额度不足，已暂停后台处理；收藏原文已安全保留，额度恢复后可重试。';
+      return '今天的 AI 额度已用完，明天会恢复。' + ORIGINAL_SAVED;
     case 'insufficient_material':
     case 'empty_input':
     case 'no_text_material':
-      return '本次没有可用的整理材料。可补充正文或用途说明后重新整理。';
+      return '内容太少，补充几句或写下用途后再整理。';
     case 'rate_limited':
     case 'provider_rate_limited':
-      return '当前模型请求较繁忙，原文已安全保存，请稍后重试整理。';
+      return 'AI 服务这会儿比较忙，稍后再试。';
     case 'provider_timeout':
     case 'timeout':
-      return '模型整理响应超时，原文已完整保留，可点击重试整理。';
+      return 'AI 服务响应太慢，这次没有等到结果。';
     case 'provider_auth_failed':
-      return '平台模型授权状态异常，原文已完整保留，请稍后重试或继续手动归类。';
+      return 'AI 服务暂时连不上，稍后再试，也可以手动归类。';
     case 'provider_unavailable':
     case 'upstream_unavailable':
     case 'upstream_error':
-      return '平台模型服务暂时不可用，原文已安全保存，请稍后重试整理。';
+      return 'AI 服务暂时不可用，稍后再试。';
     case 'invalid_model_output':
     case 'invalid_output':
     case 'schema_validation_failed': {
       const generate = stages?.find(stage => stage.name === 'generate');
       const reason = generate && generationStageReason(generate);
-      return reason
-        ? `${reason}，本次整理结果未应用。笔记原文已完整保留。`
-        : '本次整理结果未通过校验，现有记录无法确定具体原因。笔记原文已完整保留。';
+      return reason ? `${reason}。` : '这次生成的结果无法使用。';
     }
     case 'model_output_truncated':
-      return '模型达到本次输出上限，未能生成完整的整理结果。笔记原文已完整保留。';
+      return '内容太长，这次没能生成完整的结果。';
     case 'usage_uncertain':
-      return '本次整理计费确认超时，原文已安全保存，当前用量待核对。';
+      return '这次整理的结果还在确认，稍后会自动更新，不用重复整理。';
     case 'image_material_timeout':
-      return '等待图片识别超时，本次整理未使用图片材料。识别完成后可重新整理。';
+      return '等图片识别太久，这次没有用上图片内容。识别完成后可以重新整理。';
     case 'queue_expired':
-      return '整理排队超时未执行，原文已完整保存，可点击重试整理。';
+      return '排队太久没有开始，可以重试。';
     case 'attempts_exhausted':
-      return '多次尝试整理仍未成功，原文已安全保存，请稍后重试或继续手动归类。';
+      return '试了几次都没有成功，稍后再试，也可以手动归类。';
     case 'provider_request_rejected':
-      return '当前内容暂未通过平台模型服务请求校验，原文已完整保留，可调整描述后重试或手动归类。';
+      return 'AI 服务没有接受这条内容，可以改写后重试，或手动归类。';
     case 'project_changed':
-      return '项目已更新，本次项目建议未应用，可重新整理';
+      return '项目有变动，这次的项目建议没有使用，可以重新整理。';
     case 'content_superseded':
-      return '收藏内容已更新为新版本，正在或等待按最新内容整理。';
+      return '笔记改过了，会按最新内容整理。';
     default:
-      return '本次自动整理未能完成，原文与已确认的项目关联均未受影响，可点击重试整理。';
+      return '这次没有整理出结果，已确认的项目不受影响。';
   }
 }
 
@@ -269,11 +263,11 @@ export function classifyOrganizationDisplay(params: {
   if (aiExcluded) {
     return {
       kind: 'excluded',
-      badgeLabel: '已排除 AI',
+      badgeLabel: '未整理',
       pillTone: 'default',
-      description: '你已设置本条收藏不参与平台 AI 整理，内容不会发送给模型服务。',
+      description: '你设置了这条不参与 AI 整理，内容不会发给 AI 服务。',
       canTrigger: false,
-      triggerLabel: '重新整理',
+      triggerLabel: '开始整理',
       noProjectSuggestion: false,
     };
   }
@@ -281,14 +275,12 @@ export function classifyOrganizationDisplay(params: {
   if (organization.status === 'queued' || organization.status === 'running') {
     return {
       kind: 'active',
-      badgeLabel: organization.image_material_status === 'waiting' ? '等待图片识别' : '整理中',
+      badgeLabel: '整理中',
       pillTone: 'default',
       description:
         organization.image_material_status === 'waiting'
-          ? '正在等待图片识别结果。' + backgroundOrganizationHint
-          : organization.status === 'queued'
-            ? '笔记已加入后台整理队列。' + backgroundOrganizationHint
-            : '正在后台整理这条笔记。' + backgroundOrganizationHint,
+          ? '正在等图片识别完成，' + backgroundOrganizationHint
+          : '正在整理，' + backgroundOrganizationHint,
       canTrigger: false,
       triggerLabel: '重新整理',
       noProjectSuggestion: false,
@@ -298,7 +290,7 @@ export function classifyOrganizationDisplay(params: {
   if (errCode === 'integration_not_configured' || errCode === 'test_adapter_no_model') {
     return {
       kind: 'unconfigured',
-      badgeLabel: '未配置模型服务',
+      badgeLabel: '暂不可用',
       pillTone: 'default',
       description: organizationErrorMessage(errCode),
       canTrigger: aiEnabled,
@@ -310,11 +302,11 @@ export function classifyOrganizationDisplay(params: {
   if (errCode === 'usage_uncertain' && (organization.status === 'failed' || organization.status === 'blocked')) {
     return {
       kind: organization.status === 'blocked' ? 'quota_exceeded' : 'failed',
-      badgeLabel: organization.status === 'blocked' ? '额度待核对' : '用量待核对',
-      pillTone: 'warning',
+      badgeLabel: '稍后更新',
+      pillTone: 'default',
       description: organizationErrorMessage('usage_uncertain'),
       canTrigger: false,
-      triggerLabel: '重新整理',
+      triggerLabel: '重试整理',
       noProjectSuggestion: false,
     };
   }
@@ -322,7 +314,7 @@ export function classifyOrganizationDisplay(params: {
   if (organization.status === 'blocked' || errCode === 'quota_exceeded') {
     return {
       kind: 'quota_exceeded',
-      badgeLabel: '额度不足暂停',
+      badgeLabel: '额度已用完',
       pillTone: 'warning',
       description: organizationErrorMessage('quota_exceeded'),
       canTrigger: aiEnabled && !isWebArchiveLedgerBlocked && !hasRecoveryAction,
@@ -334,11 +326,11 @@ export function classifyOrganizationDisplay(params: {
   if (!aiEnabled) {
     return {
       kind: 'disabled',
-      badgeLabel: '未开启 AI',
+      badgeLabel: '未整理',
       pillTone: 'default',
-      description: '当前账号未开启 AI 自动整理，原有内容与手动归类不受影响。',
+      description: organizationErrorMessage('ai_disabled'),
       canTrigger: false,
-      triggerLabel: '重新整理',
+      triggerLabel: '开始整理',
       noProjectSuggestion: false,
     };
   }
@@ -346,11 +338,11 @@ export function classifyOrganizationDisplay(params: {
   if (errCode === 'web_archive_consent_required') {
     return {
       kind: 'unconfigured',
-      badgeLabel: '待更新授权',
+      badgeLabel: '需要授权',
       pillTone: 'warning',
-      description: '网页收藏自动归类需要更新 AI 整理授权（需包含标题、纯文本选文与用途披露），原文已完整保留。',
+      description: '网页收藏的自动归类需要先更新授权。' + ORIGINAL_SAVED,
       canTrigger: false,
-      triggerLabel: '重新整理',
+      triggerLabel: '开始整理',
       noProjectSuggestion: false,
     };
   }
@@ -358,14 +350,14 @@ export function classifyOrganizationDisplay(params: {
   if (errCode === 'ai_excluded' || errCode === 'ai_disabled') {
     return {
       kind: 'unconfigured',
-      badgeLabel: '尚未整理',
+      badgeLabel: '未整理',
       pillTone: 'default',
       description:
         errCode === 'ai_excluded'
-          ? '已允许本条参与 AI 整理，可点击「重新整理」按最新内容加入整理队列。'
-          : '该条保存时尚未开启 AI 整理，可点击「重新整理」按最新内容加入整理队列。',
+          ? '这条之前设置了不参与 AI 整理，现在已允许，可以开始整理。'
+          : '保存时还没开启 AI 整理，现在可以开始整理。',
       canTrigger: true,
-      triggerLabel: '重新整理',
+      triggerLabel: '开始整理',
       noProjectSuggestion: false,
     };
   }
@@ -377,7 +369,7 @@ export function classifyOrganizationDisplay(params: {
   ) {
     return {
       kind: 'insufficient_material',
-      badgeLabel: '待补充材料',
+      badgeLabel: '内容太少',
       pillTone: 'default',
       description: organizationErrorMessage(errCode),
       canTrigger: true,
@@ -389,21 +381,22 @@ export function classifyOrganizationDisplay(params: {
   if (organization.status === 'failed') {
     return {
       kind: 'failed',
-      badgeLabel: '整理失败',
+      badgeLabel: '没能完成',
       pillTone: 'danger',
-      description: organizationErrorMessage(errCode, organization.stages),
+      description: '这次没有整理出结果，' + ORIGINAL_SAVED,
       canTrigger: !isWebArchiveLedgerBlocked && !hasRecoveryAction,
       triggerLabel: '重试整理',
       noProjectSuggestion: false,
+      reasonDetail: organizationErrorMessage(errCode, organization.stages),
     };
   }
 
   if (organization.status === 'superseded') {
     return {
       kind: 'superseded',
-      badgeLabel: '等待新版本整理',
+      badgeLabel: '内容已更新',
       pillTone: 'default',
-      description: '内容已更新，旧版本整理结果已失效，可基于当前最新版本重新整理。',
+      description: '笔记改过了，旧的整理结果不再适用。',
       canTrigger: true,
       triggerLabel: '重新整理',
       noProjectSuggestion: false,
@@ -428,8 +421,8 @@ export function classifyOrganizationDisplay(params: {
         badgeLabel: '部分完成',
         pillTone: 'warning',
         description: errCode === 'project_changed'
-          ? '项目已更新，本次项目建议未应用，可重新整理'
-          : '已保留整理结果。本次未能确定合适的项目名称，你可以手动选择项目。',
+          ? organizationErrorMessage('project_changed')
+          : '已保留标题和摘要，项目没有确定，可以手动选择。',
         canTrigger: !isWebArchiveLedgerBlocked && !hasRecoveryAction,
         triggerLabel: '重新整理',
         noProjectSuggestion: false,
@@ -441,8 +434,8 @@ export function classifyOrganizationDisplay(params: {
         badgeLabel: '部分完成',
         pillTone: 'warning',
         description: hasSuggestedOrEffective
-          ? '已生成并保留有效标题、摘要与项目建议；本次用量待核对，无需重复重整。'
-          : '已生成并保留有效标题与摘要（暂无匹配项目建议）；本次用量待核对，无需重复重整。',
+          ? '已保留标题、摘要和项目建议，结果还在确认，稍后会自动更新，不用重复整理。'
+          : '已保留标题和摘要，没有匹配的项目；结果还在确认，稍后会自动更新，不用重复整理。',
         canTrigger: false,
         triggerLabel: '重新整理',
         noProjectSuggestion: !hasSuggestedOrEffective,
@@ -452,9 +445,9 @@ export function classifyOrganizationDisplay(params: {
       kind: 'partial',
       badgeLabel: '部分完成',
       pillTone: 'warning',
-      description: '部分整理阶段未完成。可查看各阶段的状态，或重新整理。',
+      description: '有一部分没有整理完，可以在整理详情里查看，或重新整理。',
       canTrigger: !isWebArchiveLedgerBlocked && !hasRecoveryAction,
-      triggerLabel: '重试整理',
+      triggerLabel: '重新整理',
       noProjectSuggestion: false,
     };
   }
@@ -465,28 +458,28 @@ export function classifyOrganizationDisplay(params: {
     if (!filed && webArchive === 'consent_required') {
       return {
         kind: 'unconfigured',
-        badgeLabel: '待更新授权',
+        badgeLabel: '需要授权',
         pillTone: 'warning',
-        description: '本次未执行网页收藏自动归档：需先更新 AI 整理授权。你仍可手动选择项目，或授权后点击「按网页内容归类」。',
+        description: '网页收藏的自动归类需要先更新授权，也可以手动选择项目。',
         canTrigger: false,
         triggerLabel: '重新整理',
         noProjectSuggestion: !hasSuggestedOrEffective,
       };
     }
     const archive = filed && (webArchive || organization.image_archive_status);
-    const filedDescription = archive === 'created' ? '已新建主题项目并自动归入。可在关联项目中更改归属。'
-      : archive === 'linked' ? '已自动归入已有项目。可在关联项目中更改归属。' : undefined;
+    const filedDescription = archive === 'created' ? '已新建主题项目并自动归入，可以在关联项目里更改。'
+      : archive === 'linked' ? '已自动归入已有项目，可以在关联项目里更改。' : undefined;
     const noMatchDesc = webArchive === 'no_match' && !hasSuggestedOrEffective
-      ? '已完成网页收藏分析，证据不足以自动匹配或创建项目；你仍可补充标题/用途或手动选择项目。'
+      ? '没有找到合适的项目，可以补充标题或用途，或手动选择项目。'
       : undefined;
     return {
       kind: 'succeeded',
       badgeLabel: '已整理',
       pillTone: 'green',
       description: filedDescription ?? noMatchDesc ?? (projects.some(p => p.decision === 'suggested')
-        ? '有项目建议待确认，可查看引文后加入项目或忽略。'
-        : projects.length ? '本次整理已完成，当前没有待确认的项目建议。'
-        : '已完成整理，暂无匹配的项目建议；你仍可手动将本条加入项目。'),
+        ? '有项目建议待确认，看过引文后可以加入项目或忽略。'
+        : projects.length ? '整理完成，没有待确认的项目建议。'
+        : '整理完成，没有匹配的项目，可以手动加入项目。'),
       canTrigger: !webArchiveSettled && !isWebArchiveLedgerBlocked && !hasRecoveryAction,
       triggerLabel: '重新整理',
       noProjectSuggestion: !hasSuggestedOrEffective,
@@ -496,14 +489,11 @@ export function classifyOrganizationDisplay(params: {
   // status === 'skipped' while aiEnabled === true and not excluded
   return {
     kind: 'unconfigured',
-    badgeLabel: '尚未整理',
+    badgeLabel: '未整理',
     pillTone: 'default',
-    description:
-      errCode
-        ? organizationErrorMessage(errCode)
-        : '该条保存时尚未执行自动整理，可点击「重新整理」按最新内容加入队列。',
+    description: errCode ? organizationErrorMessage(errCode) : '保存时还没有整理，可以开始整理。',
     canTrigger: !isWebArchiveLedgerBlocked && !hasRecoveryAction,
-    triggerLabel: '重新整理',
+    triggerLabel: '开始整理',
     noProjectSuggestion: false,
   };
 }
@@ -632,13 +622,13 @@ export function classifyCollectionFiling(params: {
     const archiveOutcome = webArchiveStatus || imageArchive;
     let reason = '';
     if (isActive) {
-      reason = '已归入项目，后台仍在整理。' + backgroundOrganizationHint;
+      reason = '已归入项目，后台还在整理，' + backgroundOrganizationHint;
     } else if (hasAuto && archiveOutcome === 'created') {
       reason = '已新建主题项目并自动归入。';
     } else if (hasAuto && archiveOutcome === 'linked') {
       reason = '已自动归入已有项目。';
     } else if (hasAuto) {
-      reason = '已自动归入对应项目，无需额外确认。';
+      reason = '已自动归入对应项目，不需要确认。';
     }
     return {
       outcome: 'filed',
@@ -655,15 +645,10 @@ export function classifyCollectionFiling(params: {
   }
 
   if (isActive || backfillState === 'applying') {
-    const headline =
-      backfillState === 'applying'
-        ? '正在按已有线索自动归类'
-        : imageMaterial === 'waiting'
-          ? '等待图片识别'
-          : '整理中';
+    const headline = backfillState === 'applying' ? '正在按已有线索归类' : orgDisplay.badgeLabel;
     const reason =
       backfillState === 'applying'
-        ? '正在复用已有具体标签与原文线索匹配或创建项目，不消耗模型额度。'
+        ? '正在用已有的标签和原文线索匹配或创建项目，不用 AI 额度。'
         : orgDisplay.description;
     return {
       outcome: 'organizing',
@@ -684,7 +669,7 @@ export function classifyCollectionFiling(params: {
       badgeLabel: '仍待归类',
       pillTone: 'spark',
       headline: '有 AI 推荐项目待确认',
-      reason: '确认「加入项目」后即可归入对应项目。',
+      reason: '点「加入项目」即可归入。',
       effectiveProjects,
       suggestedProjects,
       rejectedProjects,
@@ -716,8 +701,8 @@ export function classifyCollectionFiling(params: {
       outcome: 'pending_action',
       badgeLabel: '仍待归类',
       pillTone: 'default',
-      headline: '整理部分完成',
-      reason: '你仍可手动归入项目。',
+      headline: orgDisplay.badgeLabel,
+      reason: '可以手动归入项目。',
       effectiveProjects,
       suggestedProjects,
       rejectedProjects,
@@ -730,8 +715,8 @@ export function classifyCollectionFiling(params: {
       outcome: 'pending_action',
       badgeLabel: '仍待归类',
       pillTone: 'danger',
-      headline: '自动补归类未完成',
-      reason: '应用已有分析结果时遇到网络异常，已保留原请求，重试不会额外调用模型。',
+      headline: '没能按已有线索归类',
+      reason: '网络出了问题，已保留原请求，重试不会用 AI 额度。',
       effectiveProjects,
       suggestedProjects,
       rejectedProjects,
@@ -745,8 +730,8 @@ export function classifyCollectionFiling(params: {
         outcome: 'pending_action',
         badgeLabel: '仍待归类',
         pillTone: 'warning',
-        headline: '待开启 AI 整理授权',
-        reason: '已有可复用的网页分析线索，开启 AI 整理后即可自动归入项目。',
+        headline: '需要开启 AI 整理',
+        reason: '已有可以复用的网页线索，开启 AI 整理后就能自动归入项目。',
         effectiveProjects,
         suggestedProjects,
         rejectedProjects,
@@ -758,8 +743,8 @@ export function classifyCollectionFiling(params: {
         outcome: 'pending_action',
         badgeLabel: '仍待归类',
         pillTone: 'warning',
-        headline: '待更新整理授权',
-        reason: '已有可复用的网页分析线索，更新整理授权后即可自动归入项目。',
+        headline: '需要授权',
+        reason: '已有可以复用的网页线索，更新授权后就能自动归入项目。',
         effectiveProjects,
         suggestedProjects,
         rejectedProjects,
@@ -772,7 +757,7 @@ export function classifyCollectionFiling(params: {
         badgeLabel: '仍待归类',
         pillTone: 'default',
         headline: '可按已有线索归入项目',
-        reason: '已有可复用的具体标签与原文线索，可一键匹配或创建项目（不额外消耗模型额度）。',
+        reason: '已有可以复用的标签和原文线索，可以一键匹配或创建项目，不额外用 AI 额度。',
         effectiveProjects,
         suggestedProjects,
         rejectedProjects,
@@ -786,8 +771,8 @@ export function classifyCollectionFiling(params: {
       outcome: 'pending_action',
       badgeLabel: '仍待归类',
       pillTone: 'default',
-      headline: '已排除 AI',
-      reason: '你已设置本条收藏不参与 AI 自动整理，可在更多管理中手动选择项目或重新允许整理。',
+      headline: orgDisplay.badgeLabel,
+      reason: '你设置了这条不参与 AI 整理，可以在下方手动选择项目，或重新允许整理。',
       effectiveProjects,
       suggestedProjects,
       rejectedProjects,
@@ -800,8 +785,8 @@ export function classifyCollectionFiling(params: {
       outcome: 'pending_action',
       badgeLabel: '仍待归类',
       pillTone: 'default',
-      headline: '未开启 AI 自动整理',
-      reason: '当前账号未开启 AI 自动整理，原有内容与手动归类不受影响。',
+      headline: orgDisplay.badgeLabel,
+      reason: orgDisplay.description,
       effectiveProjects,
       suggestedProjects,
       rejectedProjects,
@@ -824,8 +809,8 @@ export function classifyCollectionFiling(params: {
       outcome: 'pending_action',
       badgeLabel: '仍待归类',
       pillTone: 'warning',
-      headline: '待更新整理授权',
-      reason: '网页收藏自动归类需要更新 AI 整理授权（包含标题、纯文本选文与用途披露）。',
+      headline: '需要授权',
+      reason: '网页收藏的自动归类需要先更新授权，会用到标题、正文摘录和用途。',
       effectiveProjects,
       suggestedProjects,
       rejectedProjects,
@@ -844,8 +829,8 @@ export function classifyCollectionFiling(params: {
       outcome: 'pending_action',
       badgeLabel: '仍待归类',
       pillTone: 'warning',
-      headline: '待授权图片线索',
-      reason: '上次整理缺少使用图片识别结果的授权。',
+      headline: '需要授权',
+      reason: '上次整理没有获得使用图片识别结果的授权。',
       effectiveProjects,
       suggestedProjects,
       rejectedProjects,
@@ -859,7 +844,7 @@ export function classifyCollectionFiling(params: {
         outcome: 'pending_action',
         badgeLabel: '仍待归类',
         pillTone: 'default',
-        headline: '未配置模型服务',
+        headline: orgDisplay.badgeLabel,
         reason: organizationErrorMessage(errCode),
         effectiveProjects,
         suggestedProjects,
@@ -872,8 +857,8 @@ export function classifyCollectionFiling(params: {
       return {
         outcome: 'pending_action',
         badgeLabel: '仍待归类',
-        pillTone: 'warning',
-        headline: '整理用量待核对',
+        pillTone: 'default',
+        headline: orgDisplay.badgeLabel,
         reason: organizationErrorMessage('usage_uncertain'),
         effectiveProjects,
         suggestedProjects,
@@ -889,9 +874,8 @@ export function classifyCollectionFiling(params: {
           outcome: 'pending_action',
           badgeLabel: '仍待归类',
           pillTone: 'warning',
-          headline: '额度不足暂停',
-          reason:
-            '上次恢复任务在发送给模型前因今日 AI 额度不足而暂停，尚未产生新的模型调用；额度恢复后可再次确认重新排队。',
+          headline: orgDisplay.badgeLabel,
+          reason: '上次重试因为今天的 AI 额度用完而暂停，还没有用掉额度。额度恢复后可以再试一次。',
           effectiveProjects,
           suggestedProjects,
           rejectedProjects,
@@ -902,25 +886,20 @@ export function classifyCollectionFiling(params: {
         outcome: 'pending_action',
         badgeLabel: '仍待归类',
         pillTone: 'danger',
-        headline: errCode === 'model_output_truncated' ? '模型未完成整理' : '整理失败',
+        headline: orgDisplay.badgeLabel,
         reason: orgDisplay.description,
         effectiveProjects,
         suggestedProjects,
         rejectedProjects,
         nextStep: { kind: 'recover_web_archive', label: '重试网页归类' },
-        ledgerBlockedNote:
-          '上次网页归类已产生计费记录并保留。如仍需自动归类，可确认重新发起一次（发送时会再次使用 AI 额度）。',
+        ledgerBlockedNote: '上次网页归类已经用过一次 AI 额度。如果还需要自动归类，可以再试一次，会再用一次额度。',
       };
     }
 
-    const headline = isQuota
-      ? '额度不足暂停'
-      : errCode === 'model_output_truncated'
-        ? '模型未完成整理'
-        : '整理失败';
+    const headline = orgDisplay.badgeLabel;
     const reason = isQuota ? organizationErrorMessage('quota_exceeded') : orgDisplay.description;
     const ledgerBlockedNote = webArchiveBlockedByLedger
-      ? '上次网页归类已产生计费记录，为防重复计费不再提供直接重试；你可手动选择项目或编辑内容后重新整理。'
+      ? '上次网页归类已经用过 AI 额度，为了不重复使用额度，这里不再提供直接重试。可以手动选择项目，或修改内容后重新整理。'
       : undefined;
     const nextStep: CollectionFilingNextStep =
       canShowWebArchive && organization.web_archive_retry_available === true
@@ -948,15 +927,12 @@ export function classifyCollectionFiling(params: {
       outcome: 'pending_action',
       badgeLabel: '仍待归类',
       pillTone: 'default',
-      headline: '尚未整理',
-      reason:
-        errCode === 'ai_excluded'
-          ? '已允许本条参与 AI 整理，可点击「重新整理」按最新内容处理。'
-          : '该条保存时尚未开启 AI 整理，可点击「重新整理」按最新内容处理。',
+      headline: orgDisplay.badgeLabel,
+      reason: orgDisplay.description,
       effectiveProjects,
       suggestedProjects,
       rejectedProjects,
-      nextStep: { kind: 'restart_org', label: '重新整理' },
+      nextStep: { kind: 'restart_org', label: orgDisplay.triggerLabel },
     };
   }
 
@@ -966,7 +942,7 @@ export function classifyCollectionFiling(params: {
       badgeLabel: '仍待归类',
       pillTone: 'default',
       headline: '尚未按网页内容归类',
-      reason: '可根据已保存的标题、纯文本选文和用途自动匹配或创建项目。',
+      reason: '可以根据已保存的标题、正文摘录和用途自动匹配或创建项目。',
       effectiveProjects,
       suggestedProjects,
       rejectedProjects,
@@ -983,10 +959,8 @@ export function classifyCollectionFiling(params: {
       outcome: 'pending_action',
       badgeLabel: '仍待归类',
       pillTone: 'warning',
-      headline: organization.status === 'superseded' ? '内容已更新待归类' : '部分整理未完成',
-      reason: usageUncertain
-        ? '已生成并保留有效标题与摘要（暂无匹配项目建议）；本次用量待核对，无需重复重整。'
-        : orgDisplay.description,
+      headline: orgDisplay.badgeLabel,
+      reason: orgDisplay.description,
       effectiveProjects,
       suggestedProjects,
       rejectedProjects,
@@ -1008,7 +982,7 @@ export function classifyCollectionFiling(params: {
       badgeLabel: '仍待归类',
       pillTone: 'default',
       headline: '可按图片识别结果重新归类',
-      reason: '重新整理会检查已有识别结果，符合当前授权的内容可直接用于匹配，无需重新上传图片。',
+      reason: '重新整理会用上已有的识别结果，不用重新上传图片。',
       effectiveProjects,
       suggestedProjects,
       rejectedProjects,
@@ -1026,11 +1000,11 @@ export function classifyCollectionFiling(params: {
       outcome: 'pending_action',
       badgeLabel: '仍待归类',
       pillTone: 'default',
-      headline: '待补充材料',
+      headline: '内容太少',
       reason:
         Boolean(collection.original_url) && !webArchiveAvailable
-          ? '当前网址收藏尚无可用于网页归类的标题、纯文本选文或用途，因此暂未自动归类。'
-          : '本次没有可用的整理材料，可补充正文或用途说明后归类。',
+          ? '这条网址收藏还没有可用的标题、正文摘录或用途，所以没有自动归类。'
+          : organizationErrorMessage('insufficient_material'),
       effectiveProjects,
       suggestedProjects,
       rejectedProjects,
@@ -1056,7 +1030,7 @@ export function classifyCollectionFiling(params: {
     if (plainText) {
       return {
         outcome: 'pending_action', badgeLabel: '仍待归类', pillTone: 'default',
-        headline: titleMatch ? '按你的标题推荐' : '本次整理没有推荐已有项目。', reason: '',
+        headline: titleMatch ? '按你的标题推荐' : '这次整理没有推荐已有项目。', reason: '',
         effectiveProjects, suggestedProjects, rejectedProjects, nextStep: manualStep, titleMatch,
       };
     }
@@ -1067,12 +1041,12 @@ export function classifyCollectionFiling(params: {
       headline: '暂无匹配项目',
       reason:
         webArchiveStatus === 'no_match'
-          ? '已完成网页收藏分析，证据不足以自动匹配或创建项目；你仍可手动选择项目或补充标题/用途。'
+          ? '没有找到合适的项目，可以手动选择项目，或补充标题和用途。'
           : errCode === 'invalid_topic_candidate'
-            ? '已保留整理结果。本次未能确定合适的项目名称，你可以手动选择项目。'
+            ? '已保留标题和摘要，项目没有确定，可以手动选择。'
             : imageMaterial === 'included' && hasImageFilingConsent && canUseImages
-              ? '本次未按图片线索自动归入项目，你仍可手动选择项目。'
-              : '本次整理没有推荐已有项目。',
+              ? '这次没有按图片内容归入项目，可以手动选择项目。'
+              : '这次整理没有推荐已有项目。',
       effectiveProjects,
       suggestedProjects,
       rejectedProjects,
@@ -1086,7 +1060,7 @@ export function classifyCollectionFiling(params: {
       outcome: 'pending_action',
       badgeLabel: '仍待归类',
       pillTone: 'default',
-      headline: '未配置模型服务',
+      headline: orgDisplay.badgeLabel,
       reason: organizationErrorMessage(errCode),
       effectiveProjects,
       suggestedProjects,
@@ -1099,16 +1073,14 @@ export function classifyCollectionFiling(params: {
     outcome: 'pending_action',
     badgeLabel: '仍待归类',
     pillTone: 'default',
-    headline: '尚未整理',
-    reason: errCode
-      ? organizationErrorMessage(errCode)
-      : '该条保存时尚未执行自动整理，可点击重新整理按最新内容处理。',
+    headline: orgDisplay.badgeLabel,
+    reason: orgDisplay.description,
     effectiveProjects,
     suggestedProjects,
     rejectedProjects,
     nextStep:
       orgDisplay.canTrigger && aiPlatformEnabled && aiTrialEligible
-        ? { kind: 'restart_org', label: '重新整理' }
+        ? { kind: 'restart_org', label: orgDisplay.triggerLabel }
         : manualStep,
   };
 }

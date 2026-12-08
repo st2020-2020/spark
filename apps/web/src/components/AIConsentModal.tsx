@@ -84,7 +84,7 @@ export function AIConsentModal({
           </li>
           <li>
             <strong>历史收藏说明：</strong>
-            开启仅对后续新保存的收藏生效，不会自动重跑全部历史收藏；旧资料可在详情页按需点击「重新整理」。
+            开启仅对后续新保存的收藏生效，不会自动重跑全部历史收藏；旧资料可以在详情页点「开始整理」。
           </li>
         </ul>
         <div className="sp-form-actions">
