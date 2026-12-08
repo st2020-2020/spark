@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useMemo, useRef, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
+import { confirmLeavingImageDraft } from '../lib/drafts';
 import { useApi } from '../context/ApiContext';
 import {
   ReadingPaneContext,
@@ -39,40 +40,60 @@ export function ReadingPaneHost({ children }: { children: ReactNode }) {
   const wide = useWideReading();
   const navigate = useNavigate();
   const location = useLocation();
-  const noteId = new URLSearchParams(location.search).get('note');
+  const rawNote = new URLSearchParams(location.search).get('note');
+  const noteId = rawNote && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(rawNote) ? rawNote : null;
   const listSearch = withoutNote(location.search);
   const listUrl = `${location.pathname}${listSearch}`;
   const paneOptions = (location.state as PaneRouteState | null)?.readingPane ?? {};
   const returnFocusTo = useRef<string | null>(null);
 
+  const layoutRef = useRef<HTMLDivElement>(null);
+  const [wideNote, setWideNote] = useState<string | null>(null);
+  const canLeavePane = useCallback(() => {
+    const pane = layoutRef.current?.querySelector('.sp-reading-pane');
+    return !pane || confirmLeavingImageDraft(pane);
+  }, []);
+
+  useEffect(() => {
+    if (rawNote !== null && !noteId) navigate(listUrl, { replace: true });
+  }, [rawNote, noteId, listUrl, navigate]);
+
   // Narrow windows have no room beside the list: the note opens as its own page, and
   // 「返回」 comes back to the list without the pane.
   useEffect(() => {
-    if (!noteId || wide) return;
+    if (wide || !noteId) {
+      setWideNote(wide ? noteId : null);
+      return;
+    }
+    // Keep the mounted editor if the user declines to discard an unfinished upload on resize.
+    if (!canLeavePane()) return;
     navigate(`/collections/${noteId}${paneOptions.hash ?? ''}`, {
       replace: true,
       state: { from: listUrl, edit: paneOptions.edit },
     });
-  }, [noteId, wide, listUrl, navigate, paneOptions.hash, paneOptions.edit]);
+  }, [noteId, wide, listUrl, navigate, paneOptions.hash, paneOptions.edit, canLeavePane]);
 
   const open = useCallback(
     (id: string, options: ReadingPaneOpenOptions = {}) => {
+      if (id !== noteId && !canLeavePane()) return false;
       const params = new URLSearchParams(listSearch);
       params.set('note', id);
       // The first note adds one history entry; switching notes replaces it, so one Back
       // returns to the list without a pane.
       const state: PaneRouteState = { readingPane: options };
       navigate({ pathname: location.pathname, search: `?${params}` }, { replace: Boolean(noteId), state });
+      return true;
     },
-    [listSearch, location.pathname, navigate, noteId],
+    [listSearch, location.pathname, navigate, noteId, canLeavePane],
   );
 
   const close = useCallback(() => {
+    if (!canLeavePane()) return;
     returnFocusTo.current = noteId;
     navigate({ pathname: location.pathname, search: listSearch }, { replace: true });
-  }, [listSearch, location.pathname, navigate, noteId]);
+  }, [listSearch, location.pathname, navigate, noteId, canLeavePane]);
 
-  const paneOpen = wide && Boolean(noteId);
+  const paneOpen = Boolean(noteId && (wide || wideNote === noteId));
 
   // Give focus back to the card the pane was showing, if it is still in the list.
   useEffect(() => {
@@ -103,9 +124,9 @@ export function ReadingPaneHost({ children }: { children: ReactNode }) {
   );
 
   return (
-    <ReadingPaneContext.Provider value={wide ? controls : null}>
+    <ReadingPaneContext.Provider value={wide || paneOpen ? controls : null}>
       {/* The wrappers stay in place when the pane closes so the list never remounts. */}
-      <div className={`sp-reading-layout${paneOpen ? ' is-open' : ''}`}>
+      <div ref={layoutRef} className={`sp-reading-layout${paneOpen ? ' is-open' : ''}`}>
         <div className="sp-reading-list">{children}</div>
         {paneOpen && noteId && (
           <ReadingPaneRegion
