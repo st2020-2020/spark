@@ -3,6 +3,7 @@ import { Link, type LinkProps } from 'react-router-dom';
 import { ApiError } from '../api/errors';
 import { useApi } from '../context/ApiContext';
 import { useToast } from '../context/ToastContext';
+import { useReadingPane } from '../lib/readingPane';
 
 export function useRecordOpened() {
   const api = useApi();
@@ -16,6 +17,8 @@ export function useRecordOpened() {
 }
 
 // Record an explicit link activation, never a detail fetch, render or background update.
+// Beside a list with a reading pane, a plain click opens the note there; the address stays
+// the full page so middle and modifier clicks still open it in a new tab.
 export function CollectionLink({
   id,
   classify,
@@ -23,12 +26,18 @@ export function CollectionLink({
   ...props
 }: Omit<LinkProps, 'to' | 'id'> & { id: string; classify?: boolean; hash?: string }) {
   const record = useRecordOpened();
+  const readingPane = useReadingPane();
   const targetHash = hash ?? (classify ? '#projects' : '');
   return (
     <Link
       {...props}
       to={`/collections/${id}${targetHash}`}
-      onClick={() => record(id)}
+      onClick={(e) => {
+        record(id);
+        if (!readingPane || props.target || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+        e.preventDefault();
+        readingPane.open(id, { hash: targetHash });
+      }}
       onAuxClick={(e) => {
         if (e.button === 1) record(id);
       }}

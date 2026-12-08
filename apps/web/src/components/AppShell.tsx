@@ -448,7 +448,9 @@ export function AppShell({
       if (key === 'j' || key === 'k') {
         const cards = Array.from(document.querySelectorAll<HTMLElement>('main [data-keyboard-card]'));
         if (!cards.length) return;
-        const current = cards.findIndex(c => c.contains(document.activeElement));
+        // From inside the reading pane, step on from the card it is showing.
+        let current = cards.findIndex(c => c.contains(document.activeElement));
+        if (current < 0) current = cards.findIndex(c => c.getAttribute('aria-current') === 'true');
         const next = current < 0 ? (key === 'j' ? 0 : cards.length - 1)
           : Math.max(0, Math.min(cards.length - 1, current + (key === 'j' ? 1 : -1)));
         event.preventDefault(); cards[next].focus();
