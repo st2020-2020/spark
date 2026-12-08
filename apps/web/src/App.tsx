@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { SparkApi } from './api/client';
 import { ApiError } from './api/errors';
 import { AppShell } from './components/AppShell';
+import { ReadingPaneHost } from './components/ReadingPane';
 import { LoadingState } from './components/StateBlocks';
 import { ApiProvider } from './context/ApiContext';
 import { AuthProvider, useAuth } from './context/AuthContext';
@@ -121,10 +122,10 @@ export function AppRoutes() {
       <Route path="/desktop/pair" element={<DesktopPairPage />} />
 
       <Route element={<AuthenticatedShell />}>
-        <Route path="/inbox" element={<InboxPage />} />
+        <Route path="/inbox" element={<ReadingPaneHost><InboxPage /></ReadingPaneHost>} />
         <Route path="/projects" element={<ProjectsPage />} />
-        <Route path="/projects/:id" element={<ProjectDetailRoute />} />
-        <Route path="/collections" element={<CollectionsPage />} />
+        <Route path="/projects/:id" element={<ReadingPaneHost><ProjectDetailRoute /></ReadingPaneHost>} />
+        <Route path="/collections" element={<ReadingPaneHost><CollectionsPage /></ReadingPaneHost>} />
         <Route path="/unclassified" element={<UnclassifiedPage />} />
         <Route path="/unclassified/triage" element={<TriagePage />} />
         <Route path="/collections/:id" element={<CollectionDetailRoute />} />

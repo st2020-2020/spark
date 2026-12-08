@@ -517,6 +517,68 @@ button:disabled {
   width: 100%;
 }
 
+/* Reading pane ------------------------------------------------------------ */
+
+/* Closed, the wrappers step out of layout so list pages render exactly as before. */
+.sp-reading-layout:not(.is-open),
+.sp-reading-layout:not(.is-open) > .sp-reading-list {
+  display: contents;
+}
+
+@media (min-width: 1280px) {
+  .sp-workspace:has(.sp-reading-layout.is-open) {
+    max-width: 1400px;
+    grid-template-columns: 248px minmax(0, 1fr);
+  }
+
+  /* The list gives way first (down to 360px) so the pane keeps at least 520px. */
+  .sp-reading-layout.is-open {
+    display: grid;
+    grid-template-columns: minmax(360px, 440px) minmax(520px, 1fr);
+    gap: 24px;
+    align-items: start;
+  }
+
+  .sp-reading-list {
+    min-width: 0;
+  }
+
+  /* The list scrolls with the page; the pane stays in view and scrolls on its own. */
+  .sp-reading-pane {
+    position: sticky;
+    top: 24px;
+    min-width: 0;
+    max-height: calc(100dvh - 48px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    border-radius: var(--sp-radius-card);
+  }
+
+  .sp-reading-pane:focus {
+    outline: none;
+  }
+
+  .sp-reading-pane:focus-visible {
+    outline: 2px solid var(--sp-primary);
+    outline-offset: 2px;
+  }
+
+  .sp-reading-pane .sp-detail-bar {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    background: var(--sp-bg-translucent);
+    -webkit-backdrop-filter: saturate(180%) blur(18px);
+    backdrop-filter: saturate(180%) blur(18px);
+  }
+}
+
+.sp-pane-nav {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
 /* Sidebar ---------------------------------------------------------------- */
 
 /* The sidebar is a floating sheet of paper resting on the dotted canvas. */
@@ -6530,7 +6592,8 @@ a.sp-pill:hover {
   pointer-events: none;
 }
 
-.sp-note.is-selected {
+.sp-note.is-selected,
+.sp-note.is-reading {
   border-color: color-mix(in srgb, var(--sp-primary) 55%, var(--sp-border));
   box-shadow: 0 0 0 1px color-mix(in srgb, var(--sp-primary) 35%, transparent);
 }

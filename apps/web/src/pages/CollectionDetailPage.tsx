@@ -1298,6 +1298,7 @@ export function CollectionDetailView({
   });
 
   const effectiveAcceptedPurge = acceptedPurge ?? purgeStatusQuery.data ?? null;
+  const TitleTag = mode === 'pane' ? 'h2' : 'h1';
 
   // The page returns to its list; a pane closes and offers the full page instead.
   const backControl =
@@ -1744,7 +1745,8 @@ export function CollectionDetailView({
         {!isEditing ? (
           <div>
             {collection.manual_title && (
-              <h1 className="sp-detail-title sp-break-anywhere">{collection.manual_title}</h1>
+              // Beside a list the page already has its own top heading.
+              <TitleTag className="sp-detail-title sp-break-anywhere">{collection.manual_title}</TitleTag>
             )}
 
             {/* A body that is only the saved link is already shown by the link card below. */}

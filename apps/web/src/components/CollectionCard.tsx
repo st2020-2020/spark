@@ -2,6 +2,7 @@ import { confirmLeavingImageDraft } from '../lib/drafts';
 import { isTextJustTheLink, isValidHttpUrl } from '../lib/document';
 import { followUpCountLabel, toFollowUpSourceFromSummary } from '../lib/followUp';
 import { CollectionLink, useRecordOpened } from './CollectionLink';
+import { useReadingPane } from '../lib/readingPane';
 import { useEffect, useState, type MouseEvent as ReactMouseEvent } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
@@ -110,6 +111,7 @@ export function CollectionCard({
   const { pushToast } = useToast();
   const navigate = useNavigate();
   const recordOpened = useRecordOpened();
+  const readingPane = useReadingPane();
   const location = useLocation();
   const queryClient = useQueryClient();
   const { openFollowUp } = useFollowUp();
@@ -289,6 +291,8 @@ export function CollectionCard({
     },
     onSuccess: ({ trashed, session }) => {
       if (!isSameAuthSession(session)) return;
+      // The note is leaving the list, so the pane showing it goes too.
+      if (readingPane?.openId === collection.id) readingPane.close();
       void queryClient.invalidateQueries({ queryKey: ['tags'] });
       void queryClient.invalidateQueries({ queryKey: ['collections'] });
       void queryClient.invalidateQueries({ queryKey: ['collection', collection.id] });
@@ -367,6 +371,13 @@ export function CollectionCard({
     collection.organization_status === 'blocked';
 
   const detailState = { from: `${location.pathname}${location.search}` };
+  const isReading = readingPane?.openId === collection.id;
+  // Beside a list with a reading pane the note opens there; elsewhere as its own page.
+  const openDetail = (edit?: boolean) => {
+    recordOpened(collection.id);
+    if (readingPane) readingPane.open(collection.id, { edit });
+    else navigate(`/collections/${collection.id}`, { state: edit === undefined ? detailState : { ...detailState, edit } });
+  };
   const hasUrl = collection.content_types.includes('url');
   const hasImage = collection.content_types.includes('image');
   const hasRenderedUrlBar = Boolean(collection.original_url && isValidHttpUrl(collection.original_url));
@@ -416,13 +427,14 @@ export function CollectionCard({
       return;
     }
     if (!confirmLeavingImageDraft()) return;
-    recordOpened(collection.id);
-    navigate(`/collections/${collection.id}`, { state: detailState });
+    openDetail();
   };
 
   return (
     <article
       data-keyboard-card
+      data-collection-id={collection.id}
+      aria-current={isReading ? 'true' : undefined}
       tabIndex={0}
       aria-label={collection.display_title}
       onClick={handleCardClick}
@@ -440,8 +452,7 @@ export function CollectionCard({
         if (key === 'enter' || key === 'e') {
           e.preventDefault();
           if (!confirmLeavingImageDraft()) return;
-          recordOpened(collection.id);
-          navigate(`/collections/${collection.id}`, { state: { ...detailState, edit: key === 'e' } });
+          openDetail(key === 'e');
         } else if (key === 'f') {
           e.preventDefault();
           openFollowUp(toFollowUpSourceFromSummary(collection));
@@ -453,7 +464,7 @@ export function CollectionCard({
       aria-busy={trashMutation.isPending || undefined}
       className={`sp-note ${isJustCreated(collection.created_at) ? 'sp-note--fresh' : ''} ${
         trashMutation.isPending ? 'is-leaving' : ''
-      } ${selection ? 'is-selecting' : ''} ${selection?.selected ? 'is-selected' : ''}`}
+      } ${selection ? 'is-selecting' : ''} ${selection?.selected ? 'is-selected' : ''} ${isReading ? 'is-reading' : ''}`}
     >
       <div className="sp-note-meta">
         {selection && (
@@ -582,8 +593,7 @@ export function CollectionCard({
                 className="sp-menu-item"
                 onClick={() => {
                   close();
-                  recordOpened(collection.id);
-                  navigate(`/collections/${collection.id}`, { state: { ...detailState, edit: true } });
+                  openDetail(true);
                 }}
               >
                 <Pencil size={16} strokeWidth={2} aria-hidden="true" />
