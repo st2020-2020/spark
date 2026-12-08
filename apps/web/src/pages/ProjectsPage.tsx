@@ -3,7 +3,7 @@ import { useSegmentIndicator } from '../lib/motion';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { ChevronRight, Folder, Plus, X } from 'lucide-react';
-import { getFriendlyErrorMessage } from '../api/errors';
+import { ApiError, getFriendlyErrorMessage } from '../api/errors';
 import { Modal } from '../components/Modal';
 import { PageHeader } from '../components/PageHeader';
 import { EmptyState, ErrorBanner, LoadingState } from '../components/StateBlocks';
@@ -14,6 +14,7 @@ import { generateIdempotencyKey } from '../lib/idempotency';
 import { projectToneClass } from '../lib/projectTone';
 
 type ProjectViewTab = 'active' | 'archived';
+type ActiveProjectSort = 'activity' | 'default';
 
 export function ProjectsPage() {
   const api = useApi();
@@ -39,20 +40,54 @@ export function ProjectsPage() {
   const [focusPoints, setFocusPoints] = useState<string[]>([]);
   const [createIdempotencyKey, setCreateIdempotencyKey] = useState(() => generateIdempotencyKey());
   const [formError, setFormError] = useState<string | null>(null);
+  const [activeSort, setActiveSort] = useState<ActiveProjectSort>('activity');
 
   // Projects in progress lead with the one that most recently received material.
+  // Older servers (v0.15.1) reject unknown `sort=activity` with 400 invalid_request;
+  // switch to the default-order queryKey so both initial loads and mid-pagination rollbacks
+  // restart cleanly from page 1 without mixing incompatible cursors.
   const activeProjectsQuery = useInfiniteQuery({
-    queryKey: ['projects', 'list', 'active', 'activity'],
+    queryKey: ['projects', 'list', 'active', activeSort],
     queryFn: ({ pageParam }) =>
       api.listProjects({
         state: 'active',
-        sort: 'activity',
+        ...(activeSort === 'activity' ? { sort: 'activity' as const } : {}),
         cursor: pageParam,
         limit: 50,
       }),
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (last) => last.next_cursor,
+    retry: (failureCount, error) => {
+      if (
+        activeSort === 'activity' &&
+        error instanceof ApiError &&
+        error.status === 400 &&
+        error.code === 'invalid_request'
+      ) {
+        return false;
+      }
+      if (error instanceof DOMException && error.name === 'AbortError') return false;
+      if (
+        error instanceof ApiError &&
+        (error.status === 401 || error.status === 403 || error.status === 404)
+      ) {
+        return false;
+      }
+      return failureCount < 1;
+    },
   });
+
+  const activeSortRejected =
+    activeSort === 'activity' &&
+    activeProjectsQuery.error instanceof ApiError &&
+    activeProjectsQuery.error.status === 400 &&
+    activeProjectsQuery.error.code === 'invalid_request';
+
+  useEffect(() => {
+    if (activeSortRejected) {
+      setActiveSort('default');
+    }
+  }, [activeSortRejected]);
 
   const pausedProjectsQuery = useInfiniteQuery({
     queryKey: ['projects', 'list', 'paused'],
@@ -104,16 +139,18 @@ export function ProjectsPage() {
   useSegmentIndicator(statusTabsRef, `${effectiveTab}:${showFilterTabs}`);
   const isLoading =
     effectiveTab === 'active'
-      ? activeProjectsQuery.isLoading
+      ? activeProjectsQuery.isLoading || (activeSortRejected && activeItems.length === 0)
       : (pausedProjectsQuery.isLoading || completedProjectsQuery.isLoading) &&
         archivedItems.length === 0;
   const activeError =
     effectiveTab === 'active'
-      ? activeProjectsQuery.error
+      ? activeSortRejected
+        ? null
+        : activeProjectsQuery.error
       : pausedProjectsQuery.error ?? completedProjectsQuery.error;
   const isError =
     effectiveTab === 'active'
-      ? activeProjectsQuery.isError
+      ? activeProjectsQuery.isError && !activeSortRejected
       : pausedProjectsQuery.isError || completedProjectsQuery.isError;
   const hasNextPage =
     effectiveTab === 'active'
