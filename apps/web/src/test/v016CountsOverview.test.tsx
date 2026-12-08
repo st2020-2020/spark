@@ -46,11 +46,11 @@ describe('v0.16 navigation counts', () => {
   it('shows exact unread, unclassified and trash numbers beyond one page', async () => {
     const adapter = await signedInAdapter();
     const notes = [];
-    for (let i = 0; i < 25; i += 1) notes.push(await saveNote(adapter, `计数笔记 ${i}`));
-    for (const note of notes.slice(0, 2)) {
+    for (let i = 0; i < 125; i += 1) notes.push(await saveNote(adapter, `计数笔记 ${i}`));
+    for (const note of notes.slice(0, 102)) {
       await adapter.trashCollection(note.id, { base_resource_version: note.resource_version });
     }
-    await adapter.setReadState(notes[2].id, { read: true });
+    await adapter.setReadState(notes[102].id, { read: true });
 
     renderAt('/collections', adapter);
     const sidebar = await screen.findByRole('complementary', { name: '主导航' });
@@ -58,7 +58,10 @@ describe('v0.16 navigation counts', () => {
       expect(within(sidebar).getByRole('link', { name: '待归类' })).toHaveAccessibleDescription('23 条待归类'),
     );
     expect(within(sidebar).getByRole('link', { name: '收件箱' })).toHaveAccessibleDescription('22 条未读');
-    expect(within(sidebar).getByRole('link', { name: '回收站' })).toHaveAccessibleDescription('2 条');
+    const trash = within(sidebar).getByRole('link', { name: '回收站' });
+    expect(trash).toHaveAccessibleDescription('102 条');
+    expect(trash).toHaveAttribute('title', '回收站 · 102 条');
+    expect(within(trash).getByText('99+')).toBeVisible();
     expect(within(sidebar).queryByText('20+')).toBeNull();
   });
 });
