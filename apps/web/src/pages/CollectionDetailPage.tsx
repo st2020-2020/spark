@@ -160,18 +160,54 @@ function draftFields(draft: EditDraft, col: Collection) {
   return fields.filter(Boolean);
 }
 
+/** The full-page route: reads the collection, return address and entry hints from the router. */
 export function CollectionDetailPage() {
   const { id = '' } = useParams<{ id: string }>();
+  const location = useLocation();
+  const routeState = (location.state as { from?: string; edit?: boolean } | null) ?? null;
+  return (
+    <CollectionDetailView
+      id={id}
+      mode="page"
+      backTo={routeState?.from || '/inbox'}
+      autoEdit={Boolean(routeState?.edit)}
+      focusHash={location.hash}
+      focusKey={location.key}
+    />
+  );
+}
+
+export interface CollectionDetailViewProps {
+  id: string;
+  /** `page` is the full-page route; `pane` is the wide-screen reading pane beside a list. */
+  mode: 'page' | 'pane';
+  /** Where 「返回」 goes in page mode, and the list a pane belongs to. */
+  backTo: string;
+  /** Closes the reading pane; required in pane mode. */
+  onClose?: () => void;
+  /** Open the editor once the collection has loaded. */
+  autoEdit?: boolean;
+  /** `#projects` or `#follow-up-thread` focuses that section; `focusKey` repeats it on each visit. */
+  focusHash?: string;
+  focusKey?: string;
+}
+
+export function CollectionDetailView({
+  id,
+  mode,
+  backTo,
+  onClose,
+  autoEdit = false,
+  focusHash = '',
+  focusKey,
+}: CollectionDetailViewProps) {
   const api = useApi();
   const { user, aiTrialEligible, aiPlatformEnabled, purgeEnabled, urlExtractionEnabled, refreshSession } = useAuth();
   const { openFollowUp } = useFollowUp();
   const { pushToast } = useToast();
   const navigate = useNavigate();
-  const location = useLocation();
   const queryClient = useQueryClient();
 
-  const routeState = (location.state as { from?: string; edit?: boolean } | null) ?? null;
-  const backTo = routeState?.from || '/inbox';
   const userId = user?.id ?? '';
   const editDraftScope = `edit:${id}`;
 
@@ -261,14 +297,14 @@ export function CollectionDetailPage() {
   const hasCollection = !!collectionQuery.data;
   useEffect(() => {
     if (!hasCollection) return;
-    if (location.hash === '#projects') {
+    if (focusHash === '#projects') {
       document.getElementById('collection-projects')?.focus();
-    } else if (location.hash === '#follow-up-thread') {
+    } else if (focusHash === '#follow-up-thread') {
       const el = document.getElementById('follow-up-thread');
       el?.scrollIntoView?.({ block: 'start' });
       el?.focus();
     }
-  }, [hasCollection, id, location.key, location.hash]);
+  }, [hasCollection, id, focusKey, focusHash]);
 
   const purgeStatusQuery = useQuery({
     queryKey: ['collection-purge', id],
@@ -688,7 +724,7 @@ export function CollectionDetailPage() {
 
   useEffect(() => {
     if (
-      routeState?.edit &&
+      autoEdit &&
       collection &&
       !collection.deleted_at &&
       autoEditOpenedRef.current !== collection.id
@@ -697,7 +733,7 @@ export function CollectionDetailPage() {
       startEditing(collection);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [routeState?.edit, collection?.id]);
+  }, [autoEdit, collection?.id]);
 
   const cancelEditing = (keepDraft = false) => {
     if (keepDraft && editDraft) {
@@ -905,7 +941,9 @@ export function CollectionDetailPage() {
         },
       });
       if (mountedRef.current) {
-        navigate(backTo, { state: RETURN_SCROLL_STATE });
+        // A pane closes in place: its list is still on screen and drops the card itself.
+        if (mode === 'pane') onClose?.();
+        else navigate(backTo, { state: RETURN_SCROLL_STATE });
       }
     },
     onError: (err) => {
@@ -1261,6 +1299,24 @@ export function CollectionDetailPage() {
 
   const effectiveAcceptedPurge = acceptedPurge ?? purgeStatusQuery.data ?? null;
 
+  // The page returns to its list; a pane closes and offers the full page instead.
+  const backControl =
+    mode === 'pane' ? (
+      <div className="sp-pane-nav">
+        <button type="button" className="sp-btn--quiet sp-btn--icon" aria-label="关闭阅读区" onClick={onClose}>
+          <X size={18} strokeWidth={2} aria-hidden="true" />
+        </button>
+        <Link to={`/collections/${id}`} state={{ from: backTo }} className="sp-btn--quiet">
+          <span>在整页打开</span>
+        </Link>
+      </div>
+    ) : (
+      <Link to={backTo} state={RETURN_SCROLL_STATE} className="sp-btn--quiet sp-back-link">
+        <ArrowLeft size={18} strokeWidth={2} aria-hidden="true" />
+        <span>返回</span>
+      </Link>
+    );
+
   if (collectionQuery.isLoading) return <LoadingState message="正在加载收藏…" />;
   if (
     collectionQuery.isError &&
@@ -1274,10 +1330,7 @@ export function CollectionDetailPage() {
     return (
       <div>
         <div className="sp-detail-bar">
-          <Link to={backTo} state={RETURN_SCROLL_STATE} className="sp-btn--quiet sp-back-link">
-            <ArrowLeft size={18} strokeWidth={2} aria-hidden="true" />
-            <span>返回</span>
-          </Link>
+          {backControl}
         </div>
 
         <section className="sp-card sp-detail-card sp-stack" aria-label="永久删除受理状态">
@@ -1328,10 +1381,7 @@ export function CollectionDetailPage() {
     return (
       <div>
         <div className="sp-detail-bar">
-          <Link to={backTo} state={RETURN_SCROLL_STATE} className="sp-btn--quiet sp-back-link">
-            <ArrowLeft size={18} strokeWidth={2} aria-hidden="true" />
-            <span>返回</span>
-          </Link>
+          {backControl}
         </div>
         <ErrorBanner
           error={collectionQuery.error}
@@ -1547,10 +1597,7 @@ export function CollectionDetailPage() {
   return (
     <div>
       <div className="sp-detail-bar">
-        <Link to={backTo} state={RETURN_SCROLL_STATE} className="sp-btn--quiet sp-back-link">
-          <ArrowLeft size={18} strokeWidth={2} aria-hidden="true" />
-          <span>返回</span>
-        </Link>
+        {backControl}
 
         {!isInTrash && (
           <div className="sp-detail-actions">
