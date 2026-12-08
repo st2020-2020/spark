@@ -1564,7 +1564,7 @@ export function CollectionDetailView({
     aiPlatformEnabled &&
     aiTrialEligible;
 
-  const textRetryHint = collection.organization.status === 'failed'
+  const textRetryHint = orgDisplay.kind === 'failed'
     ? '主动重试可能再次使用 AI 额度。'
     : '';
 
@@ -2534,6 +2534,9 @@ export function CollectionDetailView({
                   {/* The status line says only that it did not finish; the plain-language cause lives here. */}
                   {orgDisplay.reasonDetail && (
                     <p className="sp-help">上次整理没能完成。{orgDisplay.reasonDetail}</p>
+                  )}
+                  {filing.effectiveProjects.length > 0 && orgDisplay.kind === 'quota_exceeded' && (
+                    <p className="sp-help">{orgDisplay.description}</p>
                   )}
                   {collection.organization.stages.length > 0 && (
                     <div className="sp-org-stages" aria-label="整理阶段进度">

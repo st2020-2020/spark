@@ -3,8 +3,8 @@ import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { AppProviders, AppRoutes } from '../App';
-import type { Organization } from '../api/types';
-import { classifyOrganizationDisplay } from '../lib/organization';
+import type { Collection, Organization } from '../api/types';
+import { classifyCollectionFiling, classifyOrganizationDisplay } from '../lib/organization';
 import { createTestAdapter } from '../test-adapter/mockServer';
 
 const INTERNAL_WORDS = /候选|校验|计费|预留/;
@@ -71,5 +71,142 @@ describe('v0.17 organization status wording', () => {
     expect(within(region).getByText(label)).toBeVisible();
     await userEvent.click(within(region).getByText('更多管理与整理详情'));
     expect(region.textContent).not.toMatch(INTERNAL_WORDS);
+  });
+
+  it('does not show quota-spending retry hint on unconfigured, insufficient_material, or quota_exceeded failed states', async () => {
+    const api = createTestAdapter();
+    await api.login({ email: 'admin@spark.local', password: 'SparkAdmin1234!' });
+    await api.updatePreferences({ ai_enabled: true, consent_version: 'v1' });
+    const col = await api.createCollection({
+      id: crypto.randomUUID(), manual_title: '非消耗失败', intent: '',
+      document: { schema_version: 1, content: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: '原文内容' }] }] } },
+      upload_ids: [], project_ids: [], tag_ids: [], ai_excluded: true,
+    }, 'non-spend-fail');
+    const detail = await api.setReadState(col.id, { read: true });
+    const restartSpy = vi.spyOn(api, 'restartOrganization');
+
+    for (const errorCode of ['integration_not_configured', 'insufficient_material', 'quota_exceeded'] as const) {
+      vi.spyOn(api, 'getCollection').mockResolvedValue({
+        ...detail,
+        ai_excluded: false,
+        organization: { ...detail.organization, run_id: crypto.randomUUID(), status: 'failed', error_code: errorCode },
+      });
+      const { unmount } = render(
+        <MemoryRouter initialEntries={['/collections/' + col.id]}>
+          <AppProviders api={api}>
+            <AppRoutes />
+          </AppProviders>
+        </MemoryRouter>,
+      );
+      const region = await screen.findByRole('region', { name: '归类结果' });
+      await userEvent.click(within(region).getByText('更多管理与整理详情'));
+      expect(region.textContent).not.toContain('主动重试可能再次使用 AI 额度');
+      unmount();
+    }
+    expect(restartSpy).not.toHaveBeenCalled();
+  });
+
+  it('keeps web-archive quota recovery wording accurate and never claims spent quota on quota-blocked runs', () => {
+    const baseCol: Collection = {
+      id: 'col-web-1',
+      content_types: ['url'],
+      display_title: '网页标题',
+      manual_title: '网页标题',
+      document: { schema_version: 1, content: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: '摘录' }] }] } },
+      intent: '测试',
+      original_url: 'https://example.org/post',
+      attachments: [],
+      projects: [],
+      tags: [],
+      ai_excluded: false,
+      web_archive_available: true,
+      content_version: 1,
+      decision_version: 1,
+      resource_version: 1,
+      has_suggestion: false,
+      organization: { ...base, run_id: 'run-1', status: 'blocked', error_code: 'quota_exceeded', web_archive_retry_available: false },
+      created_at: '2026-12-07T00:00:00Z',
+      updated_at: '2026-12-07T00:00:00Z',
+    };
+
+    const blockedNoRecovery = classifyCollectionFiling({
+      collection: baseCol,
+      aiEnabled: true,
+      aiPlatformEnabled: true,
+      aiTrialEligible: true,
+      hasWebArchiveConsent: true,
+      hasImageFilingConsent: false,
+      canUseImages: false,
+      hasExtractedImageText: false,
+      hasProjects: true,
+      isInTrash: false,
+    });
+    expect(blockedNoRecovery.headline).toBe('额度已用完');
+    expect(blockedNoRecovery.ledgerBlockedNote).toBeUndefined();
+
+    const blockedWithRecovery = classifyCollectionFiling({
+      collection: {
+        ...baseCol,
+        organization: { ...baseCol.organization, web_archive_recovery_available: true },
+      },
+      aiEnabled: true,
+      aiPlatformEnabled: true,
+      aiTrialEligible: true,
+      hasWebArchiveConsent: true,
+      hasImageFilingConsent: false,
+      canUseImages: false,
+      hasExtractedImageText: false,
+      hasProjects: true,
+      isInTrash: false,
+    });
+    expect(blockedWithRecovery.headline).toBe('额度已用完');
+    expect(blockedWithRecovery.reason).toContain('原文已保存。');
+    expect(blockedWithRecovery.ledgerBlockedNote).toBeUndefined();
+  });
+
+  it('matches partial descriptions to trigger availability and image timeout, and explains quota block in filed detail drawer', async () => {
+    const blockedPartial = classifyOrganizationDisplay({
+      organization: { ...base, status: 'partial', web_archive_retry_available: false },
+      aiEnabled: true,
+      aiExcluded: false,
+      projects: [],
+    });
+    expect(blockedPartial.canTrigger).toBe(false);
+    expect(blockedPartial.description).not.toContain('重新整理');
+
+    const imgTimeoutPartial = classifyOrganizationDisplay({
+      organization: { ...base, status: 'partial', error_code: 'image_material_timeout' },
+      aiEnabled: true,
+      aiExcluded: false,
+      projects: [],
+    });
+    expect(imgTimeoutPartial.description).toContain('等图片识别太久');
+
+    const api = createTestAdapter();
+    await api.login({ email: 'admin@spark.local', password: 'SparkAdmin1234!' });
+    await api.updatePreferences({ ai_enabled: true, consent_version: 'v1' });
+    const proj = await api.createProject({ name: '已归入项目', description: '', focus_points: [] }, 'p-filed-quota');
+    const col = await api.createCollection({
+      id: crypto.randomUUID(), manual_title: '已归入且额度暂停', intent: '',
+      document: { schema_version: 1, content: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: '原文' }] }] } },
+      upload_ids: [], project_ids: [proj.id], tag_ids: [], ai_excluded: true,
+    }, 'col-filed-quota');
+    const detail = await api.setReadState(col.id, { read: true });
+    vi.spyOn(api, 'getCollection').mockResolvedValue({
+      ...detail,
+      ai_excluded: false,
+      organization: { ...detail.organization, run_id: crypto.randomUUID(), status: 'blocked', error_code: 'quota_exceeded' },
+    });
+
+    render(
+      <MemoryRouter initialEntries={['/collections/' + col.id]}>
+        <AppProviders api={api}>
+          <AppRoutes />
+        </AppProviders>
+      </MemoryRouter>,
+    );
+    const region = await screen.findByRole('region', { name: '归类结果' });
+    await userEvent.click(within(region).getByText('更多管理与整理详情'));
+    expect(within(region).getByText('今天的 AI 额度已用完，明天会恢复。原文已保存。')).toBeVisible();
   });
 });
