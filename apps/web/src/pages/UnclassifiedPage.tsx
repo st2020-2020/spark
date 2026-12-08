@@ -78,6 +78,7 @@ export function UnclassifiedPage() {
                   queryClient.setQueryData(['collection', restored.id], restored);
                   void queryClient.invalidateQueries({ queryKey: ['collections'], refetchType: 'none' });
                   void queryClient.invalidateQueries({ queryKey: ['collections', 'unclassified'] });
+                  void queryClient.invalidateQueries({ queryKey: ['collections', 'counts'] });
                   void queryClient.invalidateQueries({ queryKey: ['projects'] });
                   void queryClient.invalidateQueries({ queryKey: ['project', vars.projectId] });
                   void queryClient.invalidateQueries({ queryKey: ['project-collections', vars.projectId] });
@@ -92,6 +93,7 @@ export function UnclassifiedPage() {
       });
       void queryClient.invalidateQueries({ queryKey: ['collections'], refetchType: 'none' });
       void queryClient.invalidateQueries({ queryKey: ['collections', 'unclassified'] });
+      void queryClient.invalidateQueries({ queryKey: ['collections', 'counts'] });
       if (vars.action === 'include') {
         void queryClient.invalidateQueries({ queryKey: ['projects'] });
         void queryClient.invalidateQueries({ queryKey: ['project', vars.projectId] });
@@ -104,11 +106,13 @@ export function UnclassifiedPage() {
         markSuggestionPromptHandled(vars.collectionId);
         queryClient.setQueryData(['collection', vars.collectionId], err.freshCollection);
         void queryClient.invalidateQueries({ queryKey: ['collections', 'unclassified'] });
+        void queryClient.invalidateQueries({ queryKey: ['collections', 'counts'] });
         setActionError(err.message);
         return;
       }
       if (isApiErrorCode(err, 'suggestion_conflict') || isApiErrorCode(err, 'decision_conflict')) {
         void queryClient.invalidateQueries({ queryKey: ['collections', 'unclassified'] });
+        void queryClient.invalidateQueries({ queryKey: ['collections', 'counts'] });
       }
       setActionError(getFriendlyErrorMessage(err));
     },

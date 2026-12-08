@@ -595,6 +595,8 @@ export function TriagePage() {
         queryClient.setQueryData(['collection', updated.id], updated);
         void queryClient.invalidateQueries({ queryKey: ['collections'] });
         void queryClient.invalidateQueries({ queryKey: ['projects'] });
+        void queryClient.invalidateQueries({ queryKey: ['project'] });
+        void queryClient.invalidateQueries({ queryKey: ['project-collections'] });
 
         handledIdsRef.current.add(updated.id);
         setPendingRetry((prev) => (prev?.collectionId === updated.id ? null : prev));
@@ -840,6 +842,8 @@ export function TriagePage() {
       queryClient.setQueryData(['collection', restored.id], restored);
       void queryClient.invalidateQueries({ queryKey: ['collections'] });
       void queryClient.invalidateQueries({ queryKey: ['projects'] });
+      void queryClient.invalidateQueries({ queryKey: ['project'] });
+      void queryClient.invalidateQueries({ queryKey: ['project-collections'] });
 
       handledIdsRef.current.delete(restored.id);
       const restoredSummary = collectionToSummary(restored);
