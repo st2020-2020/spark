@@ -228,4 +228,145 @@ describe('v0.16 project overview', () => {
     expect(screen.queryByText(/最近加入/)).toBeNull();
     expect(screen.queryByRole('alert')).toBeNull();
   });
+
+  it('falls back to default project order on 400 invalid_request for sort=activity and reuses it across pagination', async () => {
+    const base = await signedInAdapter();
+    const first = await base.createProject({ name: '旧序第一页项目', description: '', focus_points: [] }, 'p-leg-1');
+    const second = await base.createProject({ name: '旧序第二页项目', description: '', focus_points: [] }, 'p-leg-2');
+    const stripActivity = (p: typeof first) => {
+      const copy = { ...p };
+      delete copy.last_activity_at;
+      return copy;
+    };
+
+    const activeQueries: Array<{ sort?: string; cursor?: string }> = [];
+    const legacyApi: SparkApi = {
+      ...base,
+      getCounts: () => Promise.reject(new ApiError({ status: 404, code: 'not_found', message: 'Not Found' })),
+      listProjects: async (query) => {
+        if (query?.state === 'active') {
+          activeQueries.push({ sort: query.sort, cursor: query.cursor });
+          if (query.sort === 'activity') {
+            throw new ApiError({ status: 400, code: 'invalid_request', message: 'unknown query parameter sort' });
+          }
+          if (!query.cursor) {
+            return { items: [stripActivity(first)], next_cursor: 'legacy-cursor-2' };
+          }
+          if (query.cursor === 'legacy-cursor-2') {
+            return { items: [stripActivity(second)], next_cursor: undefined };
+          }
+        }
+        return { items: [], next_cursor: undefined };
+      },
+    };
+
+    const ui = userEvent.setup();
+    renderAt('/projects', legacyApi);
+    await screen.findByRole('heading', { level: 2, name: first.name });
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.queryByText(/最近加入/)).toBeNull();
+
+    const loadMore = await screen.findByRole('button', { name: '加载更多项目' });
+    await ui.click(loadMore);
+    await screen.findByRole('heading', { level: 2, name: second.name });
+
+    expect(activeQueries.filter((q) => q.sort === 'activity')).toHaveLength(1);
+    expect(activeQueries.filter((q) => !q.sort)).toContainEqual({ sort: undefined, cursor: undefined });
+    expect(activeQueries.filter((q) => !q.sort)).toContainEqual({ sort: undefined, cursor: 'legacy-cursor-2' });
+  });
+
+  it('restarts cleanly from page 1 in default order when API rolls back mid-pagination and rejects page 2 sort=activity', async () => {
+    const base = await signedInAdapter();
+    const activityFirst = await base.createProject({ name: '活动序第一页项目', description: '', focus_points: [] }, 'p-rb-act-1');
+    const defaultFirst = await base.createProject({ name: '回退后默认第一页项目', description: '', focus_points: [] }, 'p-rb-def-1');
+    const defaultSecond = await base.createProject({ name: '回退后默认第二页项目', description: '', focus_points: [] }, 'p-rb-def-2');
+    const stripActivity = (p: typeof activityFirst) => {
+      const copy = { ...p };
+      delete copy.last_activity_at;
+      return copy;
+    };
+
+    const activityCalls: Array<string | undefined> = [];
+    const defaultCalls: Array<string | undefined> = [];
+    const rollbackApi: SparkApi = {
+      ...base,
+      listProjects: async (query) => {
+        if (query?.state === 'active') {
+          if (query.sort === 'activity') {
+            activityCalls.push(query.cursor);
+            if (!query.cursor) {
+              return { items: [activityFirst], next_cursor: 'activity-cursor-2' };
+            }
+            // Server rolled back to v0.15.1 before page 2 is fetched.
+            throw new ApiError({ status: 400, code: 'invalid_request', message: 'unknown query parameter sort' });
+          }
+          defaultCalls.push(query.cursor);
+          if (!query.cursor) {
+            return { items: [stripActivity(defaultFirst)], next_cursor: 'default-cursor-2' };
+          }
+          if (query.cursor === 'default-cursor-2') {
+            return { items: [stripActivity(defaultSecond)], next_cursor: undefined };
+          }
+        }
+        return { items: [], next_cursor: undefined };
+      },
+    };
+
+    const ui = userEvent.setup();
+    renderAt('/projects', rollbackApi);
+    await screen.findByRole('heading', { level: 2, name: activityFirst.name });
+
+    // Page 2 under sort=activity hits 400 -> automatically switches to default-order page 1 without sending activity cursor.
+    await ui.click(await screen.findByRole('button', { name: '加载更多项目' }));
+    await screen.findByRole('heading', { level: 2, name: defaultFirst.name });
+    expect(screen.queryByRole('heading', { level: 2, name: activityFirst.name })).toBeNull();
+    expect(screen.queryByRole('alert')).toBeNull();
+
+    // Subsequent pagination stays in default order without hitting sort=activity again.
+    await ui.click(await screen.findByRole('button', { name: '加载更多项目' }));
+    await screen.findByRole('heading', { level: 2, name: defaultSecond.name });
+
+    expect(activityCalls).toEqual([undefined, 'activity-cursor-2']);
+    expect(defaultCalls).not.toContain('activity-cursor-2');
+    expect(defaultCalls).toContain('default-cursor-2');
+  });
+
+  it('keeps real error banners when active projects fail with 500 or 401 instead of falling back', async () => {
+    const base = await signedInAdapter();
+    const sentinel = await base.createProject({ name: '故障时不应降级显示', description: '', focus_points: [] }, 'p-err-sentinel');
+    const failing500Api: SparkApi = {
+      ...base,
+      listProjects: async (query) => {
+        if (query?.state === 'active' && query.sort === 'activity') {
+          throw new ApiError({ status: 500, code: 'internal_error', message: '服务暂时不可用' });
+        }
+        if (query?.state === 'active') {
+          return { items: [sentinel], next_cursor: undefined };
+        }
+        return { items: [], next_cursor: undefined };
+      },
+    };
+
+    const { unmount } = renderAt('/projects', failing500Api);
+    await screen.findByText('服务暂时不可用', {}, { timeout: 4000 });
+    expect(screen.getByRole('button', { name: '重试' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { level: 2, name: sentinel.name })).toBeNull();
+    unmount();
+
+    const failing401Api: SparkApi = {
+      ...base,
+      listProjects: async (query) => {
+        if (query?.state === 'active' && query.sort === 'activity') {
+          throw new ApiError({ status: 401, code: 'authentication_failed', message: '请重新登录' });
+        }
+        if (query?.state === 'active') {
+          return { items: [sentinel], next_cursor: undefined };
+        }
+        return { items: [], next_cursor: undefined };
+      },
+    };
+    renderAt('/projects', failing401Api);
+    await screen.findByText('请重新登录');
+    expect(screen.queryByRole('heading', { level: 2, name: sentinel.name })).toBeNull();
+  });
 });
