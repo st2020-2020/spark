@@ -928,7 +928,8 @@ describe('organization display helpers', () => {
     });
     expect(partialUsageUncertain.kind).toBe('partial');
     expect(partialUsageUncertain.canTrigger).toBe(false);
-    expect(partialUsageUncertain.description).toContain('不用重复整理');
+    expect(partialUsageUncertain.description).toContain('无需重复整理');
+    expect(partialUsageUncertain.description).not.toContain('稍后会自动更新');
 
     for (const code of ['queue_expired', 'attempts_exhausted', 'provider_request_rejected']) {
       const res = classifyOrganizationDisplay({

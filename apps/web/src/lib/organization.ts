@@ -78,7 +78,7 @@ export function stageStatusLabel(status: Stage['status']): string {
     partial: '部分完成',
     failed: '没能完成',
     skipped: '已跳过',
-    blocked: '额度已用完',
+    blocked: '额度不足',
   };
   return labels[status] ?? status;
 }
@@ -193,7 +193,7 @@ export function organizationErrorMessage(errorCode?: string, stages?: Stage[]): 
     case 'ai_excluded':
       return '你设置了这条不参与 AI 整理。';
     case 'quota_exceeded':
-      return '今天的 AI 额度已用完，明天会恢复。' + ORIGINAL_SAVED;
+      return '当前可用的 AI 额度不足以完成这次整理，可稍后再试。' + ORIGINAL_SAVED;
     case 'insufficient_material':
     case 'empty_input':
     case 'no_text_material':
@@ -220,7 +220,7 @@ export function organizationErrorMessage(errorCode?: string, stages?: Stage[]): 
     case 'model_output_truncated':
       return '内容太长，这次没能生成完整的结果。';
     case 'usage_uncertain':
-      return '这次整理的结果还在确认，稍后会自动更新，不用重复整理。';
+      return '这次整理的结果仍在核对，无需重复整理。';
     case 'image_material_timeout':
       return '等图片识别太久，这次没有用上图片内容。识别完成后可以重新整理。';
     case 'queue_expired':
@@ -302,7 +302,7 @@ export function classifyOrganizationDisplay(params: {
   if (errCode === 'usage_uncertain' && (organization.status === 'failed' || organization.status === 'blocked')) {
     return {
       kind: organization.status === 'blocked' ? 'quota_exceeded' : 'failed',
-      badgeLabel: '稍后更新',
+      badgeLabel: '待核对',
       pillTone: 'default',
       description: organizationErrorMessage('usage_uncertain'),
       canTrigger: false,
@@ -314,7 +314,7 @@ export function classifyOrganizationDisplay(params: {
   if (organization.status === 'blocked' || errCode === 'quota_exceeded') {
     return {
       kind: 'quota_exceeded',
-      badgeLabel: '额度已用完',
+      badgeLabel: '额度不足',
       pillTone: 'warning',
       description: organizationErrorMessage('quota_exceeded'),
       canTrigger: aiEnabled && !isWebArchiveLedgerBlocked && !hasRecoveryAction,
@@ -434,8 +434,8 @@ export function classifyOrganizationDisplay(params: {
         badgeLabel: '部分完成',
         pillTone: 'warning',
         description: hasSuggestedOrEffective
-          ? '已保留标题、摘要和项目建议，结果还在确认，稍后会自动更新，不用重复整理。'
-          : '已保留标题和摘要，没有匹配的项目；结果还在确认，稍后会自动更新，不用重复整理。',
+          ? '已保留标题、摘要和项目建议，结果仍在核对，无需重复整理。'
+          : '已保留标题和摘要，没有匹配的项目；结果仍在核对，无需重复整理。',
         canTrigger: false,
         triggerLabel: '重新整理',
         noProjectSuggestion: !hasSuggestedOrEffective,
@@ -892,7 +892,7 @@ export function classifyCollectionFiling(params: {
           pillTone: 'warning',
           headline: orgDisplay.badgeLabel,
           reason:
-            '上次重试因为今天的 AI 额度用完而暂停，还没有用掉额度。额度恢复后可以再试一次。' +
+            '上次重试因为当前 AI 额度不足而暂停，还没有用掉额度。额度恢复后可以再试一次。' +
             ORIGINAL_SAVED,
           effectiveProjects,
           suggestedProjects,

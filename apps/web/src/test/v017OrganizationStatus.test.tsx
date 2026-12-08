@@ -5,6 +5,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { AppProviders, AppRoutes } from '../App';
 import type { Collection, Organization } from '../api/types';
 import { classifyCollectionFiling, classifyOrganizationDisplay } from '../lib/organization';
+import { organizationStatusLabel } from '../lib/format';
 import { createTestAdapter } from '../test-adapter/mockServer';
 
 const INTERNAL_WORDS = /候选|校验|计费|预留/;
@@ -19,8 +20,8 @@ describe('v0.17 organization status wording', () => {
     ['succeeded', { status: 'succeeded' }, true, false, '已整理', '重新整理', true],
     ['partial', { status: 'partial' }, true, false, '部分完成', '重新整理', true],
     ['failed', { status: 'failed', error_code: 'provider_timeout' }, true, false, '没能完成', '重试整理', true],
-    ['usage uncertain', { status: 'failed', error_code: 'usage_uncertain' }, true, false, '稍后更新', '重试整理', false],
-    ['quota', { status: 'blocked', error_code: 'quota_exceeded' }, true, false, '额度已用完', '重试整理', true],
+    ['usage uncertain', { status: 'failed', error_code: 'usage_uncertain' }, true, false, '待核对', '重试整理', false],
+    ['quota', { status: 'blocked', error_code: 'quota_exceeded' }, true, false, '额度不足', '重试整理', true],
     ['AI off', { status: 'skipped', error_code: 'ai_disabled' }, false, false, '未整理', '开始整理', false],
     ['excluded', { status: 'skipped' }, true, true, '未整理', '开始整理', false],
     ['saved before AI', { status: 'skipped', error_code: 'ai_disabled' }, true, false, '未整理', '开始整理', true],
@@ -36,14 +37,15 @@ describe('v0.17 organization status wording', () => {
     expect(display.triggerLabel).toBe(trigger);
     expect(display.canTrigger).toBe(canTrigger);
     expect(display.description).not.toMatch(INTERNAL_WORDS);
+    expect(display.description).not.toMatch(/明天会恢复|稍后会自动更新/);
     expect(display.reasonDetail ?? '').not.toMatch(INTERNAL_WORDS);
   });
 
   it.each([
     ['failed with a tag problem', { status: 'failed', error_code: 'invalid_model_output',
       stages: [{ name: 'generate', status: 'failed', error_code: 'organization_invalid_tag_candidate', attempts: 1 }] }, '没能完成'],
-    ['paused by quota', { status: 'blocked', error_code: 'quota_exceeded' }, '额度已用完'],
-    ['waiting on usage', { status: 'failed', error_code: 'usage_uncertain', web_archive_retry_available: false }, '稍后更新'],
+    ['paused by quota', { status: 'blocked', error_code: 'quota_exceeded' }, '额度不足'],
+    ['waiting on usage', { status: 'failed', error_code: 'usage_uncertain', web_archive_retry_available: false }, '待核对'],
     ['partly kept', { status: 'partial', error_code: 'organization_fields_discarded', summary: '保留的摘要',
       stages: [{ name: 'generate', status: 'partial', error_code: 'organization_invalid_project_candidate', attempts: 1 }] }, '部分完成'],
   ] as const)('keeps internal causes out of the %s state, details included', async (_, org, label) => {
@@ -141,8 +143,10 @@ describe('v0.17 organization status wording', () => {
       hasProjects: true,
       isInTrash: false,
     });
-    expect(blockedNoRecovery.headline).toBe('额度已用完');
+    expect(blockedNoRecovery.headline).toBe('额度不足');
+    expect(blockedNoRecovery.reason).toBe('当前可用的 AI 额度不足以完成这次整理，可稍后再试。原文已保存。');
     expect(blockedNoRecovery.ledgerBlockedNote).toBeUndefined();
+    expect(organizationStatusLabel('blocked')).toBe('额度不足');
 
     const blockedWithRecovery = classifyCollectionFiling({
       collection: {
@@ -159,7 +163,8 @@ describe('v0.17 organization status wording', () => {
       hasProjects: true,
       isInTrash: false,
     });
-    expect(blockedWithRecovery.headline).toBe('额度已用完');
+    expect(blockedWithRecovery.headline).toBe('额度不足');
+    expect(blockedWithRecovery.reason).toContain('当前 AI 额度不足');
     expect(blockedWithRecovery.reason).toContain('原文已保存。');
     expect(blockedWithRecovery.ledgerBlockedNote).toBeUndefined();
   });
@@ -207,6 +212,6 @@ describe('v0.17 organization status wording', () => {
     );
     const region = await screen.findByRole('region', { name: '归类结果' });
     await userEvent.click(within(region).getByText('更多管理与整理详情'));
-    expect(within(region).getByText('今天的 AI 额度已用完，明天会恢复。原文已保存。')).toBeVisible();
+    expect(within(region).getByText('当前可用的 AI 额度不足以完成这次整理，可稍后再试。原文已保存。')).toBeVisible();
   });
 });

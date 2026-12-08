@@ -2292,7 +2292,7 @@ export function CollectionDetailView({
                 <p className="sp-help">
                   {collection.organization.status === 'blocked' &&
                   collection.organization.error_code === 'quota_exceeded'
-                    ? '上次重试因为今天的 AI 额度用完而暂停，还没有用掉额度。确认后会重新排队，发送时会使用 AI 额度。'
+                    ? '上次重试因为当前 AI 额度不足而暂停，还没有用掉额度。确认后会重新排队，发送时会使用 AI 额度。'
                     : '上次网页归类已经用过一次 AI 额度。确认后会用下面这些已保存的网页内容再归类一次，会再用一次 AI 额度。'}
                 </p>
                 <p className="sp-help sp-break-anywhere">

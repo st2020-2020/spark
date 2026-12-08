@@ -71,7 +71,7 @@ export function organizationStatusLabel(status: string): string {
     partial: '整理部分完成',
     failed: '整理没能完成',
     skipped: '未整理',
-    blocked: '额度已用完',
+    blocked: '额度不足',
     superseded: '内容已更新',
   };
   return labels[status] ?? status;
