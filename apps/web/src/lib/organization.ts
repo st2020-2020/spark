@@ -441,12 +441,28 @@ export function classifyOrganizationDisplay(params: {
         noProjectSuggestion: !hasSuggestedOrEffective,
       };
     }
+    const canTrigger = !isWebArchiveLedgerBlocked && !hasRecoveryAction;
+    if (errCode === 'image_material_timeout') {
+      return {
+        kind: 'partial',
+        badgeLabel: '部分完成',
+        pillTone: 'warning',
+        description: canTrigger
+          ? organizationErrorMessage('image_material_timeout')
+          : '等图片识别太久，这次没有用上图片内容。',
+        canTrigger,
+        triggerLabel: '重新整理',
+        noProjectSuggestion: false,
+      };
+    }
     return {
       kind: 'partial',
       badgeLabel: '部分完成',
       pillTone: 'warning',
-      description: '有一部分没有整理完，可以在整理详情里查看，或重新整理。',
-      canTrigger: !isWebArchiveLedgerBlocked && !hasRecoveryAction,
+      description: canTrigger
+        ? '有一部分没有整理完，可以在整理详情里查看，或重新整理。'
+        : '有一部分没有整理完，可以在整理详情里查看，也可以手动选择项目。',
+      canTrigger,
       triggerLabel: '重新整理',
       noProjectSuggestion: false,
     };
@@ -875,7 +891,9 @@ export function classifyCollectionFiling(params: {
           badgeLabel: '仍待归类',
           pillTone: 'warning',
           headline: orgDisplay.badgeLabel,
-          reason: '上次重试因为今天的 AI 额度用完而暂停，还没有用掉额度。额度恢复后可以再试一次。',
+          reason:
+            '上次重试因为今天的 AI 额度用完而暂停，还没有用掉额度。额度恢复后可以再试一次。' +
+            ORIGINAL_SAVED,
           effectiveProjects,
           suggestedProjects,
           rejectedProjects,
@@ -898,9 +916,10 @@ export function classifyCollectionFiling(params: {
 
     const headline = orgDisplay.badgeLabel;
     const reason = isQuota ? organizationErrorMessage('quota_exceeded') : orgDisplay.description;
-    const ledgerBlockedNote = webArchiveBlockedByLedger
-      ? '上次网页归类已经用过 AI 额度，为了不重复使用额度，这里不再提供直接重试。可以手动选择项目，或修改内容后重新整理。'
-      : undefined;
+    const ledgerBlockedNote =
+      webArchiveBlockedByLedger && !isQuota && aiPlatformEnabled && aiTrialEligible
+        ? '上次网页归类已经用过 AI 额度，为了不重复使用额度，这里不再提供直接重试。可以手动选择项目，或修改内容后重新整理。'
+        : undefined;
     const nextStep: CollectionFilingNextStep =
       canShowWebArchive && organization.web_archive_retry_available === true
         ? { kind: 'open_web_archive', label: '重试网页归类' }
