@@ -1307,7 +1307,15 @@ export function CollectionDetailView({
         <button type="button" className="sp-btn--quiet sp-btn--icon" aria-label="关闭阅读区" onClick={onClose}>
           <X size={18} strokeWidth={2} aria-hidden="true" />
         </button>
-        <Link to={`/collections/${id}`} state={{ from: backTo }} className="sp-btn--quiet">
+        <Link
+          to={`/collections/${id}`}
+          state={{ from: backTo }}
+          className="sp-btn--quiet"
+          onClick={event => {
+            if (event.button !== 0 || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+            if (!confirmLeavingImageDraft()) event.preventDefault();
+          }}
+        >
           <span>在整页打开</span>
         </Link>
       </div>

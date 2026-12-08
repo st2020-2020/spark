@@ -525,6 +525,13 @@ button:disabled {
   display: contents;
 }
 
+/* If a pending image keeps the editor open on resize, give it the full narrow column. */
+@media (width < 1280px) {
+  .sp-reading-layout.is-open > .sp-reading-list {
+    display: none;
+  }
+}
+
 @media (min-width: 1280px) {
   .sp-workspace:has(.sp-reading-layout.is-open) {
     max-width: 1400px;

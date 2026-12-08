@@ -374,9 +374,13 @@ export function CollectionCard({
   const isReading = readingPane?.openId === collection.id;
   // Beside a list with a reading pane the note opens there; elsewhere as its own page.
   const openDetail = (edit?: boolean) => {
+    if (readingPane) {
+      if (!readingPane.open(collection.id, { edit })) return;
+    } else {
+      if (!confirmLeavingImageDraft()) return;
+      navigate(`/collections/${collection.id}`, { state: edit === undefined ? detailState : { ...detailState, edit } });
+    }
     recordOpened(collection.id);
-    if (readingPane) readingPane.open(collection.id, { edit });
-    else navigate(`/collections/${collection.id}`, { state: edit === undefined ? detailState : { ...detailState, edit } });
   };
   const hasUrl = collection.content_types.includes('url');
   const hasImage = collection.content_types.includes('image');
@@ -426,7 +430,6 @@ export function CollectionCard({
       if (!selection.disabled) selection.onToggle();
       return;
     }
-    if (!confirmLeavingImageDraft()) return;
     openDetail();
   };
 
@@ -451,7 +454,6 @@ export function CollectionCard({
         }
         if (key === 'enter' || key === 'e') {
           e.preventDefault();
-          if (!confirmLeavingImageDraft()) return;
           openDetail(key === 'e');
         } else if (key === 'f') {
           e.preventDefault();

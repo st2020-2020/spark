@@ -31,7 +31,7 @@ export interface ReadingPaneOpenOptions {
 export interface ReadingPaneControls {
   /** The note shown in the pane, if any. */
   openId: string | null;
-  open: (id: string, options?: ReadingPaneOpenOptions) => void;
+  open: (id: string, options?: ReadingPaneOpenOptions) => boolean;
   close: () => void;
 }
 

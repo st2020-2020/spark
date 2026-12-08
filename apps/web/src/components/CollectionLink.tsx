@@ -33,10 +33,12 @@ export function CollectionLink({
       {...props}
       to={`/collections/${id}${targetHash}`}
       onClick={(e) => {
-        record(id);
-        if (!readingPane || props.target || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+        if (!readingPane || props.target || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) {
+          record(id);
+          return;
+        }
         e.preventDefault();
-        readingPane.open(id, { hash: targetHash });
+        if (readingPane.open(id, { hash: targetHash })) record(id);
       }}
       onAuxClick={(e) => {
         if (e.button === 1) record(id);

@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, useLocation } from 'react-router-dom';
@@ -116,6 +116,45 @@ describe('v0.17 wide reading pane', () => {
     await waitFor(() => expect(screen.queryByRole('region', { name: /^阅读区/ })).toBeNull());
     expect(address()).toBe('/collections?within=30');
     expect(card('较早的笔记')).toHaveFocus();
+  });
+
+  it('keeps an unsaved image when the user cancels switching or closing the pane', async () => {
+    const adapter = await signedInAdapter();
+    const note = await saveNote(adapter, '编辑中的收藏');
+    await saveNote(adapter, '下一条收藏');
+    const ui = userEvent.setup();
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    vi.spyOn(adapter, 'uploadFileBytes').mockImplementation(() => new Promise(() => {}));
+    try {
+      renderAt(`/collections?note=${note.id}`, adapter);
+      const pane = await screen.findByRole('region', { name: '阅读区：编辑中的收藏' });
+      await ui.click(await within(pane).findByRole('button', { name: '编辑' }));
+      await ui.upload(await within(pane).findByLabelText('选择新增图片'), new File(['image'], '新图.png', { type: 'image/png' }));
+      await within(pane).findByText('新图.png');
+      await ui.click(screen.getByRole('link', { name: '查看详情：下一条收藏' }));
+      expect(address()).toBe(`/collections?note=${note.id}`);
+      await ui.click(within(pane).getByRole('button', { name: '关闭阅读区' }));
+      expect(within(pane).getByText('新图.png')).toBeVisible();
+      await ui.click(within(pane).getByRole('link', { name: '在整页打开' }));
+      expect(address()).toBe(`/collections?note=${note.id}`);
+      setWide(false);
+      await waitFor(() => expect(confirm).toHaveBeenCalledTimes(4));
+      expect(within(pane).getByText('新图.png')).toBeVisible();
+      confirm.mockReturnValue(true);
+      await ui.click(within(pane).getByRole('button', { name: '关闭阅读区' }));
+      await waitFor(() => expect(address()).toBe('/collections'));
+    } finally {
+      confirm.mockRestore();
+    }
+  });
+
+  it('keeps an invalid shared note address on its list without requesting a detail', async () => {
+    wide = false;
+    const adapter = await signedInAdapter();
+    const detail = vi.spyOn(adapter, 'getCollection');
+    renderAt('/collections?within=30&note=broken-link', adapter);
+    await waitFor(() => expect(address()).toBe('/collections?within=30'));
+    expect(detail).not.toHaveBeenCalled();
   });
 
   it('opens a shared address as the full page on narrow screens and when the window narrows', async () => {
