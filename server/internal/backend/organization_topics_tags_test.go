@@ -83,6 +83,7 @@ func TestOrganizationCreatesMaterialTagsWithAnEmptyCatalog(t *testing.T) {
 							tag["evidence"] = nil
 						}
 					}
+					reply["search_phrases"] = []string{"上线演练"}
 					schema, err := jsonschema.CompileString("https://example.test/model-result.json", string(request.ResponseFormat.Schema.Value))
 					var candidate any
 					if err != nil || !request.ResponseFormat.Schema.Strict || json.Unmarshal(jsonBytes(reply), &candidate) != nil || schema.Validate(candidate) != nil {
@@ -95,8 +96,17 @@ func TestOrganizationCreatesMaterialTagsWithAnEmptyCatalog(t *testing.T) {
 			owner.do("POST", "/collections", collectionInput(id, "团队按发布流程上线，定期做回滚演练，上线以后持续维护"), uuid.NewString()).want(t, 201)
 			row := waitOrganization(t, owner, id, "succeeded", "failed")
 			tags := row["tags"].([]any)
-			if len(tags) != 3 || row["organization"].(map[string]any)["summary"] != "保留交付要点" || calls.Load() != 1 {
+			org := row["organization"].(map[string]any)
+			if len(tags) != 3 || org["summary"] != "保留交付要点" || calls.Load() != 1 {
 				t.Fatalf("zero-catalog result did not apply three tags and a summary: %v %v", row["organization"], tags)
+			}
+			if mode == "json_schema" {
+				phrases, _ := org["search_phrases"].([]any)
+				if len(phrases) != 1 || phrases[0] != "上线演练" {
+					t.Fatal("the strict reply did not persist its distinct search phrase")
+				}
+			} else if org["search_phrases"] != nil {
+				t.Fatal("a reply in the old shape invented a search phrase")
 			}
 			for _, raw := range tags {
 				if raw.(map[string]any)["decision"] != "auto" {

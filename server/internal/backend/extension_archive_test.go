@@ -40,6 +40,7 @@ func TestExtensionCaptureArchivesTitleAndSelection(t *testing.T) {
 			"title": "合成笔记", "tag_candidates": []any{},
 			"project_candidates": []modelProject{{ID: project, Reason: "材料记录花园滴灌", Confidence: .95,
 				Evidence: []modelEvidence{{SourceID: sourceID, Quote: "花园滴灌"}}}},
+			"search_phrases": []string{"庭院节水浇灌"},
 		}
 		modelReply(w, "stop", string(jsonBytes(result)), map[string]int{"prompt_tokens": 100, "completion_tokens": 40})
 	})
@@ -59,6 +60,10 @@ func TestExtensionCaptureArchivesTitleAndSelection(t *testing.T) {
 			if org["status"] != "succeeded" || len(projects) != 1 || projects[0].(map[string]any)["decision"] != "auto" ||
 				projects[0].(map[string]any)["project_id"] != project {
 				t.Fatalf("extension capture did not archive: status=%v code=%v projects=%v", org["status"], org["error_code"], projects)
+			}
+			phrases, _ := org["search_phrases"].([]any)
+			if len(phrases) != 1 || phrases[0] != "庭院节水浇灌" {
+				t.Fatal("web archive did not apply the search phrase with its other results")
 			}
 			filtered := owner.do("GET", "/collections?project_id="+project, nil, "").want(t, 200)["items"].([]any)
 			found := false
@@ -271,7 +276,7 @@ func TestWebArchiveDiscardsInFlightResultAfterConsentWithdrawal(t *testing.T) {
 		readImageTextRequest(t, r)
 		entered <- struct{}{}
 		<-release
-		modelReply(w, "stop", `{"title":"设备维护","tag_candidates":[],"project_candidates":[],"topic_candidate":{"name":"设备维护","reason":"维护记录","evidence":[{"source_id":"page_title","quote":"设备维护"}]}}`,
+		modelReply(w, "stop", `{"title":"设备维护","tag_candidates":[],"project_candidates":[],"topic_candidate":{"name":"设备维护","reason":"维护记录","evidence":[{"source_id":"page_title","quote":"设备维护"}]},"search_phrases":["机械检修"]}`,
 			map[string]int{"prompt_tokens": 100, "completion_tokens": 40})
 	})
 	id := uuid.NewString()
@@ -290,6 +295,10 @@ func TestWebArchiveDiscardsInFlightResultAfterConsentWithdrawal(t *testing.T) {
 	row := waitOrganization(t, owner.apiClient, id, "superseded")
 	if len(row["projects"].([]any)) != 0 || len(owner.do("GET", "/projects", nil, "").want(t, 200)["items"].([]any)) != 0 || calls.Load() != 1 {
 		t.Fatal("a withdrawn policy wrote the in-flight archive or triggered another call")
+	}
+	if row["organization"].(map[string]any)["search_phrases"] != nil ||
+		len(owner.do("GET", "/search?q=机械检修", nil, "").want(t, 200)["items"].([]any)) != 0 {
+		t.Fatal("a withdrawn policy published the in-flight search phrase")
 	}
 	owner.do("PATCH", "/me/preferences", map[string]any{
 		"ai_enabled": true, "consent_version": extensionArchiveConsentVersion,

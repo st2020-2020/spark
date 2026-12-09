@@ -118,7 +118,7 @@
       ],
       "items": {
         "type": "string",
-        "minLength": 1,
+        "minLength": 2,
         "maxLength": 24
       },
       "maxItems": 12

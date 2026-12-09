@@ -355,11 +355,11 @@ func TestWorkerDoesNotApplyObsoleteInputsOrRevokedConsent(t *testing.T) {
 				_ = json.NewDecoder(r.Body).Decode(&request)
 				entered <- struct{}{}
 				<-release
-				title := "旧版本标题"
+				title, phrase := "旧版本标题", "过期说法"
 				if len(request.Messages) > 1 && strings.Contains(request.Messages[1].Content, "新材料") {
-					title = "新材料标题"
+					title, phrase = "新材料标题", "现行说法"
 				}
-				result := map[string]any{"title": title, "tag_candidates": []any{}, "project_candidates": []any{}}
+				result := map[string]any{"title": title, "tag_candidates": []any{}, "project_candidates": []any{}, "search_phrases": []string{phrase}}
 				_ = json.NewEncoder(w).Encode(map[string]any{"choices": []any{map[string]any{"finish_reason": "stop", "message": map[string]any{"content": string(jsonBytes(result))}}}, "usage": map[string]any{"prompt_tokens": 10, "completion_tokens": 10}})
 			}))
 			defer provider.Close()
@@ -397,11 +397,18 @@ func TestWorkerDoesNotApplyObsoleteInputsOrRevokedConsent(t *testing.T) {
 				if row["display_title"] != "新材料标题" {
 					t.Fatal("obsolete content result replaced new content")
 				}
+				phrases, _ := row["organization"].(map[string]any)["search_phrases"].([]any)
+				if len(phrases) != 1 || phrases[0] != "现行说法" {
+					t.Fatal("only the current version should publish a search phrase")
+				}
 			} else {
 				row = waitOrganization(t, user, id, "superseded", "skipped")
-				if row["display_title"] == "旧版本标题" {
+				if row["display_title"] == "旧版本标题" || row["organization"].(map[string]any)["search_phrases"] != nil {
 					t.Fatal("revoked authorization still applied model result")
 				}
+			}
+			if hits := user.do("GET", "/search?q=过期说法", nil, "").want(t, 200)["items"].([]any); len(hits) != 0 {
+				t.Fatal("a superseded run returned a search hit")
 			}
 			var applied *time.Time
 			if err := app.Pool.QueryRow(ctx, `SELECT applied_at FROM organization_runs WHERE id=$1`, oldRun).Scan(&applied); err != nil {
