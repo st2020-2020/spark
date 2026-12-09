@@ -27,7 +27,7 @@ const (
 // Recorded on each run so results can be traced to the prompt that made them.
 const searchPhrasesPromptSuffix = "+phrases-v1"
 
-const searchPhrasesPrompt = ` Also return search_phrases: up to 12 short phrases (2–24 characters each, not sentences) a person might later type to find this material, such as synonyms, broader subjects, everyday wording and common Chinese or English equivalents. Base them only on the sources. Do not repeat the title or tag names, and avoid words that fit almost any note, such as 资料, 笔记 or 学习. Use [] when nothing useful applies.`
+const searchPhrasesPrompt = ` Also return search_phrases: up to 12 short phrases (2–24 characters each, not sentences) a person might later type to find this material, such as synonyms, broader subjects, everyday wording and common Chinese or English equivalents. Base them only on the sources. Do not repeat the title or tag names, and avoid words that fit almost any note, such as 资料, 笔记 or 学习. Write useful phrases even when no project or tag fits. Use [] when no useful phrase applies.`
 
 // searchPhrases keeps the usable entries from an untrusted model field. It
 // never fails: anything malformed is dropped and the rest of the result stands.
@@ -48,7 +48,7 @@ func searchPhrases(raw json.RawMessage, title string, tags []modelTag) []string 
 		}
 		phrase = norm.NFC.String(strings.TrimSpace(phrase))
 		key := phraseKey(phrase)
-		if !usableSearchPhrase(phrase) || seen[key] {
+		if !usableSearchPhrase(phrase, key) || seen[key] {
 			continue
 		}
 		seen[key] = true
@@ -60,12 +60,11 @@ func searchPhrases(raw json.RawMessage, title string, tags []modelTag) []string 
 	return out
 }
 
-func usableSearchPhrase(phrase string) bool {
+func usableSearchPhrase(phrase, folded string) bool {
 	n := utf8.RuneCountInString(phrase)
-	lower := strings.ToLower(phrase)
 	return n >= minSearchPhraseRunes && n <= maxSearchPhraseRunes &&
-		!strings.ContainsFunc(phrase, unicode.IsControl) &&
-		!strings.Contains(lower, "://") && !strings.HasPrefix(lower, "www.")
+		!strings.ContainsFunc(phrase, unicode.IsControl) && !strings.ContainsAny(phrase, "\u2028\u2029") &&
+		!strings.Contains(folded, "://") && !strings.Contains(folded, "www.")
 }
 
 // phraseKey folds case and full-width forms so 「ＡＩ」 and 「ai」 count once.

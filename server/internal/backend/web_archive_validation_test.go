@@ -248,6 +248,19 @@ func TestWebArchiveStrictPromptUsesRequiredNullableFields(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	_, sample, found := strings.Cut(prompt, "No-match example: ")
+	var noMatch map[string]any
+	if !found || json.NewDecoder(strings.NewReader(sample)).Decode(&noMatch) != nil || schema.Validate(noMatch) != nil {
+		t.Fatal("the no-match example did not satisfy the actual strict request schema")
+	}
+	phrases, ok := noMatch["search_phrases"].([]any)
+	if !ok || len(phrases) == 0 {
+		t.Fatal("the example omitted useful phrases despite having no project or tags")
+	}
+	delete(noMatch, "search_phrases")
+	if schema.Validate(noMatch) == nil {
+		t.Fatal("the strict mode accepted a missing required phrase field")
+	}
 	for _, phrases := range []string{`null`, `["花园维护","滴灌"]`} {
 		var result any
 		if err := json.Unmarshal([]byte(`{"title":"合成标题","summary":null,"tag_candidates":[{"name":"园艺养护","tag_id":null,"evidence":null}],"project_candidates":[],"topic_candidate":null,"search_phrases":`+phrases+`}`), &result); err != nil ||

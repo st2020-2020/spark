@@ -518,7 +518,7 @@ func modelPayload(route AIRoute, cfg AIConfig, input textInput) ([]byte, int64, 
 			system += " Emit one compact JSON object without markdown or analysis. Use at most one short exact quote per item and a short reason. Omit summary when optional and redundant (use null if required)."
 		}
 		if compactWeb || route.OutputMode == "json_object" {
-			example := `{"title":"Saved reference","summary":null,"tag_candidates":[],"project_candidates":[]`
+			example := `{"title":"发布练习记录","summary":null,"tag_candidates":[],"project_candidates":[],"search_phrases":["上线演练","release drill"]`
 			if input.archivesProject() {
 				example += `,"topic_candidate":null`
 			}

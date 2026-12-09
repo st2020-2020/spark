@@ -481,3 +481,87 @@ func TestUpgradeV18PreservesWebAndExtensionDeviceSessions(t *testing.T) {
 		t.Fatalf("upgrade lost a legacy extension credential or grant: %v", err)
 	}
 }
+
+func TestUpgradeV20PreservesOrganizationAndDefaultsSearchPhrases(t *testing.T) {
+	ctx, pool := t.Context(), migrationTestPool(t)
+	for _, name := range migrationNames[:20] {
+		sql, err := migrations.ReadFile("migrations/" + name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		execTestSQL(t, pool, string(sql))
+	}
+	execTestSQL(t, pool, `CREATE TABLE schema_migrations(version int PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now());
+		INSERT INTO schema_migrations(version) SELECT generate_series(1,20)`)
+	owner, id, run := uuid.New(), uuid.New(), uuid.New()
+	execTestSQL(t, pool, `INSERT INTO users(id,email_normalized,password_hash,ai_enabled,ai_consent_version,image_consent_version,image_consented_at)
+		VALUES($1,'phrases-upgrade@example.test','synthetic',true,'spark-ai-extension-archive-v1','deepseek-images-v1',now())`, owner)
+	execTestSQL(t, pool, `INSERT INTO collections(id,user_id,document,plain_text,intent,content_version)
+		VALUES($1,$2,'{"schema_version":1}','研究齿轮传动','',3)`, id, owner)
+	execTestSQL(t, pool, `INSERT INTO organization_runs(id,user_id,collection_id,content_version,user_policy_version,
+		collection_policy_version,image_user_policy_version,status,result,applied_at)
+		VALUES($1,$2,$3,3,1,1,1,'succeeded','{"title":"传动研究"}',now())`, run, owner, id)
+	execTestSQL(t, pool, `INSERT INTO organization_current(user_id,collection_id,run_id,content_version,generated_title,summary)
+		VALUES($1,$2,$3,3,'传动研究','合成摘要')`, owner, id, run)
+
+	check := func(expected string) {
+		t.Helper()
+		var preserved bool
+		err := pool.QueryRow(ctx, `SELECT c.plain_text='研究齿轮传动' AND c.content_version=3
+			AND oc.generated_title='传动研究' AND oc.summary='合成摘要' AND oc.content_version=3
+			AND oc.search_phrases=$4::jsonb AND r.result='{"title":"传动研究"}'::jsonb
+			FROM collections c JOIN organization_current oc ON (oc.user_id,oc.collection_id)=(c.user_id,c.id)
+			JOIN organization_runs r ON (r.user_id,r.id)=(oc.user_id,oc.run_id)
+			WHERE (c.user_id,c.id,r.id)=($1,$2,$3)`, owner, id, run, expected).Scan(&preserved)
+		if err != nil || !preserved {
+			t.Fatalf("migration did not preserve organization and expected phrases: %v", err)
+		}
+	}
+	if err := Migrate(ctx, pool); err != nil {
+		t.Fatal(err)
+	}
+	check(`[]`)
+	const isImageRunCurrent = `SELECT EXISTS(SELECT 1 FROM organization_current_image_runs WHERE user_id=$1 AND run_id=$2)`
+	var visible bool
+	if err := pool.QueryRow(ctx, isImageRunCurrent, owner, run).Scan(&visible); err != nil || !visible {
+		t.Fatalf("v21 did not recognize an image run under the current consent: %v", err)
+	}
+	for _, test := range []struct {
+		name, change string
+		target       uuid.UUID
+	}{
+		{"legacy text-only consent", "UPDATE users SET ai_consent_version='spark-ai-v1' WHERE id=$1", owner},
+		{"withdrawn image consent", "UPDATE users SET image_consent_version=NULL,image_consented_at=NULL WHERE id=$1", owner},
+		{"new text policy", "UPDATE users SET ai_policy_version=2 WHERE id=$1", owner},
+		{"new image policy", "UPDATE users SET image_policy_version=2 WHERE id=$1", owner},
+		{"new collection policy", "UPDATE collections SET ai_policy_version=2 WHERE id=$1", id},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			tx, err := pool.Begin(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer tx.Rollback(t.Context())
+			if _, err = tx.Exec(t.Context(), test.change, test.target); err != nil {
+				t.Fatal(err)
+			}
+			var visible bool
+			if err = tx.QueryRow(t.Context(), isImageRunCurrent, owner, run).Scan(&visible); err != nil || visible {
+				t.Fatalf("the image run remained current after %s: %v", test.name, err)
+			}
+		})
+	}
+	execTestSQL(t, pool, `UPDATE organization_current SET search_phrases='["齿轮组"]' WHERE collection_id=$1`, id)
+	if err := Migrate(ctx, pool); err != nil {
+		t.Fatal(err)
+	}
+	if err := Ready(ctx, pool); err != nil {
+		t.Fatal(err)
+	}
+	check(`["齿轮组"]`)
+	_, err := pool.Exec(ctx, `UPDATE organization_current SET search_phrases='{}' WHERE collection_id=$1`, id)
+	var constraint *pgconn.PgError
+	if !errors.As(err, &constraint) || constraint.Code != "23514" {
+		t.Fatalf("migration failed to enforce a JSON array: %v", err)
+	}
+}
