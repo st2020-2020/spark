@@ -77,10 +77,15 @@ describe('Spark Web key flows', () => {
     const project = await api.createProject({ name: '山地记录', description: '', focus_points: [] }, 'seed');
     await api.createCollection({ id: crypto.randomUUID(), original_url: 'https://example.com/AlpineRecall',
       document: EMPTY_DOCUMENT, intent: 'AlpineRecall', upload_ids: [], tag_ids: [], project_ids: [project.id] }, 'note');
+    const search = vi.spyOn(api, 'searchCollections');
     renderWithAdapter([`/projects/${project.id}`], api);
     const user = userEvent.setup();
-    await user.type(await screen.findByLabelText('在当前项目内搜索'), 'AlpineRecall');
-    await user.selectOptions(screen.getByRole('combobox', { name: '筛选类型' }), 'url');
+    await user.selectOptions(await screen.findByRole('combobox', { name: '筛选类型' }), 'url');
+    await user.type(screen.getByLabelText('在当前项目内搜索'), 'AlpineRecall');
+    // The keyword applies after a debounce and swaps the list. A card found
+    // before that can be unmounted mid-click, so wait for the search to settle.
+    await waitFor(() => expect(search.mock.calls.at(-1)?.[0]).toMatchObject({ q: 'AlpineRecall', type: 'url' }));
+    await search.mock.results[search.mock.results.length - 1].value;
     await user.click(await screen.findByRole('link', { name: /查看详情/ }));
     await user.click(await screen.findByRole('link', { name: '返回' }));
     expect(await screen.findByLabelText('在当前项目内搜索')).toHaveValue('AlpineRecall');
@@ -181,7 +186,8 @@ describe('Spark Web key flows', () => {
     await screen.findByText('保存的内容会出现在这里。');
     expect(getSidebar().queryByRole('link', { name: '查看全部' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: '保存收藏' })).toBeDisabled();
-  });
+    // Admin import, verification and registration run as one flow; about 4 seconds even in a lone worker.
+  }, 15000);
 
   it('creates a project and saves a URL + intent collection from calm composer', async () => {
     const user = userEvent.setup();

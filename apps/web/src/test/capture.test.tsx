@@ -379,6 +379,8 @@ describe('capture and recall', () => {
       localStorage.setItem('spark:appearance', JSON.stringify({ palette, theme: 'light' }));
       window.dispatchEvent(new StorageEvent('storage', { key: 'spark:appearance', storageArea: localStorage }));
     };
+    // The account region renders before the account colors load; the check below is only meaningful once they have.
+    await waitFor(() => expect(document.documentElement.dataset.palette).toBe('matcha'));
     fromOtherTab('sea');
     expect(document.documentElement.dataset.palette).toBe('matcha');
     await userEvent.click(account.getByRole('button', { name: '退出登录' }));
