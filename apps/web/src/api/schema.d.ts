@@ -1702,6 +1702,8 @@ export interface components {
             stages: components["schemas"]["Stage"][];
             generated_title?: string;
             summary?: string;
+            /** @description 整理时生成的找回用说法，只读。仅在对应当前内容版本、收藏未排除 AI 整理且所用图片材料仍获授权时返回；没有时省略。 */
+            search_phrases?: string[];
             /** @description 普通文字整理保留已验证字段时可返回 partial 与 organization_fields_discarded。整体校验失败仍返回 failed 与 invalid_model_output。网页归类沿用既有错误码。 */
             error_code?: string;
             /** Format: date-time */
@@ -1852,8 +1854,11 @@ export interface components {
         SearchHit: {
             collection: components["schemas"]["CollectionSummary"];
             snippets: {
-                /** @enum {string} */
-                field: "title" | "text" | "intent" | "url" | "extraction" | "image_text" | "image_description" | "tag";
+                /**
+                 * @description search_phrase 表示该收藏靠整理时生成的找回用说法命中，text 为命中的那条说法。
+                 * @enum {string}
+                 */
+                field: "title" | "text" | "intent" | "url" | "extraction" | "image_text" | "image_description" | "tag" | "search_phrase";
                 text: string;
             }[];
         };

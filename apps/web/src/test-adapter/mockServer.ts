@@ -133,6 +133,8 @@ export interface TestAdapter extends SparkApi {
   setMockUploadBehavior(behavior: MockUploadBehavior): void;
   setMockUrlExtractionBehavior(behavior: MockUrlExtractionBehavior): void;
   setMockCollectionExtractions(collectionId: string, items: Extraction[]): void;
+  /** Stand-in for a finished organization that wrote search phrases for the current content. */
+  setMockSearchPhrases(collectionId: string, phrases: string[]): void;
   setMockPurgeBehavior(behavior: MockPurgeBehavior): void;
   setMockPurgeStatus(collectionId: string, status: Accepted['status']): void;
   setMockImageAnalysisBehavior(behavior: MockImageAnalysisBehavior): void;
@@ -899,6 +901,8 @@ export function createTestAdapter(): TestAdapter {
       ],
       generated_title: generatedTitle,
       summary,
+      // A stand-in for model-written phrases so the detail and search UI can be previewed.
+      ...(generatedTitle ? { search_phrases: [`关于${generatedTitle.slice(0, 8)}`] } : {}),
       ...(webArchiveStatus ? { web_archive_status: webArchiveStatus } : {}),
       updated_at: now,
     };
@@ -958,6 +962,12 @@ export function createTestAdapter(): TestAdapter {
       const col = collections.find((c) => c.id === collectionId);
       if (!col) return;
       col.extractions = structuredClone(items);
+    },
+
+    setMockSearchPhrases(collectionId: string, phrases: string[]) {
+      const col = collections.find((c) => c.id === collectionId);
+      if (!col) return;
+      col.organization = { ...col.organization, content_version: col.content_version, search_phrases: [...phrases] };
     },
 
     setMockPurgeBehavior(behavior: MockPurgeBehavior) {
@@ -3293,7 +3303,16 @@ export function createTestAdapter(): TestAdapter {
           { field: 'tag', value: tagText },
         ];
         const haystack = fields.map((f) => f.value.toLowerCase()).join('\n');
-        if (!terms.every((t) => haystack.includes(t.toLowerCase()))) {
+        // Mirrors the server: phrases count only for the current content of a
+        // note that still allows AI, and match in either direction.
+        const phrases = c.organization?.content_version === c.content_version && !c.ai_excluded
+          ? c.organization.search_phrases ?? [] : [];
+        const phraseFor = (term: string) => phrases.find((p) => {
+          const lower = p.toLowerCase();
+          return lower.includes(term) || ([...p].length >= 3 && term.includes(lower));
+        });
+        const lowerTerms = terms.map((t) => t.toLowerCase());
+        if (!lowerTerms.every((t) => haystack.includes(t) || phraseFor(t))) {
           continue;
         }
         const snippets: SearchHit['snippets'] = [];
@@ -3305,7 +3324,12 @@ export function createTestAdapter(): TestAdapter {
             snippets.push({ field: f.field, text: f.value.slice(start, start + 160) });
           }
         }
-        const rank = c.display_title.toLowerCase() === query.q.trim().toLowerCase() ? 2
+        const phraseOnlyTerms = lowerTerms.filter((t) => !haystack.includes(t));
+        for (const phrase of new Set(phraseOnlyTerms.map(phraseFor))) {
+          if (phrase) snippets.push({ field: 'search_phrase', text: phrase });
+        }
+        const rank = phraseOnlyTerms.length > 0 ? -1
+          : c.display_title.toLowerCase() === query.q.trim().toLowerCase() ? 2
           : snippets.some(s => s.field === 'title' || s.field === 'tag') ? 1 : 0;
         hits.push({ hit: { collection: toSummary(c), snippets }, rank });
       }
