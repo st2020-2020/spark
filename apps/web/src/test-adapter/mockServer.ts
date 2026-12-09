@@ -607,8 +607,12 @@ export function createTestAdapter(): TestAdapter {
         !c.deleted_at &&
         (c.manual_title?.trim() || derivePlainText(c.document).trim() || c.intent.trim()),
     );
+    const cloned = structuredClone(rest);
+    if (cloned.organization && (c.ai_excluded || cloned.organization.content_version !== c.content_version)) {
+      delete cloned.organization.search_phrases;
+    }
     return {
-      ...structuredClone(rest),
+      ...cloned,
       web_archive_available: hasWebMaterial,
       source_collection_id: resolveLiveSourceCollectionId(c),
       follow_up_count: countThreadActivePeers(c),

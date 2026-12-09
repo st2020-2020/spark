@@ -25,6 +25,10 @@ export function ImageAnalysisSettingsCard() {
     mutationFn: () => api.setImageAnalysisPreferences({ enabled: false }),
     onSuccess: (updated) => {
       queryClient.setQueryData(['me', 'image-analysis'], updated);
+      queryClient.removeQueries({ queryKey: ['collections-command'] });
+      queryClient.removeQueries({ queryKey: ['collection'] });
+      queryClient.removeQueries({ queryKey: ['collections'] });
+      queryClient.removeQueries({ queryKey: ['project-collections'] });
       pushToast({ message: '已关闭图片理解（原图保存与浏览不受影响）' });
     },
     onError: (err) => {
