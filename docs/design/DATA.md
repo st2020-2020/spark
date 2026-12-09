@@ -79,6 +79,8 @@ v0.13 的编辑权限仅由带明示能力请求的密码直登签发。编辑�
 
 v20 为网页归类运行增加 `web_archive_decision_version` 和 `web_archive_recovery_of`。同账号、收藏和内容版本最多登记一条付费恢复运行。旧版格式失败只接受初始决策版本、无项目关联、无成功运行且有匹配的已结算账本；新截断使用出站时的决策快照。恢复登记和 River 入队同事务，文字 Worker 复核授权与版本，最多派发一次并独立记账。额度竞争导致零次派发且无账本记录时，用户可重排同一运行。旧账保留，新增迁移不主动派发。
 
+v21 为 `organization_current` 增加 `search_phrases`（JSON 数组，默认 `[]`）。整理结果在写入标题和摘要的同一事务中写入说法，每次整理整体替换；迁移不回填旧结果。整理运行的 `prompt_version` 在原有版本后追加 `+phrases-v1`。
+
 ## 回访与时间
 
 | 表 | 字段 | 约束与索引 |
@@ -96,7 +98,7 @@ v20 为网页归类运行增加 `web_archive_decision_version` 和 `web_archive_
 | --- | --- | --- |
 | extractions | id, user_id, collection_id, content_version, source_kind enum(url,image), source_id text, attachment_id?, status, text?, source_title?, evidence_meta jsonb, error_code?, extractor_version, image_user_policy_version?, image_collection_policy_version?, created_at, updated_at | 在账号、收藏、内容版本和来源类型内使用来源 ID 与提取版本的固定大小摘要去重。保留并核对原始来源 ID。图片作业按账号、附件和提取版本唯一，引用同账号同收藏的附件。网址来源使用主要网址和内容版本 |
 | organization_runs | id, user_id, collection_id, content_version, user_policy_version, collection_policy_version, image_waiting, image_user_policy_version?, status, stages jsonb, model_id?, prompt_version, matching_policy_version, project_snapshot jsonb, result jsonb, error_code?, started_at?, completed_at?, created_at, updated_at | 同输入和策略仅一个活动运行，由部分唯一约束或任务唯一性配合事务保证 |
-| organization_current | user_id, collection_id, run_id, generated_title?, summary?, content_version, updated_at | 收藏唯一；仅用于当前版本的显示；过期结果可从运行历史诊断 |
+| organization_current | user_id, collection_id, run_id, generated_title?, summary?, search_phrases, content_version, updated_at | 收藏唯一；仅用于当前版本的显示；过期结果可从运行历史诊断；`search_phrases` 为 JSON 数组（默认 `[]`），只在内容版本一致、收藏未排除 AI 整理且所用图片材料仍获授权时参与搜索和展示，永久删除时随本行清除 |
 | usage_reservations | id, user_id, run_id?, image_extraction_id?, attempt_no, budget_day date, reserved_units bigint, actual_units?, state enum(reserved,settled,released,uncertain), created_at, updated_at | UNIQUE(run_id,attempt_no)；图片作业由同账号提取 ID 关联，每作业一条。删除来源后清除外键并保留账务 |
 | daily_budgets | scope enum(platform,user), owner_key, budget_day, limit_units, reserved_units, settled_units | 复合主键(scope,owner_key,budget_day)；事务行锁校验限额 |
 | model_configs | id, version, enabled bool, provider, model_id, region, deployment_scope, secret_ref, timeout_seconds, limits jsonb, created_at | secret_ref 指向服务端秘密配置；管理员读取仅返回是否已配置 |

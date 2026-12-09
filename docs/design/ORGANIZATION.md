@@ -32,7 +32,7 @@
 
 输入包括原始纯文本、用途说明、主要网址、已确认图片的 OCR、可读取的网页正文、用户已有标签及活动项目描述。总输入按模型上下文预算裁剪，保留每段的 source_id、内容版本和截取范围。
 
-结构化输出见 [结果 Schema](../../contracts/organization-result.schema.json) 和 [合成样例](../../contracts/examples/organization-result.json)，包含 title、可选 summary、tag_candidates、project_candidates。项目候选包含 project_id、reason、evidence 数组和辅助 confidence。evidence 引用输入 source_id 与原文短片段。后端校验项目集合、字符长度、引用片段和输出 Schema，无法校验的候选不自动采纳。标签包含已有 tag_id 时校验名称和归属，新标签按用户命名规则匹配或创建。
+结构化输出见 [结果 Schema](../../contracts/organization-result.schema.json) 和 [合成样例](../../contracts/examples/organization-result.json)，包含 title、可选 summary、tag_candidates、project_candidates，以及可选的 search_phrases（最多 12 条找回用的短说法，只用于搜索；不合格的条目单独丢弃，不改变整理状态）。项目候选包含 project_id、reason、evidence 数组和辅助 confidence。evidence 引用输入 source_id 与原文短片段。后端校验项目集合、字符长度、引用片段和输出 Schema，无法校验的候选不自动采纳。标签包含已有 tag_id 时校验名称和归属，新标签按用户命名规则匹配或创建。
 
 普通文字的项目推荐同时考虑资料讲述的主题和用户保存它的用途。项目说明和关注点解释该项目收录什么；正文及用途说明提供支持推荐的逐字引文。例如，针对同一摄影主题，供助手反复使用的拍摄指令可以推荐给指令模板项目，已拍照片的测光记录则需要自己的归属依据。证据不足或同样适合多个项目时可以不提建议。手写标题可在 Spark 内帮助选择候选，普通文字模型只收到授权范围内的材料。
 
