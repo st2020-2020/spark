@@ -30,6 +30,8 @@ type collectionRow struct {
 	HasImageMaterial   bool                   `json:"has_image_material"`
 	GeneratedTitle     *string                `json:"generated_title"`
 	GeneratedSummary   *string                `json:"generated_summary"`
+	// Already filtered by collectionSearchPhrases; nil when none apply.
+	GeneratedSearchPhrases []string `json:"generated_search_phrases"`
 }
 
 const organizationRunJSON = `jsonb_strip_nulls(jsonb_build_object('run_id',r.id,'content_version',r.content_version,'status',r.status,
@@ -69,6 +71,7 @@ const collectionJSONStart = `to_jsonb(c)||jsonb_build_object(
  'stored_organization',(SELECT ` + organizationRunJSON + ` FROM organization_runs r WHERE r.user_id=c.user_id AND r.collection_id=c.id AND r.content_version=c.content_version ORDER BY r.created_at DESC,r.id DESC LIMIT 1),
  'generated_title',` + collectionGeneratedTitle + `,
  'generated_summary',(SELECT summary FROM organization_current oc WHERE oc.user_id=c.user_id AND oc.collection_id=c.id AND oc.content_version=c.content_version),
+ 'generated_search_phrases',` + collectionSearchPhrases + `,
  'attachments',COALESCE((SELECT jsonb_agg(jsonb_build_object('id',a.id,'filename',a.filename,'mime_type',a.mime_type,
  'position',a.position,'size_bytes',a.size_bytes`
 
@@ -135,6 +138,10 @@ func scanCollection(row pgx.Row, extraColumns ...any) (collectionRow, error) {
 	}
 	out.Organization.GeneratedTitle = out.GeneratedTitle
 	out.Organization.Summary = out.GeneratedSummary
+	out.Organization.SearchPhrases = nil
+	if len(out.GeneratedSearchPhrases) > 0 {
+		out.Organization.SearchPhrases = &out.GeneratedSearchPhrases
+	}
 	return out, nil
 }
 func (s *Server) loadCollection(ctx context.Context, q querier, uid, id string) (collectionRow, error) {

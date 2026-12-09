@@ -33,7 +33,7 @@ func (i textInput) resultDiagnostic(issue string) string {
 
 func knownOrganizationField(name string) bool {
 	switch name {
-	case "title", "summary", "tag_candidates", "project_candidates", "topic_candidate":
+	case "title", "summary", "tag_candidates", "project_candidates", "topic_candidate", "search_phrases":
 		return true
 	default:
 		return false
@@ -174,6 +174,9 @@ func (w *TextWorker) validateResult(raw string, input textInput) (organizationRe
 	} else {
 		result.discardField("invalid_project_list")
 	}
+	// Phrases only help search. Bad entries are dropped without a diagnostic,
+	// so they never change the organization status or the other fields.
+	result.SearchPhrases = searchPhrases(fields["search_phrases"], result.Title, result.Tags)
 	// In ordinary responses omitted/null lists are not decisions. Explicit []
 	// is a decision; a nonempty list must supply at least one verified candidate.
 	result.replaceTags = input.webArchive || tags != nil && (len(tags) == 0 || len(result.Tags) != 0)
