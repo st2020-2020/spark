@@ -202,7 +202,7 @@ func TestImageArchiveNormalizesConcurrentTopicsAndPreservesManualDecision(t *tes
 	unblockPair()
 	for _, saved := range []map[string]any{first, second} {
 		final := waitOrganization(t, owner, saved["id"].(string), "succeeded")
-		requireTextPromptVersion(t, app, final["organization"].(map[string]any)["run_id"].(string), "text-v1")
+		requireTextPromptVersion(t, app, final["organization"].(map[string]any)["run_id"].(string), "text-v1+phrases-v1")
 		assoc := final["projects"].([]any)
 		if len(assoc) != 1 || assoc[0].(map[string]any)["decision"] != "auto" || len(assoc[0].(map[string]any)["evidence"].([]any)) != 1 {
 			t.Fatalf("wrong archival evidence: %v", assoc)

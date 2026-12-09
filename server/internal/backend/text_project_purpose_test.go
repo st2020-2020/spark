@@ -124,7 +124,7 @@ func TestTextProjectCandidatesUseManualTitleOnlyForLocalSelection(t *testing.T) 
 		if i != 2 && org["status"] != "succeeded" {
 			t.Fatal("the supported suggestion or empty result was not saved")
 		}
-		requireTextPromptVersion(t, app, org["run_id"].(string), "text-v2")
+		requireTextPromptVersion(t, app, org["run_id"].(string), "text-v2+phrases-v1")
 	}
 	if calls.Load() != int32(len(cases)) {
 		t.Fatal("the worker did not make one call per explicit request")

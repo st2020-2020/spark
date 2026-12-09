@@ -2,6 +2,7 @@ package backend
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -61,10 +62,19 @@ func (s *Server) search(c *gin.Context) (any, error) {
 	items := []any{}
 	for _, row := range rows {
 		snippets := []any{}
-		for _, field := range []struct{ name, text string }{{"title", row.DisplayTitle}, {"text", row.PlainText}, {"intent", row.Intent}, {"url", value(row.OriginalUrl)}, {"extraction", row.URLSearchText}, {"image_text", row.ImageSearchText}, {"image_description", row.ImageDescription}} {
+		fields := []struct{ name, text string }{{"title", row.DisplayTitle}, {"text", row.PlainText}, {"intent", row.Intent}, {"url", value(row.OriginalUrl)}, {"extraction", row.URLSearchText}, {"image_text", row.ImageSearchText}, {"image_description", row.ImageDescription}}
+		for _, field := range fields {
 			if snip, ok := matchingSnippet(field.text, terms); ok {
 				snippets = append(snippets, gin.H{"field": field.name, "text": snip})
 			}
+		}
+		tagMatches := func(term string) bool {
+			for _, tag := range row.Tags {
+				if tag.Decision != "rejected" && strings.Contains(tagKey(tag.Path), tagKey(term)) {
+					return true
+				}
+			}
+			return false
 		}
 		for _, tag := range row.Tags {
 			if tag.Decision == "rejected" {
@@ -75,6 +85,20 @@ func (s *Server) search(c *gin.Context) (any, error) {
 					snippets = append(snippets, gin.H{"field": "tag", "text": tag.Path})
 					break
 				}
+			}
+		}
+		// Explain a phrase only for terms no original field matched, so
+		// ordinary results do not gain a redundant 「相关说法」 line.
+		shown := map[string]bool{}
+		for _, term := range terms {
+			if tagMatches(term) || slices.ContainsFunc(fields, func(f struct{ name, text string }) bool {
+				return strings.Contains(strings.ToLower(f.text), term)
+			}) {
+				continue
+			}
+			if phrase, ok := matchSearchPhrase(row.GeneratedSearchPhrases, term); ok && !shown[phrase] {
+				shown[phrase] = true
+				snippets = append(snippets, gin.H{"field": "search_phrase", "text": phrase})
 			}
 		}
 		items = append(items, gin.H{"collection": summary(row), "snippets": snippets})
@@ -181,7 +205,8 @@ func (s *Server) findCollections(c *gin.Context, q querier, terms []string, tota
 			   AND a.removed_at IS NULL AND c.deleted_at IS NULL
 			) notes ON true `
 		source += "CROSS JOIN LATERAL (SELECT " + searchDisplayTitle + " AS title) display "
-		var scores []string
+		source += "CROSS JOIN LATERAL (SELECT COALESCE(" + collectionSearchPhrases + ",'[]'::jsonb) AS list) phrases "
+		var scores, originalHits []string
 		for _, term := range terms {
 			args = append(args, term, tagKey(term))
 			n := len(args) - 1
@@ -189,20 +214,27 @@ func (s *Server) findCollections(c *gin.Context, q querier, terms []string, tota
 			tagHit := fmt.Sprintf(`EXISTS(SELECT FROM collection_tags ct JOIN tags t ON (t.user_id,t.id)=(ct.user_id,ct.tag_id)
 				WHERE (ct.user_id,ct.collection_id)=(c.user_id,c.id) AND ct.decision<>'rejected'
 				  AND strpos(t.normalized_name,$%d)>0)`, n+1)
-			where = append(where, fmt.Sprintf(`(%s OR %s OR strpos(lower(c.plain_text),$%d)>0 OR strpos(lower(c.intent),$%d)>0 OR strpos(lower(c.original_url),$%d)>0 OR strpos(lower(page.source_text),$%d)>0 OR strpos(lower(images.image_text),$%d)>0 OR strpos(lower(notes.description),$%d)>0)`,
-				titleHit, tagHit, n, n, n, n, n, n))
+			originalHit := fmt.Sprintf(`(%s OR %s OR strpos(lower(c.plain_text),$%d)>0 OR strpos(lower(c.intent),$%d)>0 OR strpos(lower(c.original_url),$%d)>0 OR strpos(lower(page.source_text),$%d)>0 OR strpos(lower(images.image_text),$%d)>0 OR strpos(lower(notes.description),$%d)>0)`,
+				titleHit, tagHit, n, n, n, n, n, n)
+			// Every term must still match, either in an original field or in a phrase.
+			where = append(where, "("+originalHit+" OR "+searchPhraseHit(n)+")")
 			if relevance {
+				originalHits = append(originalHits, originalHit)
 				scores = append(scores, fmt.Sprintf("CASE WHEN %s THEN %d WHEN %s THEN 1 ELSE 0 END", titleHit, maxSearchTerms+1, tagHit))
 			}
 		}
 		if relevance {
 			args = append(args, strings.Join(terms, " "))
 			exactScore := maxSearchTerms*(maxSearchTerms+1) + 1
-			source += fmt.Sprintf(`CROSS JOIN LATERAL (SELECT CASE WHEN
+			// Tier 1 holds notes whose every term matched an original field and
+			// keeps the v0.17 order. Tier 0 needed a phrase for some term and
+			// sorts after all of tier 1 by time alone.
+			source += fmt.Sprintf(`CROSS JOIN LATERAL (SELECT CASE WHEN %s THEN 1 ELSE 0 END AS tier) tiering
+				CROSS JOIN LATERAL (SELECT CASE WHEN tiering.tier=0 THEN 0 WHEN
 				btrim(regexp_replace(lower(display.title),'[[:space:]]+',' ','g'))=$%d
-				THEN %d ELSE %s END AS score) ranking `, len(args), exactScore, strings.Join(scores, " + "))
-			projection += ",ranking.score"
-			order = "ranking.score DESC," + order
+				THEN %d ELSE %s END AS score) ranking `, strings.Join(originalHits, " AND "), len(args), exactScore, strings.Join(scores, " + "))
+			projection += ",tiering.tier,ranking.score"
+			order = "tiering.tier DESC,ranking.score DESC," + order
 		}
 	}
 	if filter := c.Query("has_suggestion"); filter != "" {
@@ -220,11 +252,17 @@ func (s *Server) findCollections(c *gin.Context, q querier, terms []string, tota
 	if cur != nil {
 		args = append(args, cur.Time, cur.ID)
 		if relevance {
-			if cur.Score == nil || *cur.Score < 0 {
+			// Cursors issued before tiers existed only covered original matches,
+			// so a missing tier continues from tier 1.
+			tier := 1
+			if cur.Tier != nil {
+				tier = *cur.Tier
+			}
+			if cur.Score == nil || *cur.Score < 0 || tier != 0 && tier != 1 {
 				return nil, nil, problem(400, "invalid_cursor", "分页游标无效或已过期，请重新加载。")
 			}
-			args = append(args, *cur.Score)
-			where = append(where, fmt.Sprintf("(ranking.score,c.created_at,c.id)<($%d::integer,$%d::timestamptz,$%d::uuid)", len(args), len(args)-2, len(args)-1))
+			args = append(args, *cur.Score, tier)
+			where = append(where, fmt.Sprintf("(tiering.tier,ranking.score,c.created_at,c.id)<($%d::integer,$%d::integer,$%d::timestamptz,$%d::uuid)", len(args), len(args)-1, len(args)-3, len(args)-2))
 		} else {
 			where = append(where, fmt.Sprintf("(c.created_at,c.id)<($%d::timestamptz,$%d::uuid)", len(args)-1, len(args)))
 		}
@@ -237,12 +275,13 @@ func (s *Server) findCollections(c *gin.Context, q querier, terms []string, tota
 	}
 	defer rows.Close()
 	items := []collectionRow{}
-	scores := make([]int, 0, limit+1)
+	type rank struct{ tier, score int }
+	ranks := make([]rank, 0, limit+1)
 	for rows.Next() {
 		var fields []any
-		var score int
+		var r rank
 		if relevance {
-			fields = []any{&score}
+			fields = []any{&r.tier, &r.score}
 		}
 		row, e := scanCollection(rows, fields...)
 		if e != nil {
@@ -250,7 +289,7 @@ func (s *Server) findCollections(c *gin.Context, q querier, terms []string, tota
 		}
 		items = append(items, s.collectionView(row))
 		if relevance {
-			scores = append(scores, score)
+			ranks = append(ranks, r)
 		}
 	}
 	if err = rows.Err(); err != nil {
@@ -262,7 +301,8 @@ func (s *Server) findCollections(c *gin.Context, q querier, terms []string, tota
 		last := items[len(items)-1]
 		token := pageCursor{Time: last.CreatedAt, ID: last.Id.String()}
 		if relevance {
-			token.Score = &scores[len(items)-1]
+			lastRank := ranks[len(items)-1]
+			token.Tier, token.Score = &lastRank.tier, &lastRank.score
 		}
 		v := s.signPageCursor(c, token)
 		next = &v

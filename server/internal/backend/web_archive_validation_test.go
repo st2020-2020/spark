@@ -50,7 +50,7 @@ func TestWebArchiveKeepsIndependentlyValidFields(t *testing.T) {
 	}, uuid.NewString(), headers).want(t, 201)
 	row := waitOrganization(t, owner.apiClient, id, "succeeded", "partial", "failed")
 	org := row["organization"].(map[string]any)
-	requireTextPromptVersion(t, app, org["run_id"].(string), "text-v1")
+	requireTextPromptVersion(t, app, org["run_id"].(string), "text-v1+phrases-v1")
 	if org["status"] != "partial" || org["error_code"] != "web_archive_fields_discarded" ||
 		org["generated_title"] != "花园滴灌维护" || org["summary"] != summary {
 		t.Fatalf("valid fields did not survive the rejected tag: %v", org)
@@ -248,9 +248,11 @@ func TestWebArchiveStrictPromptUsesRequiredNullableFields(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var result any
-	if err := json.Unmarshal([]byte(`{"title":"合成标题","summary":null,"tag_candidates":[{"name":"园艺养护","tag_id":null,"evidence":null}],"project_candidates":[],"topic_candidate":null}`), &result); err != nil ||
-		schema.Validate(result) != nil {
-		t.Fatal("the actual request schema rejected the prompted nullable fields")
+	for _, phrases := range []string{`null`, `["花园维护","滴灌"]`} {
+		var result any
+		if err := json.Unmarshal([]byte(`{"title":"合成标题","summary":null,"tag_candidates":[{"name":"园艺养护","tag_id":null,"evidence":null}],"project_candidates":[],"topic_candidate":null,"search_phrases":`+phrases+`}`), &result); err != nil ||
+			schema.Validate(result) != nil {
+			t.Fatal("the actual request schema rejected the prompted nullable fields")
+		}
 	}
 }

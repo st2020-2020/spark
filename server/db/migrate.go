@@ -15,7 +15,7 @@ import (
 //go:embed migrations/*.sql
 var migrations embed.FS
 
-const Version = 20
+const Version = 21
 
 var migrationNames = [...]string{
 	"001_initial.sql",
@@ -38,6 +38,7 @@ var migrationNames = [...]string{
 	"018_extension_archive.sql",
 	"019_desktop_sessions.sql",
 	"020_web_archive_recovery.sql",
+	"021_search_phrases.sql",
 }
 
 func RiverSchema(pool *pgxpool.Pool) string {
