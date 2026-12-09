@@ -211,9 +211,11 @@ export function OrganizationEventsProvider({ children }: { children: ReactNode }
         });
 
       void queryClient.invalidateQueries({ queryKey: ['tags', 'list'], refetchType: 'active' });
+      void queryClient.invalidateQueries({ queryKey: ['collections-command'] });
       void queryClient.invalidateQueries({ queryKey: ['collections', 'all'], predicate: query => {
         const filters = query.queryKey[2];
-        return !!filters && typeof filters === 'object' && 'tagId' in filters && !!filters.tagId;
+        return !!filters && typeof filters === 'object' &&
+          (('tagId' in filters && !!filters.tagId) || ('q' in filters && !!filters.q));
       } });
       void queryClient.invalidateQueries({ queryKey: ['me', 'usage'] });
 

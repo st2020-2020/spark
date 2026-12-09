@@ -78,6 +78,7 @@ function distinctSnippets(
   return snippets.filter((snip) => {
     const text = sameText(snip.text);
     if (!text) return false;
+    if (snip.field === 'search_phrase') return true;
     if (text === title || text === excerpt) return false;
     if (linkShown && isTextJustTheLink(text, collection.original_url)) return false;
     return !(excerpt.length <= 160 && excerpt.includes(text));

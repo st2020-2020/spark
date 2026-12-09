@@ -669,6 +669,7 @@ export function CollectionDetailView({
     pushToast({ message });
     void queryClient.invalidateQueries({ queryKey: ['tags'] });
     void queryClient.invalidateQueries({ queryKey: ['collections'] });
+    queryClient.removeQueries({ queryKey: ['collections-command'] });
     void queryClient.invalidateQueries({ queryKey: ['collection-extractions', id] });
     void queryClient.invalidateQueries({ queryKey: ['projects'] });
     void queryClient.invalidateQueries({ queryKey: ['project'] });
@@ -1072,6 +1073,7 @@ export function CollectionDetailView({
       setOrgActionError(null);
       queryClient.setQueryData(['collection', id], updated);
       void queryClient.invalidateQueries({ queryKey: ['collections'] });
+      queryClient.removeQueries({ queryKey: ['collections-command'] });
       void queryClient.invalidateQueries({ queryKey: ['project-collections'] });
       pushToast({
         message: updated.ai_excluded
@@ -2583,7 +2585,9 @@ export function CollectionDetailView({
                     </div>
                   )}
                   {/* The server returns phrases only while they still apply to this content. */}
-                  {(collection.organization.search_phrases?.length ?? 0) > 0 && (
+                  {!collection.ai_excluded &&
+                    collection.organization.content_version === collection.content_version &&
+                    (collection.organization.search_phrases?.length ?? 0) > 0 && (
                     <div className="sp-org-summary-card">
                       <div>
                         <div className="sp-org-field-label">找回用的说法</div>

@@ -27,6 +27,10 @@ export function ImageAnalysisConsentModal({
       }),
     onSuccess: (updated) => {
       queryClient.setQueryData(['me', 'image-analysis'], updated);
+      queryClient.removeQueries({ queryKey: ['collections-command'] });
+      void queryClient.invalidateQueries({ queryKey: ['collection'] });
+      void queryClient.invalidateQueries({ queryKey: ['collections'] });
+      void queryClient.invalidateQueries({ queryKey: ['project-collections'] });
       void queryClient.invalidateQueries({ queryKey: ['me', 'usage'] });
       onClose();
       pushToast({ message: '已开启图片理解' });
