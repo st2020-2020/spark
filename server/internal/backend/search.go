@@ -55,8 +55,23 @@ func (s *Server) search(c *gin.Context) (any, error) {
 	for i := range terms {
 		terms[i] = strings.ToLower(terms[i])
 	}
-	rows, next, err := s.findCollections(c, s.Pool, terms, nil)
+	// For this bounded keyword query, PostgreSQL can spend much longer
+	// compiling the correlated predicates than executing them. Restrict the
+	// setting to this read transaction so pooled connections keep their defaults.
+	ctx := c.Request.Context()
+	tx, err := s.Pool.BeginTx(ctx, pgx.TxOptions{AccessMode: pgx.ReadOnly})
 	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback(ctx)
+	if _, err := tx.Exec(ctx, `SET LOCAL jit = off`); err != nil {
+		return nil, err
+	}
+	rows, next, err := s.findCollections(c, tx, terms, nil)
+	if err != nil {
+		return nil, err
+	}
+	if err = tx.Commit(ctx); err != nil {
 		return nil, err
 	}
 	items := []any{}
