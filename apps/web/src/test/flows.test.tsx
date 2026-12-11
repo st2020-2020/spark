@@ -5,7 +5,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { AppProviders, AppRoutes } from '../App';
 import { createTestAdapter } from '../test-adapter/mockServer';
 import { loadDraft, saveDraft } from '../lib/drafts';
-import { EMPTY_DOCUMENT } from '../lib/document';
+import { createDocumentFromPlainText, EMPTY_DOCUMENT } from '../lib/document';
 
 beforeAll(() => {
   if (typeof Range !== 'undefined' && !Range.prototype.getClientRects) {
@@ -76,11 +76,13 @@ describe('Spark Web key flows', () => {
     await api.login({ email: 'admin@spark.local', password: 'SparkAdmin1234!' });
     const project = await api.createProject({ name: '山地记录', description: '', focus_points: [] }, 'seed');
     await api.createCollection({ id: crypto.randomUUID(), original_url: 'https://example.com/AlpineRecall',
-      document: EMPTY_DOCUMENT, intent: 'AlpineRecall', upload_ids: [], tag_ids: [], project_ids: [project.id] }, 'note');
+      document: createDocumentFromPlainText('山地记录 AlpineRecall'), intent: '', upload_ids: [], tag_ids: [], project_ids: [project.id] }, 'note');
     renderWithAdapter([`/projects/${project.id}`], api);
     const user = userEvent.setup();
-    await user.type(await screen.findByLabelText('在当前项目内搜索'), 'AlpineRecall');
-    await user.selectOptions(screen.getByRole('combobox', { name: '筛选类型' }), 'url');
+    await user.selectOptions(await screen.findByRole('combobox', { name: '筛选类型' }), 'url');
+    await user.type(screen.getByLabelText('在当前项目内搜索'), 'AlpineRecall');
+    // Only the rendered search results highlight the debounced keyword.
+    await screen.findAllByText('AlpineRecall', { selector: 'mark' });
     await user.click(await screen.findByRole('link', { name: /查看详情/ }));
     await user.click(await screen.findByRole('link', { name: '返回' }));
     expect(await screen.findByLabelText('在当前项目内搜索')).toHaveValue('AlpineRecall');
@@ -181,7 +183,8 @@ describe('Spark Web key flows', () => {
     await screen.findByText('保存的内容会出现在这里。');
     expect(getSidebar().queryByRole('link', { name: '查看全部' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: '保存收藏' })).toBeDisabled();
-  });
+    // Admin import, verification and registration run as one flow; about 4 seconds even in a lone worker.
+  }, 15000);
 
   it('creates a project and saves a URL + intent collection from calm composer', async () => {
     const user = userEvent.setup();
