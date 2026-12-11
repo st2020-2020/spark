@@ -5,7 +5,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { AppProviders, AppRoutes } from '../App';
 import { createTestAdapter } from '../test-adapter/mockServer';
 import { loadDraft, saveDraft } from '../lib/drafts';
-import { EMPTY_DOCUMENT } from '../lib/document';
+import { createDocumentFromPlainText, EMPTY_DOCUMENT } from '../lib/document';
 
 beforeAll(() => {
   if (typeof Range !== 'undefined' && !Range.prototype.getClientRects) {
@@ -76,16 +76,13 @@ describe('Spark Web key flows', () => {
     await api.login({ email: 'admin@spark.local', password: 'SparkAdmin1234!' });
     const project = await api.createProject({ name: '山地记录', description: '', focus_points: [] }, 'seed');
     await api.createCollection({ id: crypto.randomUUID(), original_url: 'https://example.com/AlpineRecall',
-      document: EMPTY_DOCUMENT, intent: 'AlpineRecall', upload_ids: [], tag_ids: [], project_ids: [project.id] }, 'note');
-    const search = vi.spyOn(api, 'searchCollections');
+      document: createDocumentFromPlainText('山地记录 AlpineRecall'), intent: '', upload_ids: [], tag_ids: [], project_ids: [project.id] }, 'note');
     renderWithAdapter([`/projects/${project.id}`], api);
     const user = userEvent.setup();
     await user.selectOptions(await screen.findByRole('combobox', { name: '筛选类型' }), 'url');
     await user.type(screen.getByLabelText('在当前项目内搜索'), 'AlpineRecall');
-    // The keyword applies after a debounce and swaps the list. A card found
-    // before that can be unmounted mid-click, so wait for the search to settle.
-    await waitFor(() => expect(search.mock.calls.at(-1)?.[0]).toMatchObject({ q: 'AlpineRecall', type: 'url' }));
-    await search.mock.results[search.mock.results.length - 1].value;
+    // Only the rendered search results highlight the debounced keyword.
+    await screen.findAllByText('AlpineRecall', { selector: 'mark' });
     await user.click(await screen.findByRole('link', { name: /查看详情/ }));
     await user.click(await screen.findByRole('link', { name: '返回' }));
     expect(await screen.findByLabelText('在当前项目内搜索')).toHaveValue('AlpineRecall');
