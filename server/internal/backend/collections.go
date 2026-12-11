@@ -30,6 +30,8 @@ type collectionRow struct {
 	HasImageMaterial   bool                   `json:"has_image_material"`
 	GeneratedTitle     *string                `json:"generated_title"`
 	GeneratedSummary   *string                `json:"generated_summary"`
+	// Already filtered by collectionSearchPhrases; nil when none apply.
+	GeneratedSearchPhrases []string `json:"generated_search_phrases"`
 }
 
 const organizationRunJSON = `jsonb_strip_nulls(jsonb_build_object('run_id',r.id,'content_version',r.content_version,'status',r.status,
@@ -69,6 +71,7 @@ const collectionJSONStart = `to_jsonb(c)||jsonb_build_object(
  'stored_organization',(SELECT ` + organizationRunJSON + ` FROM organization_runs r WHERE r.user_id=c.user_id AND r.collection_id=c.id AND r.content_version=c.content_version ORDER BY r.created_at DESC,r.id DESC LIMIT 1),
  'generated_title',` + collectionGeneratedTitle + `,
  'generated_summary',(SELECT summary FROM organization_current oc WHERE oc.user_id=c.user_id AND oc.collection_id=c.id AND oc.content_version=c.content_version),
+ 'generated_search_phrases',` + collectionSearchPhrases + `,
  'attachments',COALESCE((SELECT jsonb_agg(jsonb_build_object('id',a.id,'filename',a.filename,'mime_type',a.mime_type,
  'position',a.position,'size_bytes',a.size_bytes`
 
@@ -135,6 +138,10 @@ func scanCollection(row pgx.Row, extraColumns ...any) (collectionRow, error) {
 	}
 	out.Organization.GeneratedTitle = out.GeneratedTitle
 	out.Organization.Summary = out.GeneratedSummary
+	out.Organization.SearchPhrases = nil
+	if len(out.GeneratedSearchPhrases) > 0 {
+		out.Organization.SearchPhrases = &out.GeneratedSearchPhrases
+	}
 	return out, nil
 }
 func (s *Server) loadCollection(ctx context.Context, q querier, uid, id string) (collectionRow, error) {
@@ -200,34 +207,53 @@ func (s *Server) createCollection(c *gin.Context) (any, error) {
 	})
 }
 
-// Replay the saved response unless it refers to a since-deleted project.
-// In that case return the live collection, including current decision versions.
+// Replay saved decisions and undo receipts. Deleted projects require a live
+// response, and a snapshot cannot grant access to stale search phrases.
 func (s *Server) replayCollectionProjects(ctx context.Context, tx pgx.Tx, uid, id string, response json.RawMessage) (any, error) {
 	var saved struct {
-		Projects []contract.ProjectAssociation `json:"projects"`
+		Projects       []contract.ProjectAssociation `json:"projects"`
+		ContentVersion int                           `json:"content_version"`
+		Organization   map[string]json.RawMessage    `json:"organization"`
 	}
 	if err := json.Unmarshal(response, &saved); err != nil {
 		return nil, err
 	}
-	if len(saved.Projects) == 0 {
-		return response, nil
+	if len(saved.Projects) > 0 {
+		projectIDs := make([]uuid.UUID, 0, len(saved.Projects))
+		for _, project := range saved.Projects {
+			projectIDs = append(projectIDs, project.ProjectId)
+		}
+		var missing bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (
+			SELECT 1 FROM unnest($2::uuid[]) AS saved(id)
+			WHERE NOT EXISTS(SELECT 1 FROM projects p WHERE (p.user_id,p.id)=($1,saved.id)))`,
+			uid, projectIDs).Scan(&missing); err != nil {
+			return nil, err
+		}
+		if missing {
+			row, err := s.loadCollection(ctx, tx, uid, id)
+			return row.Collection, err
+		}
 	}
-	projectIDs := make([]uuid.UUID, 0, len(saved.Projects))
-	for _, project := range saved.Projects {
-		projectIDs = append(projectIDs, project.ProjectId)
+	if phrases, ok := saved.Organization["search_phrases"]; ok {
+		var visible bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM collections c
+			WHERE (c.user_id,c.id,c.content_version)=($1,$2,$3)
+			  AND c.purge_requested_at IS NULL AND `+collectionSearchPhrases+`=$4::jsonb)`,
+			uid, id, saved.ContentVersion, phrases).Scan(&visible); err != nil {
+			return nil, err
+		}
+		if !visible {
+			var body map[string]json.RawMessage
+			if err := json.Unmarshal(response, &body); err != nil {
+				return nil, err
+			}
+			delete(saved.Organization, "search_phrases")
+			body["organization"] = jsonBytes(saved.Organization)
+			return body, nil
+		}
 	}
-	var missing bool
-	if err := tx.QueryRow(ctx, `SELECT EXISTS (
-		SELECT 1 FROM unnest($2::uuid[]) AS saved(id)
-		WHERE NOT EXISTS(SELECT 1 FROM projects p WHERE (p.user_id,p.id)=($1,saved.id)))`,
-		uid, projectIDs).Scan(&missing); err != nil {
-		return nil, err
-	}
-	if !missing {
-		return response, nil
-	}
-	row, err := s.loadCollection(ctx, tx, uid, id)
-	return row.Collection, err
+	return response, nil
 }
 
 func checkCollectionTombstone(ctx context.Context, tx pgx.Tx, uid, id string) error {

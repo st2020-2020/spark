@@ -156,6 +156,65 @@ func TestLateImageNoteLinksExistingTopicBeyondModelCandidates(t *testing.T) {
 	}
 }
 
+func TestImageSearchPhrasesRespectRevocationOnProjectReplay(t *testing.T) {
+	app, base := testBackend(t)
+	owner, uid, objects, storage := setupImageOrganization(t, app, base)
+	useOrganizationConsent(t, owner, extensionArchiveConsentVersion)
+	const phrase = "钟表部件养护"
+	var imageCalls, textCalls atomic.Int32
+	startNoteImageWorker(t, app, storage, &imageCalls, `{"text":"合成编号731","description":"调校走时机构"}`)
+	startImageTextOrganization(t, app, func(w http.ResponseWriter, r *http.Request) {
+		textCalls.Add(1)
+		result := topicFromImage(t, r, "潮汐钟维护")
+		result["search_phrases"] = []string{phrase}
+		modelReply(w, "stop", string(jsonBytes(result)), map[string]int{"prompt_tokens": 100, "completion_tokens": 40})
+	})
+	id := saveOrganizationImage(t, app, owner, uid, objects, "")["id"].(string)
+	row := waitOrganization(t, owner, id, "succeeded")
+	collectionPath := "/collections/" + id
+	searchPath := "/search?q=" + phrase
+	checkVisible := func(reply map[string]any, visible bool) {
+		t.Helper()
+		org := reply["organization"].(map[string]any)
+		if (org["search_phrases"] != nil) != visible {
+			t.Fatalf("search_phrases visibility = %v, want %v", org["search_phrases"] != nil, visible)
+		}
+	}
+	checkVisible(row, true)
+	if hits := owner.do("GET", searchPath, nil, "").want(t, 200)["items"].([]any); len(hits) != 1 {
+		t.Fatal("authorized image phrase did not find the collection")
+	}
+	project := row["projects"].([]any)[0].(map[string]any)["project_id"]
+	key := uuid.NewString()
+	change := map[string]any{"base_decision_version": row["decision_version"],
+		"operations": []any{map[string]any{"id": project, "action": "include"}}}
+	saved := owner.do("PATCH", collectionPath+"/projects", change, key).want(t, 200)
+	checkVisible(saved, true)
+	checkVisible(owner.do("PATCH", collectionPath+"/projects", change, key).want(t, 200), true)
+	undo := map[string]any{"operation_key": key, "base_decision_version": saved["decision_version"]}
+	undone := owner.do("POST", collectionPath+"/projects/undo", undo, "").want(t, 200)
+	checkVisible(undone, true)
+
+	owner.do("PUT", "/me/image-analysis", map[string]any{"enabled": false}, "").want(t, 200)
+	checkVisible(owner.do("GET", collectionPath, nil, "").want(t, 200), false)
+	if hits := owner.do("GET", searchPath, nil, "").want(t, 200)["items"].([]any); len(hits) != 0 {
+		t.Fatal("revoked image phrase still matched search")
+	}
+	for _, replay := range []apiResponse{
+		owner.do("PATCH", collectionPath+"/projects", change, key),
+		owner.do("POST", collectionPath+"/projects/undo", undo, ""),
+	} {
+		checkVisible(replay.want(t, 200), false)
+		if replay.header.Get("Idempotent-Replayed") != "true" {
+			t.Fatal("revoking consent invalidated the project receipt")
+		}
+	}
+	if current := owner.do("GET", collectionPath, nil, "").want(t, 200); current["decision_version"] != undone["decision_version"] ||
+		imageCalls.Load() != 1 || textCalls.Load() != 1 {
+		t.Fatal("replaying either receipt changed the decision version or dispatched more work")
+	}
+}
+
 func TestImageArchiveNormalizesConcurrentTopicsAndPreservesManualDecision(t *testing.T) {
 	app, addr := testBackend(t)
 	owner, uid, objects, storage := setupImageOrganization(t, app, addr)
@@ -202,7 +261,7 @@ func TestImageArchiveNormalizesConcurrentTopicsAndPreservesManualDecision(t *tes
 	unblockPair()
 	for _, saved := range []map[string]any{first, second} {
 		final := waitOrganization(t, owner, saved["id"].(string), "succeeded")
-		requireTextPromptVersion(t, app, final["organization"].(map[string]any)["run_id"].(string), "text-v1")
+		requireTextPromptVersion(t, app, final["organization"].(map[string]any)["run_id"].(string), "text-v1+phrases-v1")
 		assoc := final["projects"].([]any)
 		if len(assoc) != 1 || assoc[0].(map[string]any)["decision"] != "auto" || len(assoc[0].(map[string]any)["evidence"].([]any)) != 1 {
 			t.Fatalf("wrong archival evidence: %v", assoc)

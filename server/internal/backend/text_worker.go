@@ -73,7 +73,10 @@ type textSource struct {
 }
 
 const textTagConsentVersion = "spark-ai-tags-v1"
-const textProjectPurposePromptVersion = "text-v2"
+const (
+	textBasePromptVersion           = "text-v1"
+	textProjectPurposePromptVersion = "text-v2"
+)
 
 const textProjectPurposePrompt = `
 For ordinary text, assess both the subject and what this material is useful for. Prefer the user's stated intent when present. Consider each offered project's purpose using its description, focus points and name. Require that the use fits what the project collects. Candidate order carries no evidence.
@@ -114,6 +117,7 @@ type organizationResult struct {
 	Tags               []modelTag     `json:"tag_candidates"`
 	Projects           []modelProject `json:"project_candidates"`
 	Topic              *modelTopic    `json:"topic_candidate,omitempty"`
+	SearchPhrases      []string       `json:"search_phrases"`
 	rejectedTopic      bool
 	validationIssue    string
 	replaceTags        bool
@@ -466,7 +470,7 @@ func modelPayload(route AIRoute, cfg AIConfig, input textInput) ([]byte, int64, 
 		delete(properties, "topic_candidate")
 	}
 	if route.OutputMode == "json_schema" {
-		required := append(schema["required"].([]any), "summary")
+		required := append(schema["required"].([]any), "summary", "search_phrases")
 		if input.archivesProject() {
 			required = append(required, "topic_candidate")
 		}
@@ -514,7 +518,7 @@ func modelPayload(route AIRoute, cfg AIConfig, input textInput) ([]byte, int64, 
 			system += " Emit one compact JSON object without markdown or analysis. Use at most one short exact quote per item and a short reason. Omit summary when optional and redundant (use null if required)."
 		}
 		if compactWeb || route.OutputMode == "json_object" {
-			example := `{"title":"Saved reference","summary":null,"tag_candidates":[],"project_candidates":[]`
+			example := `{"title":"发布练习记录","summary":null,"tag_candidates":[],"project_candidates":[],"search_phrases":["上线演练","release drill"]`
 			if input.archivesProject() {
 				example += `,"topic_candidate":null`
 			}
@@ -528,6 +532,7 @@ func modelPayload(route AIRoute, cfg AIConfig, input textInput) ([]byte, int64, 
 		} else if len(input.Tags) > 0 {
 			system = strings.Replace(system, emptyTags, "tag_candidates may select up to three relevant entries from tags. Copy tag_id and name exactly without duplicates", 1)
 		}
+		system += searchPhrasesPrompt
 		if input.webArchive {
 			system += " A new tag without a quote must appear literally in the supplied sources."
 		} else {
@@ -704,13 +709,14 @@ func (w *TextWorker) reserve(ctx context.Context, r runSnapshot, route AIRoute, 
 			return "", "", err
 		}
 	} else {
-		promptVersion := ""
+		promptVersion := textBasePromptVersion
 		if input.usesTextProjectPurpose() {
 			promptVersion = textProjectPurposePromptVersion
 		}
+		promptVersion += searchPhrasesPromptSuffix
 		if _, err = tx.Exec(ctx, `UPDATE organization_runs SET project_snapshot=$3,image_extraction_ids=$4,
 			web_archive_decision_version=CASE WHEN web_archive THEN COALESCE(web_archive_decision_version,$5) END,
-			prompt_version=COALESCE(NULLIF($6::text,''),prompt_version)
+			prompt_version=$6
 			WHERE user_id=$1 AND id=$2`, r.UID, r.ID, jsonBytes(input.Projects), input.imageKeys, input.decisionVersion, promptVersion); err != nil {
 			return "", "", err
 		}
@@ -865,7 +871,11 @@ func (w *TextWorker) complete(ctx context.Context, r runSnapshot, route AIRoute,
 			}
 		}
 	}
-	if _, err = tx.Exec(ctx, `INSERT INTO organization_current(user_id,collection_id,run_id,content_version,generated_title,summary) VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(collection_id) DO UPDATE SET run_id=excluded.run_id,content_version=excluded.content_version,generated_title=excluded.generated_title,summary=excluded.summary,updated_at=now()`, r.UID, r.CollectionID, r.ID, r.CV, result.Title, result.Summary); err != nil {
+	phrases := result.SearchPhrases
+	if phrases == nil {
+		phrases = []string{}
+	}
+	if _, err = tx.Exec(ctx, `INSERT INTO organization_current(user_id,collection_id,run_id,content_version,generated_title,summary,search_phrases) VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT(collection_id) DO UPDATE SET run_id=excluded.run_id,content_version=excluded.content_version,generated_title=excluded.generated_title,summary=excluded.summary,search_phrases=excluded.search_phrases,updated_at=now()`, r.UID, r.CollectionID, r.ID, r.CV, result.Title, result.Summary, jsonBytes(phrases)); err != nil {
 		return false, err
 	}
 	r.ImagePolicyVersion = input.imagePolicyVersion()

@@ -102,6 +102,7 @@ export function searchFieldLabel(field: string): string {
     image_text: '图中文字',
     image_description: 'AI 画面描述',
     tag: '标签',
+    search_phrase: '相关说法',
   };
   return labels[field] ?? field;
 }

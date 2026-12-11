@@ -110,6 +110,18 @@
         "reason",
         "evidence"
       ]
+    },
+    "search_phrases": {
+      "type": [
+        "array",
+        "null"
+      ],
+      "items": {
+        "type": "string",
+        "minLength": 2,
+        "maxLength": 24
+      },
+      "maxItems": 12
     }
   },
   "required": [

@@ -294,6 +294,7 @@ type OrganizationCurrent struct {
 	GeneratedTitle string
 	Summary        string
 	UpdatedAt      pgtype.Timestamptz
+	SearchPhrases  []byte
 }
 
 type OrganizationCurrentImageRun struct {

@@ -68,6 +68,16 @@ export function SettingsPage() {
       api.updatePreferences(params),
     onSuccess: (updatedUser) => {
       applyAiPreferences(updatedUser);
+      queryClient.removeQueries({ queryKey: ['collections-command'] });
+      if (!updatedUser.ai_enabled) {
+        queryClient.removeQueries({ queryKey: ['collection'] });
+        queryClient.removeQueries({ queryKey: ['collections'] });
+        queryClient.removeQueries({ queryKey: ['project-collections'] });
+      } else {
+        void queryClient.invalidateQueries({ queryKey: ['collection'] });
+        void queryClient.invalidateQueries({ queryKey: ['collections'] });
+        void queryClient.invalidateQueries({ queryKey: ['project-collections'] });
+      }
       setAiConsentOpen(false);
       pushToast({
         message: updatedUser.ai_enabled ? '已开启 AI 自动整理' : '已关闭 AI 自动整理',

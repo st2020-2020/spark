@@ -137,6 +137,8 @@ type pageCursor struct {
 	Expires int64     `json:"e"`
 	Binding string    `json:"b"`
 	Score   *int      `json:"s,omitempty"`
+	// Relevance tier; absent in cursors issued before v0.18 (see findCollections).
+	Tier *int `json:"r,omitempty"`
 }
 
 func (s *Server) cursorBinding(c *gin.Context) string {

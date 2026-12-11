@@ -45,6 +45,10 @@ export function AIConsentModal({
     },
     onSuccess: (updatedUser) => {
       applyAiPreferences(updatedUser);
+      queryClient.removeQueries({ queryKey: ['collections-command'] });
+      void queryClient.invalidateQueries({ queryKey: ['collection'] });
+      void queryClient.invalidateQueries({ queryKey: ['collections'] });
+      void queryClient.invalidateQueries({ queryKey: ['project-collections'] });
       onClose();
       void queryClient.invalidateQueries({ queryKey: ['me', 'usage'] });
       pushToast({ message: alreadyEnabled ? '已更新文字整理授权' : '已开启 AI 自动整理' });
