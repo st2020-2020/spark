@@ -1,11 +1,8 @@
 # Spark macOS 桌面端架构与开发实现手册
 
-- **版本**：v0.8 桌面实施蓝图，第 3 节设备权限更新至 v0.13 开发契约
-- **更新日期**：2026-12-01
-- **对接后端/Web 固定基线**：直登提交 `d2686d8f`，初版设备会话提交 `f979ac1e`（分支 `feat/v0.8.0-desktop-device-session`，基于 `v0.7.3` `e89a56c4`）
-- **配套文档**：视觉规范见 [DESIGN.md](DESIGN.md)，交互契约见 [UX-CONTRACT.md](UX-CONTRACT.md)，总览见 [README.md](README.md)
+2026-12-11 更新。晴野候选 `0.19.0`（7）基于主干 `a37ca540` 的联网桌面模块。后端与 Web 沿用 v0.18.1，桌面设备登录、授权和 SQLite 升级沿用 v0.14。该模块和仓库根目录的旧 MyGo 应用互相独立。
 
-本文面向从零接手的开发者或 AI Agent，提供可直接落地的目录结构、原生 AppKit/Carbon/Keychain 规格、后端接口与错误码契约、OSS 直传规则、SQLite DDL、离线发件箱状态机、进程内桥接 API 以及完整的测试与实机验收清单。
+启动、联调和验证范围见[桌面入口](README.md)。样式见[视觉规范](DESIGN.md)，用户操作与失败恢复见[交互契约](UX-CONTRACT.md)。
 
 ---
 
@@ -34,14 +31,18 @@
 | 从哪里开始 | 职责 |
 | --- | --- |
 | [main.go](../../apps/desktop/main.go) | 配置、单实例、组装 Host、注册原生窗口与菜单、关闭主窗口后的生命周期。后台同步与剪贴板计数监听从 Wails `ApplicationStarted` 启动；退出时关闭捕获入口、取消截屏并等待子进程回收，已接收的拖入和桥接写入完成后关闭 SQLite。 |
-| [配置](../../apps/desktop/internal/config/config.go)、[打包](../../apps/desktop/Makefile) | 固定 API 源、临时回环模式、独立数据目录。打包资源位于 `packaging/Info.plist` 和 `packaging/tray.png`，标准包输出到 `build/Spark.app`。 |
+| [配置](../../apps/desktop/internal/config/config.go)、[打包](../../apps/desktop/Makefile) | 固定 API 源、临时回环模式、独立数据目录。打包元数据、菜单栏模板和两档应用图标源文件位于 `packaging/`，标准包输出到 `build/Spark.app`。 |
 | [配对](../../apps/desktop/internal/auth/pair.go)、[钥匙串](../../apps/desktop/internal/auth/keychain_darwin.go) | 旧配对结构用于既有协议兼容。启动时载入系统钥匙串，会话更新通过 `session.go` 持久化。 |
 | [API](../../apps/desktop/internal/api/client.go)、[内容协议](../../apps/desktop/internal/api/document.go) | 独立 Spark 与对象存储 HTTP 客户端、固定路由、创建回执和过期处理、纯文本到文档、图片校验。 |
 | [SQLite](../../apps/desktop/internal/store/db.go)、[发件箱](../../apps/desktop/internal/store/outbox.go)、[读缓存](../../apps/desktop/internal/store/cache.go) | 数据表、图片暂存与 fsync、账号隔离的队列与搜索。 |
 | [同步引擎](../../apps/desktop/internal/syncer/engine.go) | 先完成图片三步上传及校验，再冻结创建请求。收到匹配的回执后缓存并标为已同步。 |
 | [原生桥](../../apps/desktop/internal/native/macos_darwin.go)、[AppKit 实现](../../apps/desktop/internal/native/desktop_darwin.m) | 剪贴板、前台应用、截图、状态栏拖放及提示点。 |
 | [本地接口](../../apps/desktop/internal/gui/server.go)、[前端请求封装](../../apps/desktop/frontend/src/bridge.ts) | Go 进程中使用 Wails AssetHandler 承接请求，UI 只获得公开会话信息。 |
-| [随手记](../../apps/desktop/frontend/src/Panel.tsx)、[快搜](../../apps/desktop/frontend/src/Search.tsx)、[主窗口](../../apps/desktop/frontend/src/Book.tsx) | `main.tsx` 根据窗口入口挂载组件；`shared.tsx` 提供登录表单、工具按钮和预览；`desktop.css` 引用 Web 令牌。 |
+| [随手记](../../apps/desktop/frontend/src/Panel.tsx)、[快搜](../../apps/desktop/frontend/src/Search.tsx)、[登录](../../apps/desktop/frontend/src/Login.tsx) | `main.tsx` 根据窗口与会话选择视图。浮窗和内联采集共用保存、粘贴、联想、网址和附件校验，两份输入状态相互独立。 |
+| [主窗口](../../apps/desktop/frontend/src/Book.tsx)、[目录](../../apps/desktop/frontend/src/SidebarSpace.tsx)、[手帐条目](../../apps/desktop/frontend/src/JournalFeed.tsx) | 选择目录、搜索、筛选和导航。时间线与画报使用相同的数据。阅读切换先确认原编辑器已暂存，再更新选中项与滚动位置。 |
+| [数据载入](../../apps/desktop/frontend/src/useJournal.ts)、[显示与复制](../../apps/desktop/frontend/src/useDisplay.ts) | 加载本机缓存、远端分页和发件箱。管理显示偏好、收件箱移出和撤销。复制正文前核验完整详情。 |
+| [阅读区](../../apps/desktop/frontend/src/ReadingPane.tsx)、[详情](../../apps/desktop/frontend/src/shared.tsx)、[编辑器](../../apps/desktop/frontend/src/EditNote.tsx) | 短列表与正文独立滚动。按需读取详情和原图，恢复上次阅读位置。保留编辑起始版本并处理暂存、保存、冲突与另存。 |
+| [设备与外观](../../apps/desktop/frontend/src/DeskSettings.tsx)、[标志](../../apps/desktop/frontend/src/Brand.tsx) | 服务会话与桌面偏好分开。标志、菜单栏模板、封面和排版规则见[视觉规范](DESIGN.md)。 |
 
 ## 3. 后端与 Web 对接契约
 
@@ -73,7 +74,7 @@ v0.12 与 v0.13 的有效桌面会话均可按下表保存和读取本账号数�
 | 类别 | 允许的方法与路径 | 关键请求/响应契约要点 |
 | --- | --- | --- |
 | 收藏创建 | `POST /api/v1/collections` | 必填 `Idempotency-Key`（16–128 字符）。JSON `additionalProperties: false`，**必填字段**：`id`（客户端 UUID）、`document`（`Document v1`）、`intent`（无内容也必须传 `""`，不可省略）、`upload_ids`（数组，无图传 `[]`）、`project_ids`（`[]`）、`tag_ids`（`[]`）。可选省略：`original_url`、`manual_title`、`ai_excluded`、`source_collection_id`。按普通收藏写入，不伪装 `extension`。成功 `201`（重放带 `Idempotent-Replayed: true`） |
-| 收藏浏览 | `GET /api/v1/collections` | 支持 `scope=active`、`project_id`、`tag_id`、`cursor`、`limit`（默认 30，最大 100） |
+| 收藏浏览 | `GET /api/v1/collections` | 支持 `scope=active`、`project_id`、`tag_id`、`type`、`cursor`、`limit`（默认 30，最大 100） |
 | 收藏详情 | `GET /api/v1/collections/{id}` | 用于详情阅读、查看 AI 整理进展、以及超 7 天已发未知记录的按 ID 核对 |
 | 项目与标签 | `GET /api/v1/projects`<br>`GET /api/v1/tags` | **注意**：`GET /api/v1/projects/{id}` 不在首批白名单中，项目信息统一从 `GET /projects` 缓存获取 |
 | 搜索 | `GET /api/v1/search` | 支持 `q`、`project_id`、`tag_id`、`cursor`、`limit`；命中正文、标题、网页提取、OCR、画面描述与标签 |
@@ -132,107 +133,19 @@ v0.13 仅给已获编辑权的设备增加 `PATCH /api/v1/collections/{id}`。�
 4. 打开父目录句柄执行 `dir.Sync()`；
 5. 全部附件原子落盘成功后，再在单个 SQLite 事务中插入 `outbox_items` 与全部 `outbox_attachments` 并 `Commit()`；事务失败则立即清理本次新建的暂存文件。只有 `Commit()` 成功后，界面才提示「本机已收下」并收起面板。
 
-### 4.3 完整 SQLite DDL（可直接执行）
+### 4.3 SQLite 与显示偏好
 
-```sql
-PRAGMA journal_mode = WAL;
-PRAGMA synchronous = FULL;
-PRAGMA busy_timeout = 5000;
-PRAGMA foreign_keys = ON;
+建表与升级顺序以 [db.go](../../apps/desktop/internal/store/db.go) 为准。打开已有数据库时在事务中升级到 `user_version=4`。晴野未新增迁移，禁止为切换版本重置数据目录。
 
-CREATE TABLE IF NOT EXISTS outbox_items (
-    id TEXT PRIMARY KEY,                              -- 客户端 UUID，首次出站前冻结
-    account_id TEXT NOT NULL,                         -- 严格账号隔离主键
-    raw_text TEXT NOT NULL,
-    intent TEXT NOT NULL DEFAULT '',
-    original_url TEXT NOT NULL DEFAULT '',
-    manual_title TEXT NOT NULL DEFAULT '',
-    project_ids_json TEXT NOT NULL DEFAULT '[]',
-    tag_ids_json TEXT NOT NULL DEFAULT '[]',
-    idempotency_key TEXT NOT NULL,                    -- 首次出站前冻结，16-128 字符随机键
-    frozen_request_json TEXT NOT NULL DEFAULT '',     -- 所有附件 ready 后、首次 POST 前冻结的精确请求体
-    state TEXT NOT NULL CHECK(state IN ('local_saved', 'syncing', 'synced', 'needs_review', 'auth_paused')),
-    ever_sent INTEGER NOT NULL DEFAULT 0,             -- 0=从未出站（跨7天仍可首发）；1=已发过
-    first_sent_at TEXT NOT NULL DEFAULT '',           -- 首次出站 RFC3339 时间，用于 7 天回放窗判断
-    last_attempt_at TEXT NOT NULL DEFAULT '',
-    next_retry_at TEXT NOT NULL DEFAULT '',
-    attempt_count INTEGER NOT NULL DEFAULT 0,
-    last_error_code TEXT NOT NULL DEFAULT '',
-    last_error_message TEXT NOT NULL DEFAULT '',
-    created_at TEXT NOT NULL,
-    updated_at TEXT NOT NULL
-);
-CREATE INDEX IF NOT EXISTS idx_outbox_account_state ON outbox_items(account_id, state, created_at DESC);
+| 内容 | 表与写入边界 |
+| --- | --- |
+| 新建 | `outbox_items`、`outbox_attachments` 保存本机原稿、冻结请求和附件进度，已删另存按需固定 `ai_excluded`。[出箱实现](../../apps/desktop/internal/store/outbox.go) |
+| 同步与找回 | `cached_collections`、`cached_projects`、`cached_tags` 存读缓存，`sync_state`、`sync_tombstones` 和重建暂存表控制版本、墓碑与游标。[增量缓存](../../apps/desktop/internal/store/cache.go) |
+| 已提交改稿 | `pending_edits` 保留起始版本、待发字段、冻结请求与冲突结果。[更新实现](../../apps/desktop/internal/store/edits.go) |
+| 未提交改稿 | `edit_drafts` 保存输入，`edit_draft_fences` 拒绝迟到暂存，`edit_save_as_new_receipts` 去重已删另存。入队与消费在同一事务内完成。[草稿实现](../../apps/desktop/internal/store/drafts.go) |
+| 本机偏好 | `local_prefs` 保存宿主配色、明暗、快捷键等。视图、相纸开关和阅读字体、字号、纸色由 WebView 的 `localStorage` 保存，阅读进度只放内存。常用项目、置顶标签和移出收件箱的 ID 按规范化服务地址及账号隔离。 |
 
-CREATE TABLE IF NOT EXISTS outbox_attachments (
-    id TEXT PRIMARY KEY,
-    outbox_id TEXT NOT NULL REFERENCES outbox_items(id) ON DELETE CASCADE,
-    account_id TEXT NOT NULL,
-    ord INTEGER NOT NULL,
-    filename TEXT NOT NULL,
-    mime_type TEXT NOT NULL,
-    size_bytes INTEGER NOT NULL,
-    local_path TEXT NOT NULL,                         -- 相对 staging/ 的路径
-    upload_idempotency_key TEXT NOT NULL,             -- 同次上传登记复用补签；24h 到期轮换新键
-    upload_id TEXT NOT NULL DEFAULT '',               -- 服务端签发的上传 UUID
-    stage TEXT NOT NULL DEFAULT 'pending_local'
-        CHECK(stage IN ('pending_local', 'grant_issued', 'uploaded_oss', 'verifying', 'ready', 'failed')),
-    upload_registered_at TEXT NOT NULL DEFAULT '',
-    upload_expires_at TEXT NOT NULL DEFAULT '',       -- 24 小时登记到期时间
-    grant_url TEXT NOT NULL DEFAULT '',
-    grant_method TEXT NOT NULL DEFAULT '',
-    grant_headers_json TEXT NOT NULL DEFAULT '{}',
-    grant_expires_at TEXT NOT NULL DEFAULT '',        -- 临时 PUT 签名到期时间
-    last_error TEXT NOT NULL DEFAULT ''
-);
-CREATE INDEX IF NOT EXISTS idx_outbox_att_item ON outbox_attachments(outbox_id, ord ASC);
-
-CREATE TABLE IF NOT EXISTS cached_collections (
-    account_id TEXT NOT NULL,
-    id TEXT NOT NULL,
-    display_title TEXT NOT NULL DEFAULT '',
-    plain_text TEXT NOT NULL DEFAULT '',
-    intent TEXT NOT NULL DEFAULT '',
-    original_url TEXT NOT NULL DEFAULT '',
-    primary_type TEXT NOT NULL DEFAULT 'text',
-    read_at TEXT NOT NULL DEFAULT '',
-    created_at TEXT NOT NULL,
-    updated_at TEXT NOT NULL,
-    searchable_text TEXT NOT NULL DEFAULT '',         -- 小写聚合检索列（标题/正文/用途/网址/项目/标签/摘要）
-    summary_json TEXT NOT NULL,
-    detail_json TEXT NOT NULL DEFAULT '',
-    PRIMARY KEY (account_id, id)
-);
-CREATE INDEX IF NOT EXISTS idx_cached_col_account_created ON cached_collections(account_id, created_at DESC);
-
-CREATE TABLE IF NOT EXISTS cached_projects (
-    account_id TEXT NOT NULL,
-    id TEXT NOT NULL,
-    name TEXT NOT NULL,
-    description TEXT NOT NULL DEFAULT '',
-    state TEXT NOT NULL DEFAULT 'active',
-    collection_count INTEGER NOT NULL DEFAULT 0,
-    updated_at TEXT NOT NULL DEFAULT '',
-    raw_json TEXT NOT NULL,
-    PRIMARY KEY (account_id, id)
-);
-
-CREATE TABLE IF NOT EXISTS cached_tags (
-    account_id TEXT NOT NULL,
-    id TEXT NOT NULL,
-    name TEXT NOT NULL,
-    collection_count INTEGER NOT NULL DEFAULT 0,
-    raw_json TEXT NOT NULL,
-    PRIMARY KEY (account_id, id)
-);
-
-CREATE TABLE IF NOT EXISTS local_prefs (
-    key TEXT PRIMARY KEY,
-    value TEXT NOT NULL
-);
-
-PRAGMA user_version = 1;
-```
+收件箱在渲染时排除已移出的 ID。读取偏好失败时显示所有笔记，写入失败时保留原视图并提示。原文和设备凭据不写入这些显示偏好。[决策记录](../DECISIONS.md#d-0025-mac-收件箱只调整本机可见性)
 
 ---
 
@@ -292,12 +205,12 @@ pending_local ──(POST /uploads)──▶ grant_issued ──(OSS PUT)──�
 | 能力 | 依赖框架与关键原生 API | 实现要点 |
 | --- | --- | --- |
 | 悬浮随手记面板 | `Cocoa` (`NSWindow` / `NSPanel`) | `win.level = NSFloatingWindowLevel`；`collectionBehavior = CanJoinAllSpaces \| FullScreenAuxiliary \| Transient`；`opaque = NO` + `backgroundColor = clearColor`；隐藏三个 `standardWindowButton`；呼出前记录 `[NSWorkspace sharedWorkspace].frontmostApplication`，收起时若原应用未退出则通过 AppKit 交还激活权并重新激活原应用 |
-| 主窗口顶栏与生命周期 | Cocoa + WebKit | `MacTitleBarHiddenInset` 和 52pt 顶栏，Wails 负责系统交通灯与窗口销毁。在全屏关闭时先退出全屏，收到完成事件再关闭。重新打开时新建 WKWebView。缩放、Sheet 及内存实测属于系统验收项。 |
+| 主窗口顶栏与生命周期 | Cocoa + WebKit | `MacTitleBarHiddenInset` 保留系统交通灯。主窗口首选 1196 × 814 pt，按屏幕工作区扣除四边各 16 pt 调整，最小 720 × 500 pt。在全屏关闭时先退出全屏，收到完成事件再关闭。重新打开时新建 WKWebView。缩放、Sheet 及内存实测属于系统验收项。 |
 | Dock 显隐切换 | `Cocoa` (`NSApp`) | 主窗口打开 → `NSApplicationActivationPolicyRegular`；主窗口关闭 → `NSApplicationActivationPolicyAccessory`（配合 `Info.plist` `LSUIElement = true`） |
 | 全局快捷键 | `Carbon` (`RegisterEventHotKey`) | `InstallApplicationEventHandler` 监听 `kEventHotKeyPressed`：ID 1 注册 `kVK_Space (0x31) + optionKey`（`⌥Space`），ID 2 注册 `kVK_ANSI_4 (0x15) + optionKey\|shiftKey`（`⌥⇧4`）；回调内切回 Go goroutine 触发窗口动作 |
 | 剪贴板 20s 建议 | `Cocoa` (`NSPasteboard`) | 面板呼出前及轻量定时（如 1.5s）读取 `generalPasteboard.changeCount`；首次只记录基线；检测 `types` 含 `org.nspasteboard.ConcealedType` / `AutoGeneratedType` / `TransientType` / `com.agilebits.onepassword*` 时立即清零建议；优先读 PNG，其次 TIFF 转 PNG（≤ 5 MiB），否则读字符串/URL |
 | 原生选区截屏 | `/usr/sbin/screencapture` | 创建临时目录，执行 `screencapture -i -x -t png <outPath>`；优先读取生成的 PNG 并校验魔数与 ≤ 5 MiB 限制。无文件且无诊断的正常退出或非零退出视为 `Esc` 取消。无图且有系统诊断时再请求录屏权限，进程无法启动、上下文中止或无效图片分别报错。退出时清理临时目录 |
-| 菜单栏图标拖拽 | `Cocoa` (`NSDraggingDestination`) | 在 `NSStatusBarWindow` 的 `contentView` 上叠透明子视图，注册 `FileURL / URL / String / PNG / TIFF`；`hitTest:` 返回 `nil` 以把普通点击透传给原状态栏按钮；`draggingEntered:` 起 `0.4s NSTimer` 触发悬停展开面板；`performDragOperation:` 取消计时器并将文件/文本回调给 Go 直接入队 |
+| 菜单栏图标拖拽 | `Cocoa` (`NSDraggingDestination`) | 使用 22 × 18 pt 单色衔笔雀模板，在 `NSStatusBarWindow` 的 `contentView` 上叠透明子视图，注册 `FileURL / URL / String / PNG / TIFF`；`hitTest:` 返回 `nil` 以把普通点击透传给原状态栏按钮；`draggingEntered:` 起 `0.4s NSTimer` 触发悬停展开面板；`performDragOperation:` 取消计时器并将文件/文本回调给 Go 直接入队 |
 | 钥匙串凭据存储 | `Security.framework` | `SecItemAdd` / `SecItemCopyMatching` / `SecItemDelete`，默认生产服务名 `com.spark.desktop.session`，其他地址追加 `.origin.<规范化地址的 SHA-256>`，属性固定 `kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`（不跨设备同步到 iCloud 钥匙串） |
 
 ---
@@ -314,32 +227,30 @@ pending_local ──(POST /uploads)──▶ grant_issued ──(OSS PUT)──�
 | `GET outbox`、`DELETE outbox/{id}` | 待同步或需核对的本机项。删除只允许当前账号明确确认的需核对项。 |
 | `GET projects`、`GET tags` | 读取本机账号目录。登录、启动或呼出浮窗时在后台检查目录，成功后缓存 5 分钟，失败后 15 秒内复用本机结果。手动同步可立即刷新。 |
 | `GET search/local?q=`、`GET search/remote?q=` | 先显示本机结果，云端搜索延迟 180 ms 发出。输入变化取消旧请求，按收藏 ID 去重。 |
-| `GET collections?project_id=`、`GET collections/page` | 前者返回本机摘要数组，后者按项目、标签、cursor 读取在线页，回写本机摘要缓存。 |
+| `GET collections`、`GET collections/page` | 共用 `project_id`、`tag_id` 和可选的 `type=text/image/url`，未知类型返回 400。前者先过滤再取最多 200 条本机摘要，后者按 `cursor` 读取在线页，每页 40 条。对混合内容按全部匹配类型筛选，兼容缺少 `content_types` 的旧缓存。 |
+| `GET edits`、`GET drafts` | 分别返回当前服务、账号的待处理改稿和未提交暂存。 |
+| `PUT/DELETE collections/{id}/draft`、`PATCH collections/{id}` | 暂存和舍弃只影响本机。主动保存将改动交给已有笔记的出箱队列，不改变原来的收藏 ID。 |
+| `POST edits/{id}/resolve`、`POST edits/{id}/save-as-new` | 显式处理冲突或把已删笔记的本机文字另存成新笔记。 |
 | `GET collections/{id}` | 本机未同步记录返回 `{item}`；在线详情返回 `{collection}`；会话过期、`?local=1` 或可恢复网络错误时读取缓存，并带 `offline:true`。云端明确返回 404 或删除时间时移除该账号对应的云端缓存，保留本机发件箱原稿。删除之前发出的列表及详情请求跳过该条的回写。删除后发起的请求可重新缓存云端已恢复的条目。 |
-| `GET image/{id}` | 云端缩略图经 Go 中转；本机暂存图另传 `?outbox=<收藏ID>`。返回 `{mime,data}`，data 为 Base64。 |
+| `GET image/{id}` | 默认返回缩略图。本机暂存图传 `?outbox=<收藏ID>`。打开大图时才带 `?original=1`，由 Go 在授权范围内取回原图并校验大小与格式。返回 `{mime,data}`，data 为 Base64。签名地址与认证头留在宿主。 |
 | `GET clipboard`、`POST clipboard/dismiss` | 当前账号在可见面板查询最近 20 秒的内容，有效建议返回 `{available,change_count,text,image}`。接受、忽略或开始打字时提交 `{change_count}`，仅消隐对应建议。 |
 | `POST clipboard/copy`、`POST clipboard/copy-image?id=` | 分别写入选中文字、收藏的第一张原图。文字写入成功返回 204，系统拒绝写入时返回 503。 |
-| `POST sync/now` | 唤醒发件箱，刷新最近收藏、活跃项目及标签。成功返回 202。 |
+| `POST sync/now`、`POST sync/pull` | 前者为手动同步，后者用于窗口获得焦点或恢复联网时拉取变更。成功返回 202。 |
 | `PUT prefs`、`PUT shortcut` | 保存 `{palette,mode}` 或 `{key,value}`。快捷键注册成功后再替换原组合。 |
-| `POST window/{action}` | `panel,hide,main,web,screenshot,settings,resize`。主窗口与网页可传 `?id=`；高度调整用 `?height=`；截屏通过本窗事件将图片带回原草稿。 |
+| `POST window/{action}` | `panel,hide,main,web,screenshot,settings,resize,flush-done,flush-failed`。主窗口与网页可传 `?id=`；高度调整用 `?height=`；截屏通过本窗事件将图片带回原草稿。 |
 
-## 8. 推荐分步开发顺序（供新接手 AI 按批次推进）
+## 8. 窗口、网络和编辑的时序
 
-1. **批次 1（核心无界面闭环 + 全套单元测试）**：
-   实现 `config` → `auth`（登录 + Keychain）→ `api`（严格白名单 + OSS PUT）→ `store`（SQLite DDL + 原子文件写）→ `syncer`（状态机）；使用 `httptest` 合成 Spark API + 合成 OSS 跑通全部单测与故障注入测试。
-2. **批次 2（进程内 `/local/*` + React 前端双视图）**：
-   搭建 `apps/desktop/frontend/`（复用 `tokens.css` 四套配色与深浅色），完成 `QuickCapturePanel`、`QuickSearchView`、`MainWindow`、`Login`，通过实际 WKWebView、前端 `typecheck / build` 和宿主测试校验。
-3. **批次 3（Wails v3 宿主 + macOS 原生精修）**：
-   接入 `internal/native/macos_darwin.go` 与 `main.go`（菜单栏、`NSPanel`、全局快捷键、剪贴板监听、原生截屏、菜单栏拖拽、主窗口交通灯与关闭释放 WebView），打包出可运行的 `Spark.app`。
-4. **批次 4（隔离栈联合验收 + macOS 真机验收）**：
-   对接隔离 OrbStack 的 `v0.8.0` 候选栈（`f979ac1e`）完成全链路联调与真机交互实测。
-
----
+1. **列表刷新**。先读本机，随后载入同筛选的第一页。新筛选取消旧请求并重置游标。后台刷新首页时，已翻页用户保留后续列表和原游标，加载到底不会跳回第一页。手帐的暂存列表可单独刷新，输入不会逐字触发云端列表读取。
+2. **详情刷新**。手帐打开可编辑详情，在线读取超过 120 毫秒且尚无详情时，追加一次 `?local=1`。有完整缓存或编辑草稿才显示「本机副本 · 正在刷新」。进入编辑会锁定打开时的基线并取消还在等待的详情读取，后来的云端变化按原版本冲突流程处理。
+3. **暂存与导航**。编辑输入停顿 250 毫秒后暂存。失焦、切篇、收起编辑时立即请求写入。同一份输入复用在途写入，写入过程中又有修改则旧回执不能确认新输入。写入失败时留在当前编辑器，可重试或复制文字。
+4. **关窗与退出**。`WindowClosing` 和 `ShouldQuit` 先等待 `spark-flush-drafts` 的对应回执。`flush-done` 才允许正常关闭。`flush-failed` 或 6 秒未确认时弹出警告，默认「返回手帐」，用户也可明确放弃未暂存的输入。`beforeunload` 只能触发尽力写入，不能作为已落盘的凭据。
+5. **账号切换**。主视图按服务与账号重新挂载，取消旧读取。宿主对账号范围请求重新核对会话。已落盘的出箱与暂存仅能由原服务、原账号继续使用。
 
 ## 9. 验证与实机验收清单
 
 ### 9.1 已验证的在线底座能力（事实记录，依据 `f979ac1e`）
-以下服务端与 Web 能力已在 `feat/v0.8.0-desktop-device-session` 隔离环境验证通过（尚未合并上线生产）：
+以下是 v0.8 阶段的独立证据。晴野候选的验证范围见[本次验收](../releases/v0.19.md#5-测试与验收)。
 - 迁移 `v18 → v19` 保留既有 Web 与扩展会话；
 - 5 分钟单次配对批准与并发兑换、域分隔防串换、30 天绝对有效期、密码重置/禁用与单设备撤销；
 - `POST /desktop/token` 拒绝携带 Cookie 或 Authorization；桌面 Bearer 混用 Cookie 返回 `400 mixed_credentials`，越权请求返回 `403 desktop_scope_forbidden`；
@@ -363,12 +274,12 @@ pending_local ──(POST /uploads)──▶ grant_issued ──(OSS PUT)──�
 ### 9.3 macOS 真机复验场景
 
 本轮实测结果、驱动方式和仍需物理设备验证的项目见 [候选运行与验证记录](README.md)。
-1. **登录与钥匙串实机联调**：连接隔离 OrbStack v19 栈，在本地表单使用合成邮箱和密码登录，重启 `Spark.app` 验证从 macOS Keychain 自动恢复会话；在 Web 设置页撤销该设备后，验证桌面端立刻进入 `401` 暂停态且未发原稿完好。
+1. **登录与钥匙串实机联调**：连接与本轮服务版本一致的隔离 OrbStack 栈，在本地表单使用合成邮箱和密码登录，重启 `Spark.app` 验证从 macOS Keychain 自动恢复会话；在 Web 设置页撤销该设备后，验证桌面端下一次请求收到 `401` 后进入暂停态且未发原稿完好。
 2. **全屏与多 Space 焦点验收**：在全屏浏览器 / 全屏 IDE 中按 `⌥Space` 呼出悬浮面板（确认**不切换 Space**）→ 输入文字 + `⌘↵` → 确认面板消失且**键盘焦点精准回到原应用光标处**；在独立收件箱网页验证仅出现 1 条收藏。
 3. **离线重启闭环实机验收**：断开本机网络 → `⌥Space` 粘贴文字与截图 → `⌘↵` 确认提示「本机已收下」→ 完全退出并重启 `Spark.app` → 恢复网络 → 验证图片经受控 OSS 三步上传并同步成功，云端仅 1 条且暂存文件已清理。
 4. **四大收集交互真机手测**：
    - 复制链接/截图后 20 秒内呼出，验证 `Tab` 一键填入；从密码管理器复制密码后呼出，验证**绝不出现建议胶囊**；
    - `⌥⇧4` 选区截屏（验证录屏权限按需提示、Esc 取消无残留、截完自动带图弹回）；
-   - 拖图片/链接到菜单栏小瓶子（直接松手静默直收 + 悬停 0.4 秒展开面板）；
+   - 拖图片/链接到菜单栏衔笔雀（直接松手静默直收 + 悬停 0.4 秒展开面板）；
    - 同面板 `⌘K` 快搜中文与 OCR 结果，`⌘C` 复制后 `Esc` 直接贴回文档。
-5. **主窗口与常驻资源实机核对**：验证四套配色 × 深浅色、一体式 `52px` 顶栏与交通灯对齐（含窗口缩放与全屏切换）、关闭主窗口后退出 Dock 并释放 WebView 后的实际内存占用；记录所用 Xcode / Go / macOS 版本、系统权限项及打包签名状态。
+5. **主窗口与常驻资源实机核对**：验证四套配色 × 深浅色、展开与折叠两态的侧栏和系统交通灯对齐（含窗口缩放与全屏切换）、关闭主窗口后退出 Dock 并释放 WebView 后的实际内存占用；记录所用 Xcode / Go / macOS 版本、系统权限项及打包签名状态。
