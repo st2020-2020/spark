@@ -4,6 +4,10 @@
 
 2026-11-19 生产 Worker 重启恢复修复已通过 OrbStack 隔离演练。使用生产 Compose、独立 Docker 守护进程和空测试库，第一次重启后 PostgreSQL、API 和 Worker 均恢复健康。主动停止 Worker 后再次重启，PostgreSQL 和 API 恢复健康，Worker 保持停止；显式启动后恢复健康。
 
+## 2026-12-12 v0.20.0 macOS 程序坞模式本机候选
+
+构建号 9 在 Apple Silicon 验证了两种模式。实测系统程序坞条目随开关消失和恢复，手帐可从菜单栏与程序坞重新打开。模拟 SQLite 写入失败后原设置有效，重试成功。标准包用独立目录冷启动验证，未登录个人账号。[验收与限制](releases/v0.20.md#5-测试与验收)
+
 ## 2026-12-12 v0.19.0 macOS 晴野手帐
 
 Apple Silicon 构建号 8 完成六种窗口尺寸、离线收下与草稿恢复检查。隔离 OrbStack 中的真实 API 与 PostgreSQL 验证了桌面登录、离线保存后重开 SQLite、联网补传、文字与链接筛选、明确保存后更新至 v2、撤销后返回 401。共享标志移至[品牌目录](../assets/brand/README.md)。桌面使用 ad hoc 签名，未公证。Web 仅同步仓库版本号，线上服务保持 v0.18.1。[验收与限制](releases/v0.19.md#5-测试与验收)
