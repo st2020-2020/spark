@@ -6,6 +6,7 @@ export CGO_CXXFLAGS += $(mac_target)
 BUILD_DIR ?= build
 OUT := $(BUILD_DIR)/Spark.app
 ICONSET := $(BUILD_DIR)/Spark.iconset
+BRAND := ../../assets/brand
 frontend:
 	cd frontend && npm ci --no-audit --no-fund && npm run build
 
@@ -19,8 +20,8 @@ test: frontend
 app-icon:
 	mkdir -p "$(ICONSET)" "$(OUT)/Contents/Resources"
 	set -e; for size in 16 32 128 256 512; do \
-		icon=packaging/AppIcon.svg; \
-		if [ "$$size" -le 32 ]; then icon=packaging/SmallIcon.svg; fi; \
+		icon="$(BRAND)/AppIcon.svg"; \
+		if [ "$$size" -le 32 ]; then icon="$(BRAND)/SmallIcon.svg"; fi; \
 		base="$(ICONSET)/icon_$${size}x$${size}"; \
 		sips -s format png -z $$size $$size "$$icon" --out "$$base.png" >/dev/null; \
 		double=$$((size * 2)); \
