@@ -9,7 +9,8 @@ import { PageHeader } from '../components/PageHeader';
 import { EmptyState, ErrorBanner, LoadingState } from '../components/StateBlocks';
 import { useApi } from '../context/ApiContext';
 import { useToast } from '../context/ToastContext';
-import { formatRelativeTime, projectStateLabel } from '../lib/format';
+import { isAndroidWorkspace } from '../lib/androidWorkspace';
+import { formatDateTime, formatRelativeTime, projectStateLabel } from '../lib/format';
 import { generateIdempotencyKey } from '../lib/idempotency';
 import { projectToneClass } from '../lib/projectTone';
 
@@ -320,7 +321,13 @@ export function ProjectsPage() {
                       <span>{proj.collection_count} 条收藏</span>
                     )}
                     {effectiveTab === 'active' && proj.last_activity_at && (
-                      <span>最近加入 · {formatRelativeTime(proj.last_activity_at)}</span>
+                      isAndroidWorkspace ? (
+                        <time dateTime={proj.last_activity_at} title={formatDateTime(proj.last_activity_at)}>
+                          {formatRelativeTime(proj.last_activity_at, 'compact')}加入
+                        </time>
+                      ) : (
+                        <span>最近加入 · {formatRelativeTime(proj.last_activity_at)}</span>
+                      )
                     )}
                     {proj.collection_count === 0 && <span>还没有收藏</span>}
                   </div>

@@ -3,6 +3,8 @@ import { BrowserRouter, Navigate, Outlet, Route, Routes, useLocation, useParams 
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { SparkApi } from './api/client';
 import { ApiError } from './api/errors';
+import { GalleryPage } from './pages/GalleryPage';
+import { isGalleryRoute } from './lib/androidWorkspace';
 import { AppShell } from './components/AppShell';
 import { ReadingPaneHost } from './components/ReadingPane';
 import { LoadingState } from './components/StateBlocks';
@@ -90,6 +92,11 @@ function ProjectDetailRoute() {
   return <ProjectDetailPage key={id} />;
 }
 
+function InboxRoute() {
+  const { pathname, search } = useLocation();
+  return isGalleryRoute(pathname, search) ? <GalleryPage /> : <ReadingPaneHost><InboxPage /></ReadingPaneHost>;
+}
+
 export function AppRoutes() {
   const { user } = useAuth();
   useRouteScroll(user?.id);
@@ -123,7 +130,7 @@ export function AppRoutes() {
       <Route path="/desktop/pair" element={<DesktopPairPage />} />
 
       <Route element={<AuthenticatedShell />}>
-        <Route path="/inbox" element={<ReadingPaneHost><InboxPage /></ReadingPaneHost>} />
+        <Route path="/inbox" element={<InboxRoute />} />
         <Route path="/projects" element={<ProjectsPage />} />
         <Route path="/projects/:id" element={<ReadingPaneHost><ProjectDetailRoute /></ReadingPaneHost>} />
         <Route path="/collections" element={<ReadingPaneHost><CollectionsPage /></ReadingPaneHost>} />

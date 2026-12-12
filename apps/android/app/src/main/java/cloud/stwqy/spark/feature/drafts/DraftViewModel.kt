@@ -386,7 +386,7 @@ internal abstract class DraftViewModel(
                     queue(active, target, generation)
                     return@runAction
                 }
-                mutableState.update { it.copy(notice = null, error = "暂时连不上 Spark，草稿已保留，稍后再试。") }
+                mutableState.update { it.copy(notice = null, error = "暂时连不上灵光，草稿已保留，稍后再试。") }
             }
         }
     }

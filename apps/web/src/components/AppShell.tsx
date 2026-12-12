@@ -20,6 +20,8 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
+import { isAndroidWorkspace, isGalleryRoute } from '../lib/androidWorkspace';
+import { GalleryHeader, GalleryNavigation } from './GalleryChrome';
 import { useApi } from '../context/ApiContext';
 import { useAuth } from '../context/AuthContext';
 import { useOrganizationEvents } from '../context/OrganizationEventsContext';
@@ -377,6 +379,7 @@ export function AppShell({
   // The part before "@" is enough to recognise the account; the full address is in the tooltip.
   const accountName = user?.email?.split('@')[0] || '账号';
   const isInbox = location.pathname === '/inbox';
+  const gallery = isGalleryRoute(location.pathname, location.search);
   const mobileWorkspace = isMobileHost();
   const localDraftsEntry = hasLocalDraftsEntry();
   const nativeDrafts = canOpenMobileDrafts();
@@ -415,7 +418,7 @@ export function AppShell({
   // On the inbox the composer is already on screen: focus it in place so the draft and scroll
   // position stay intact. Everywhere else, capture in a sheet without leaving the page.
   const handleQuickCapture = () => {
-    if (isInbox) {
+    if (isInbox && !gallery) {
       const editable = document.querySelector<HTMLElement>('.sp-composer [contenteditable="true"]');
       if (editable) {
         editable.focus();
@@ -490,7 +493,7 @@ export function AppShell({
           return (
             <li key={item.to} className="sp-nav-item">
               <Link
-                to={item.to}
+                to={isAndroidWorkspace && item.to === '/inbox' ? '/inbox?view=journal' : item.to}
                 className={navClass('sp-nav-link', routeSection(item.to))}
                 aria-current={navCurrent(routeSection(item.to))}
                 aria-describedby={count ? countId : undefined}
@@ -661,7 +664,7 @@ export function AppShell({
   };
 
   return (
-    <div className={`sp-app-root${hideSubpageTopbar ? ' sp-app-root--android-subpage' : ''}`}>
+    <div className={`sp-app-root${gallery ? ' gallery-root' : ''}${hideSubpageTopbar ? ' sp-app-root--android-subpage' : ''}`}>
       {api.isTestAdapter && (
         <div className="sp-adapter-banner" role="status">
           <span>测试适配器模式（仅本地内存模拟，非真实后端；邮件 / 模型未连接真实服务）</span>
@@ -669,7 +672,10 @@ export function AppShell({
       )}
 
       {/* Top bar for tablet (menu + drawer) and phone (brand + status), hidden on desktop. */}
-      <header className="sp-topbar">
+      {isAndroidWorkspace ? (
+        <GalleryHeader gallery={gallery} openMenu={() => setDrawerOpen(true)} expanded={drawerOpen}
+          suggestions={pendingSuggestionsCount} />
+      ) : <header className="sp-topbar">
         <div className="sp-topbar-inner">
           <div className="sp-topbar-start">
             <button
@@ -705,7 +711,7 @@ export function AppShell({
             )}
           </div>
         </div>
-      </header>
+      </header>}
 
       <div className={`sp-workspace ${wide ? 'sp-workspace--wide' : ''}`}>
         <aside className="sp-sidebar" aria-label="主导航">
@@ -822,7 +828,7 @@ export function AppShell({
         </aside>
 
         <main key={location.pathname} className="sp-main-column sp-page-stage" data-nav={pageMotion}>
-          {mobileWorkspace && !isInbox && (
+          {!isAndroidWorkspace && mobileWorkspace && !isInbox && (
             <nav className="sp-row" aria-label="页内导航">
               <Link className="sp-btn--quiet" to="/inbox">返回收件箱</Link>
             </nav>
@@ -831,8 +837,9 @@ export function AppShell({
         </main>
       </div>
 
-      {/* Phone tab bar: 收件箱 / 项目 / 记一条 / 收藏 / 更多 */}
-      <nav
+      {isAndroidWorkspace ? (
+        <GalleryNavigation hidden={inputFocusedMobile} section={activeSection} onCapture={handleQuickCapture} />
+      ) : <nav
         className={`sp-tabbar ${inputFocusedMobile ? 'sp-tabbar--hidden' : ''}`}
         aria-label="手机底部导航"
       >
@@ -872,7 +879,7 @@ export function AppShell({
           </span>
           <span>更多</span>
         </button>
-      </nav>
+      </nav>}
 
       <CommandPalette
         open={commandOpen}

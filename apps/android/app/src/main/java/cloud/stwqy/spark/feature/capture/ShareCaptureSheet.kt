@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
@@ -19,14 +20,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.ModalBottomSheetProperties
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -46,7 +45,10 @@ import cloud.stwqy.spark.core.designsystem.AnimatedStatusBanner
 import cloud.stwqy.spark.core.designsystem.LocalSparkColors
 import cloud.stwqy.spark.core.designsystem.LocalSparkReducedMotion
 import cloud.stwqy.spark.core.designsystem.LocalSparkStatusColors
+import cloud.stwqy.spark.core.designsystem.SparkBrandMark
+import cloud.stwqy.spark.core.designsystem.SparkDivider
 import cloud.stwqy.spark.core.designsystem.SparkMotion
+import cloud.stwqy.spark.core.designsystem.SparkTextButton
 import cloud.stwqy.spark.core.designsystem.sparkTween
 import cloud.stwqy.spark.feature.drafts.CaptureClosing
 import cloud.stwqy.spark.feature.drafts.DraftAccountLine
@@ -128,7 +130,7 @@ internal fun ShareCaptureSheet(
     ModalBottomSheet(
         onDismissRequest = { if (dismissAllowed) model.closeEditor() },
         sheetState = sheet,
-        shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
+        shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp),
         containerColor = colors.surface,
         contentColor = colors.fg,
         scrimColor = LocalSparkStatusColors.current.scrim,
@@ -152,18 +154,23 @@ internal fun ShareCaptureSheet(
             label = "shareCaptureMode",
         ) { showingPicker ->
             if (showingPicker) {
-                DraftCatalogPicker(ui, model, dark, Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, bottom = 20.dp))
+                DraftCatalogPicker(ui, model, Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, bottom = 20.dp))
             } else {
                 Column(
-                    Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, bottom = 16.dp),
+                    Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, bottom = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        Modifier.fillMaxWidth().heightIn(min = 56.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        SparkBrandMark()
                         Column(Modifier.weight(1f)) {
-                            Text("收藏到 Spark", Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge)
+                            Text("收藏到灵光", Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium)
                             DraftAccountLine(ui)
                         }
-                        TextButton(
+                        SparkTextButton(
                             onClick = model::closeEditor,
                             enabled = dismissAllowed,
                         ) {
@@ -197,7 +204,7 @@ internal fun ShareCaptureSheet(
                         }
                     }
                     if (ui.draft != null || ui.error != null || (ui.initialized && ui.shareError == null)) {
-                        HorizontalDivider(color = colors.border)
+                        SparkDivider()
                         DraftActions(ui, model)
                     }
                 }
@@ -207,15 +214,17 @@ internal fun ShareCaptureSheet(
     if (ui.incompleteCloseCount > 0) {
         AlertDialog(
             onDismissRequest = model::cancelIncompleteClose,
+            containerColor = colors.surface,
+            tonalElevation = 0.dp,
             title = { Text("还有 ${ui.incompleteCloseCount} 张图片未导入") },
             text = { Text("已导入的图片和填写的内容会保留。稍后可在本机草稿中重新选择缺少的图片。") },
             confirmButton = {
-                TextButton(onClick = model::keepIncompleteDraft, enabled = ui.canCloseEditor) {
+                SparkTextButton(onClick = model::keepIncompleteDraft, enabled = ui.canCloseEditor) {
                     Text("保留草稿并关闭")
                 }
             },
             dismissButton = {
-                TextButton(onClick = model::cancelIncompleteClose) { Text("继续编辑") }
+                SparkTextButton(onClick = model::cancelIncompleteClose) { Text("继续编辑") }
             },
         )
     }

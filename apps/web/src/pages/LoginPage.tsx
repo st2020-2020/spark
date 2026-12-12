@@ -5,11 +5,13 @@ import { getFriendlyErrorMessage } from '../api/errors';
 import { AuthLayout } from '../components/AuthLayout';
 import { useApi } from '../context/ApiContext';
 import { useAuth } from '../context/AuthContext';
+import { openMobileLocalDrafts } from '../lib/mobileBridge';
+import { isAndroidWorkspace } from '../lib/androidWorkspace';
 import { resolveSafeRedirectPath } from '../lib/extensionPair';
 
 export function LoginPage() {
   const api = useApi();
-  const { login, sessionError } = useAuth();
+  const { login, sessionError, refreshSession } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const redirectTarget = resolveSafeRedirectPath(
@@ -20,6 +22,7 @@ export function LoginPage() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
+  const [retrying, setRetrying] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -40,7 +43,7 @@ export function LoginPage() {
   return (
     <AuthLayout
       title="登录你的空间"
-      subtitle="随时记录想法、网址与阅读线索"
+      subtitle={isAndroidWorkspace ? undefined : '随时记录想法、网址与阅读线索'}
       devNotice={
         import.meta.env.DEV &&
         api.isTestAdapter && (
@@ -59,6 +62,12 @@ export function LoginPage() {
             {sessionError && (
               <div className="sp-banner sp-banner--warning" role="alert">
                 <span>{sessionError}</span>
+                {isAndroidWorkspace && (
+                  <button type="button" className="sp-btn" disabled={retrying || submitting} onClick={() => {
+                    setRetrying(true);
+                    void refreshSession().finally(() => setRetrying(false));
+                  }}>{retrying ? '连接中…' : '重新连接'}</button>
+                )}
               </div>
             )}
             {error && (
@@ -73,6 +82,11 @@ export function LoginPage() {
         <>
           <Link to="/register" state={{ from: redirectTarget }}>使用邀请码注册</Link>
           <Link to="/reset-password">忘记密码</Link>
+          {isAndroidWorkspace && (
+            <a href="/android/local-drafts" onClick={(event) => {
+              if (openMobileLocalDrafts()) event.preventDefault();
+            }}>本机草稿</a>
+          )}
         </>
       }
     >
@@ -122,7 +136,7 @@ export function LoginPage() {
           </div>
         </div>
 
-        <button type="submit" className="sp-btn sp-btn--primary sp-btn--block" disabled={submitting}>
+        <button type="submit" className="sp-btn sp-btn--primary sp-btn--block" disabled={submitting || retrying}>
           {submitting ? '正在登录…' : '登录'}
         </button>
       </form>

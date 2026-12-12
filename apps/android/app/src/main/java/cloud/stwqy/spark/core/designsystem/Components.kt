@@ -10,26 +10,24 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.foundation.Image
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -44,6 +42,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -56,44 +55,31 @@ import androidx.compose.ui.unit.dp
 import cloud.stwqy.spark.R
 
 @Composable
-internal fun SparkBrandMark(size: Dp = 48.dp, modifier: Modifier = Modifier) {
-    val colors = LocalSparkColors.current
-    Surface(
-        modifier = modifier.size(size),
-        shape = RoundedCornerShape((size.value * 0.28f).dp),
-        color = colors.primary,
-    ) {
-        Image(
-            painter = painterResource(R.drawable.ic_jar),
-            contentDescription = null,
-            modifier = Modifier.fillMaxSize(),
-        )
-    }
+internal fun SparkBrandMark(size: Dp = 34.dp, modifier: Modifier = Modifier) {
+    Image(painterResource(R.drawable.ic_lingguang), null, modifier.size(size))
 }
 
 @Composable
-internal fun SparkCard(
+internal fun SparkDivider(modifier: Modifier = Modifier) {
+    val pixel = with(LocalDensity.current) { 1.toDp() }
+    HorizontalDivider(modifier, thickness = pixel, color = LocalSparkColors.current.border)
+}
+
+@Composable
+internal fun SparkTextButton(
+    onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    onClick: (() -> Unit)? = null,
     enabled: Boolean = true,
-    content: @Composable () -> Unit,
+    content: @Composable RowScope.() -> Unit,
 ) {
-    val colors = LocalSparkColors.current
-    val cardColors = CardDefaults.cardColors(containerColor = colors.surface)
-    val border = BorderStroke(1.dp, colors.border)
-    if (onClick != null) {
-        val interaction = remember { MutableInteractionSource() }
-        Card(
-            onClick = onClick,
-            modifier = modifier.sparkPressScale(interaction, pressedScale = 0.985f, enabled = enabled),
-            enabled = enabled,
-            colors = cardColors,
-            border = border,
-            interactionSource = interaction,
-        ) { content() }
-    } else {
-        Card(modifier = modifier, colors = cardColors, border = border) { content() }
-    }
+    val interaction = remember { MutableInteractionSource() }
+    TextButton(
+        onClick = onClick,
+        modifier = modifier.heightIn(min = 48.dp).sparkPressScale(interaction, enabled = enabled),
+        enabled = enabled,
+        interactionSource = interaction,
+        content = content,
+    )
 }
 
 @Composable
@@ -117,7 +103,7 @@ internal fun PaperLabel(
     val exit = fadeOut(sparkTween(SparkMotion.Instant, SparkMotion.EaseExit))
     Surface(
         modifier = modifier.animateContentSize(sparkTween(SparkMotion.Fast, SparkMotion.EaseOut)),
-        shape = RoundedCornerShape(6.dp),
+        shape = RoundedCornerShape(10.dp),
         color = bg,
         contentColor = fg,
     ) {
@@ -150,39 +136,6 @@ internal fun WashiTapeChip(projectId: String, label: String, dark: Boolean, modi
 }
 
 @Composable
-internal fun SparkAddChip(
-    label: String,
-    enabled: Boolean = true,
-    onClick: () -> Unit,
-) {
-    val colors = LocalSparkColors.current
-    val view = LocalView.current
-    val interaction = remember { MutableInteractionSource() }
-    Surface(
-        onClick = {
-            SparkHaptics.tick(view)
-            onClick()
-        },
-        modifier = Modifier
-            .heightIn(min = 36.dp)
-            .sparkPressScale(interaction, pressedScale = 0.96f, enabled = enabled),
-        enabled = enabled,
-        shape = RoundedCornerShape(999.dp),
-        color = colors.surfaceMuted,
-        contentColor = colors.fg,
-        border = BorderStroke(1.dp, colors.borderStrong),
-        interactionSource = interaction,
-    ) {
-        Box(
-            Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(label, style = MaterialTheme.typography.labelLarge, maxLines = 1)
-        }
-    }
-}
-
-@Composable
 internal fun SparkRemovableChip(
     label: String,
     removeDescription: String,
@@ -198,7 +151,7 @@ internal fun SparkRemovableChip(
         if (reducedMotion) {
             enter.snapTo(1f)
         } else {
-            enter.animateTo(1f, androidx.compose.animation.core.tween(SparkMotion.Fast, easing = SparkMotion.EaseSpring))
+            enter.animateTo(1f, androidx.compose.animation.core.tween(SparkMotion.Fast, easing = SparkMotion.EaseOut))
         }
     }
     Surface(
@@ -213,10 +166,10 @@ internal fun SparkRemovableChip(
                 scaleY = enter.value
                 alpha = ((enter.value - 0.88f) / 0.12f).coerceIn(0f, 1f)
             }
-            .sparkPressScale(interaction, pressedScale = 0.96f, enabled = enabled)
+            .sparkPressScale(interaction, enabled = enabled)
             .semantics { contentDescription = removeDescription },
         enabled = enabled,
-        shape = RoundedCornerShape(999.dp),
+        shape = MaterialTheme.shapes.small,
         color = tone.background,
         contentColor = tone.foreground,
         interactionSource = interaction,

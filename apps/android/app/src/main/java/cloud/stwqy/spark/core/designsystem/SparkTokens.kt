@@ -66,7 +66,6 @@ object SparkTokens {
     fun projectTone(projectId: String, dark: Boolean): PaperTone =
         (if (dark) darkTape else lightTape)[projectToneIndex(projectId) - 1]
 
-    // These values mirror apps/web/src/styles/tokens.css.
     private val mintLight = SparkColors(
         bg = rgb(0xf2f8f6),
         bgTranslucent = rgb(0xf2f8f6, 0.82f),
@@ -75,7 +74,7 @@ object SparkTokens {
         surfaceHover = rgb(0x2c3e38, 0.05f),
         fg = rgb(0x2c3e38),
         fgSoft = rgb(0x4a5d56),
-        muted = rgb(0x627870),
+        muted = rgb(0x2c3e38, 0.55f),
         primary = rgb(0x2a8369),
         primaryHover = rgb(0x23705a),
         onPrimary = rgb(0xffffff),
@@ -85,7 +84,7 @@ object SparkTokens {
         sparkStrong = rgb(0xec9a78),
         onSpark = rgb(0x6b3420),
         sparkSoft = rgb(0xfff1ea),
-        border = rgb(0xdcebe5),
+        border = rgb(0x2c3e38, 0.12f),
         borderStrong = rgb(0xc3d8d0),
         controlBorder = rgb(0x7a948a),
         focusRing = rgb(0x2a8369, 0.22f),
@@ -282,7 +281,7 @@ object SparkTokens {
         dangerBg = rgb(0xfdeff1),
         warning = rgb(0x8a5a00),
         warningBg = rgb(0xfff5dc),
-        scrim = rgb(0x1e2628, 0.36f),
+        scrim = rgb(0x2c3e38, 0.19f),
         shadowRgb = rgb(0x283438),
     )
 

@@ -11,12 +11,16 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -35,8 +39,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -44,7 +48,6 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.ModalBottomSheetProperties
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -57,15 +60,19 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.SecureFlagPolicy
+import cloud.stwqy.spark.R
 import cloud.stwqy.spark.core.designsystem.AnimatedStatusBanner
 import cloud.stwqy.spark.core.designsystem.LocalSparkColors
 import cloud.stwqy.spark.core.designsystem.LocalSparkReducedMotion
@@ -74,11 +81,11 @@ import cloud.stwqy.spark.core.designsystem.PaperLabel
 import cloud.stwqy.spark.core.designsystem.PaperTone
 import cloud.stwqy.spark.core.designsystem.SparkBackIcon
 import cloud.stwqy.spark.core.designsystem.SparkBrandMark
-import cloud.stwqy.spark.core.designsystem.SparkCard
+import cloud.stwqy.spark.core.designsystem.SparkDivider
 import cloud.stwqy.spark.core.designsystem.SparkHaptics
 import cloud.stwqy.spark.core.designsystem.SparkMotion
+import cloud.stwqy.spark.core.designsystem.SparkTextButton
 import cloud.stwqy.spark.core.designsystem.sparkPressScale
-import cloud.stwqy.spark.core.designsystem.sparkSpring
 import cloud.stwqy.spark.core.designsystem.sparkTween
 import cloud.stwqy.spark.core.storage.DraftStatus
 import cloud.stwqy.spark.core.storage.DraftSummary
@@ -106,7 +113,8 @@ internal fun LocalDraftsScreen(ui: DraftUiState, model: LocalDraftsViewModel, da
     val instantOut = fadeOut(sparkTween(SparkMotion.Instant))
 
     Column(
-        Modifier.fillMaxSize().background(colors.bg).safeDrawingPadding().imePadding().padding(horizontal = 16.dp),
+        Modifier.fillMaxSize().background(if (editing) colors.surface else colors.bg)
+            .safeDrawingPadding().imePadding().padding(horizontal = 24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Column(Modifier.widthIn(max = 640.dp).fillMaxWidth().weight(1f)) {
@@ -115,14 +123,17 @@ internal fun LocalDraftsScreen(ui: DraftUiState, model: LocalDraftsViewModel, da
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                val backInteraction = remember { MutableInteractionSource() }
+                val canGoBack = if (editing) ui.canCloseEditor else !ui.busy
                 IconButton(
                     onClick = if (editing) model::closeEditor else onClose,
-                    enabled = if (editing) ui.canCloseEditor else !ui.busy,
-                    modifier = Modifier.size(48.dp).semantics {
+                    enabled = canGoBack,
+                    interactionSource = backInteraction,
+                    modifier = Modifier.size(48.dp).sparkPressScale(backInteraction, enabled = canGoBack).semantics {
                         contentDescription = if (editing) "返回草稿箱" else "返回"
                     },
                 ) {
-                    SparkBackIcon(color = if (ui.busy) colors.muted else colors.fg)
+                    SparkBackIcon(color = if (canGoBack) colors.fg else colors.muted, size = 26.dp)
                 }
                 Column(Modifier.weight(1f)) {
                     AnimatedContent(
@@ -136,7 +147,7 @@ internal fun LocalDraftsScreen(ui: DraftUiState, model: LocalDraftsViewModel, da
                         Text(
                             if (isEditing) "编辑草稿" else "本机草稿",
                             Modifier.semantics { heading() },
-                            style = MaterialTheme.typography.titleLarge,
+                            style = if (isEditing) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineSmall,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
@@ -151,19 +162,18 @@ internal fun LocalDraftsScreen(ui: DraftUiState, model: LocalDraftsViewModel, da
                     ) { model.delete() }
                 } else if (!isEmptyList) {
                     val newInteraction = remember { MutableInteractionSource() }
-                    FilledTonalButton(
+                    FilledIconButton(
                         onClick = {
                             SparkHaptics.tick(view)
                             model.newDraft()
                         },
                         enabled = ui.initialized && !ui.busy,
-                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-                        modifier = Modifier.heightIn(min = 40.dp).sparkPressScale(newInteraction, enabled = ui.initialized && !ui.busy),
+                        modifier = Modifier.size(48.dp).sparkPressScale(newInteraction, enabled = ui.initialized && !ui.busy),
                         interactionSource = newInteraction,
-                    ) { Text("+ 记一条") }
+                    ) { Icon(painterResource(R.drawable.ic_plus), "记一条") }
                 }
             }
-            HorizontalDivider(color = colors.border)
+            SparkDivider()
             // Destroy previous account's list/editor subtree immediately on session switch (zero cross-account fade leak).
             key(ui.sessionGeneration) {
                 AnimatedContent(
@@ -202,18 +212,18 @@ internal fun LocalDraftsScreen(ui: DraftUiState, model: LocalDraftsViewModel, da
                     fadeOut(sparkTween(SparkMotion.Instant, SparkMotion.EaseExit)),
             ) {
                 Column(Modifier.fillMaxWidth()) {
-                    HorizontalDivider(color = colors.border)
+                    SparkDivider()
                     DraftActions(ui, model, Modifier.fillMaxWidth().padding(vertical = 8.dp))
                 }
             }
         }
     }
-    if (ui.picker != null) DraftCatalogModal(ui, model, dark)
+    if (ui.picker != null) DraftCatalogModal(ui, model)
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun DraftCatalogModal(ui: DraftUiState, model: LocalDraftsViewModel, dark: Boolean) {
+private fun DraftCatalogModal(ui: DraftUiState, model: LocalDraftsViewModel) {
     val colors = LocalSparkColors.current
     val compact = LocalConfiguration.current.screenWidthDp < 600
     if (compact) {
@@ -221,15 +231,15 @@ private fun DraftCatalogModal(ui: DraftUiState, model: LocalDraftsViewModel, dar
         ModalBottomSheet(
             onDismissRequest = model::closePicker,
             sheetState = sheet,
-            shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
+            shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp),
             containerColor = colors.surface,
             contentColor = colors.fg,
             scrimColor = LocalSparkStatusColors.current.scrim,
             properties = ModalBottomSheetProperties(securePolicy = SecureFlagPolicy.SecureOn),
         ) {
             DraftCatalogPicker(
-                ui, model, dark,
-                Modifier.fillMaxWidth().imePadding().padding(start = 20.dp, end = 20.dp, bottom = 20.dp),
+                ui, model,
+                Modifier.fillMaxWidth().imePadding().padding(start = 24.dp, end = 24.dp, bottom = 20.dp),
             )
         }
     } else {
@@ -237,8 +247,12 @@ private fun DraftCatalogModal(ui: DraftUiState, model: LocalDraftsViewModel, dar
             onDismissRequest = model::closePicker,
             properties = DialogProperties(usePlatformDefaultWidth = false, securePolicy = SecureFlagPolicy.SecureOn),
         ) {
-            SparkCard(Modifier.padding(16.dp).widthIn(max = 520.dp).fillMaxWidth().imePadding()) {
-                DraftCatalogPicker(ui, model, dark, Modifier.padding(16.dp))
+            Surface(
+                modifier = Modifier.padding(24.dp).widthIn(max = 520.dp).fillMaxWidth().imePadding(),
+                shape = MaterialTheme.shapes.extraLarge,
+                color = colors.surface,
+            ) {
+                DraftCatalogPicker(ui, model, Modifier.padding(24.dp))
             }
         }
     }
@@ -252,12 +266,11 @@ private fun DraftList(ui: DraftUiState, model: LocalDraftsViewModel, dark: Boole
         (ui.online && ui.access in listOf(DraftAccess.OFFLINE, DraftAccess.UNAVAILABLE))
     val itemFadeIn = sparkTween<Float>(SparkMotion.Normal, SparkMotion.EaseOut)
     val itemFadeOut = sparkTween<Float>(SparkMotion.Fast, SparkMotion.EaseExit)
-    val itemPlacement = sparkSpring(SparkMotion.SpringGentle)
+    val itemPlacement = sparkTween<IntOffset>()
 
     LazyColumn(
         Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        contentPadding = PaddingValues(vertical = 8.dp),
     ) {
         item(key = "access") {
             AnimatedVisibility(
@@ -269,8 +282,8 @@ private fun DraftList(ui: DraftUiState, model: LocalDraftsViewModel, dark: Boole
             ) {
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
-                    shape = MaterialTheme.shapes.small,
-                    color = colors.surfaceMuted,
+                    shape = MaterialTheme.shapes.medium,
+                    color = colors.surface,
                     contentColor = colors.fgSoft,
                 ) {
                     Row(
@@ -285,9 +298,9 @@ private fun DraftList(ui: DraftUiState, model: LocalDraftsViewModel, dark: Boole
                             style = MaterialTheme.typography.bodySmall,
                         )
                         if (ui.access == DraftAccess.SIGNED_OUT) {
-                            TextButton(onClick = model::login, enabled = ui.online && !ui.busy) { Text("登录 Spark") }
+                            SparkTextButton(onClick = model::login, enabled = ui.online && !ui.busy) { Text("登录灵光") }
                         } else {
-                            TextButton(onClick = model::retrySession, enabled = !ui.busy) { Text("重新连接") }
+                            SparkTextButton(onClick = model::retrySession, enabled = !ui.busy) { Text("重新连接") }
                         }
                     }
                 }
@@ -338,7 +351,7 @@ private fun DraftList(ui: DraftUiState, model: LocalDraftsViewModel, dark: Boole
                             model.newDraft()
                         },
                         enabled = !ui.busy,
-                        modifier = Modifier.padding(top = 6.dp).heightIn(min = 44.dp)
+                        modifier = Modifier.padding(top = 6.dp).heightIn(min = 48.dp)
                             .sparkPressScale(emptyInteraction, enabled = !ui.busy),
                         interactionSource = emptyInteraction,
                     ) { Text("记一条") }
@@ -365,19 +378,20 @@ private fun DraftList(ui: DraftUiState, model: LocalDraftsViewModel, dark: Boole
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    TextButton(onClick = { model.pageBy(-1) }, enabled = ui.page > 0 && !ui.busy) { Text("上一页") }
+                    SparkTextButton(onClick = { model.pageBy(-1) }, enabled = ui.page > 0 && !ui.busy) { Text("上一页") }
                     Text(
                         "第 ${ui.page + 1} 页",
                         style = MaterialTheme.typography.labelMedium,
                         color = colors.muted,
                     )
-                    TextButton(onClick = { model.pageBy(1) }, enabled = ui.hasNextPage && !ui.busy) { Text("下一页") }
+                    SparkTextButton(onClick = { model.pageBy(1) }, enabled = ui.hasNextPage && !ui.busy) { Text("下一页") }
                 }
             }
         }
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun DraftRow(
     row: DraftSummary,
@@ -398,23 +412,31 @@ private fun DraftRow(
         DraftStatus.SUBMITTING -> "正在发送" to PaperTone(colors.accent, colors.accentFg)
         DraftStatus.UNCERTAIN -> "待确认" to PaperTone(statusColors.warningBg, statusColors.warning)
     }
-    SparkCard(
-        modifier = modifier.fillMaxWidth(),
-        onClick = { model.editDraft(row.id) },
-        enabled = !ui.busy,
-    ) {
-        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                PaperLabel(status, tone, leadingSpinner = activeTransfer)
-                if (row.imageCount > 0) {
-                    Text("${row.imageCount} 张图片", color = colors.fgSoft, style = MaterialTheme.typography.labelMedium)
-                }
+    val icon = when {
+        row.imageCount > 0 -> R.drawable.ic_photo
+        row.preview.trimStart().let { it.startsWith("https://", true) || it.startsWith("http://", true) } -> R.drawable.ic_link
+        else -> R.drawable.ic_text
+    }
+    val interaction = remember { MutableInteractionSource() }
+    Column(modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier.fillMaxWidth()
+                .sparkPressScale(interaction, pressedScale = 0.98f, enabled = !ui.busy)
+                .clickable(
+                    interactionSource = interaction,
+                    indication = LocalIndication.current,
+                    enabled = !ui.busy,
+                    role = Role.Button,
+                    onClickLabel = "编辑草稿",
+                    onClick = { model.editDraft(row.id) },
+                ).padding(top = 14.dp, bottom = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(Modifier.size(58.dp).background(colors.surface, MaterialTheme.shapes.medium), Alignment.Center) {
+                Icon(painterResource(icon), null, tint = colors.primary)
             }
-            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
                     row.title.ifBlank {
                         row.preview.trim().ifBlank {
@@ -436,46 +458,50 @@ private fun DraftRow(
                     )
                 }
             }
-            if (row.projectIds.isNotEmpty() || row.tagIds.isNotEmpty()) {
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    SelectedLabels(row.projectIds, ui, CatalogKind.PROJECT, dark)
-                    SelectedLabels(row.tagIds, ui, CatalogKind.TAG, dark)
-                }
-            }
-            row.lastError?.let {
-                Text(it, color = statusColors.danger, style = MaterialTheme.typography.bodySmall)
-            }
-            val canDelete = !ui.busy && !activeTransfer
-            val showSend = row.status == DraftStatus.UNCERTAIN || row.status == DraftStatus.QUEUED
-            if (canDelete || showSend) {
-                Row(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Box {
-                        if (canDelete) {
-                            DeleteDraftAction(frozen, enabled = true, quiet = true) { model.delete(row) }
-                        }
-                    }
-                    if (showSend) {
-                        val sendInteraction = remember { MutableInteractionSource() }
-                        FilledTonalButton(
-                            onClick = {
-                                SparkHaptics.confirm(view)
-                                model.save(row)
-                            },
-                            enabled = ui.canSend,
-                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-                            modifier = Modifier.heightIn(min = 38.dp).sparkPressScale(sendInteraction, enabled = ui.canSend),
-                            interactionSource = sendInteraction,
-                        ) {
-                            Text(if (row.status == DraftStatus.UNCERTAIN) "重试保存" else "发送")
-                        }
-                    }
-                }
+        }
+        if (row.projectIds.isNotEmpty() || row.tagIds.isNotEmpty()) {
+            Row(
+                Modifier.padding(start = 72.dp, bottom = 6.dp).horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                SelectedLabels(row.projectIds, ui, CatalogKind.PROJECT, dark)
+                SelectedLabels(row.tagIds, ui, CatalogKind.TAG, dark)
             }
         }
+        row.lastError?.let {
+            Text(it, color = statusColors.danger, style = MaterialTheme.typography.bodySmall)
+        }
+        Row(
+            Modifier.fillMaxWidth().padding(bottom = 6.dp).heightIn(min = 48.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            FlowRow(
+                modifier = Modifier.weight(1f),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                PaperLabel(status, tone, leadingSpinner = activeTransfer)
+                if (row.imageCount > 0) {
+                    Text(
+                        "${row.imageCount} 张图片", Modifier.padding(vertical = 4.dp),
+                        color = colors.fgSoft, style = MaterialTheme.typography.labelMedium,
+                    )
+                }
+            }
+            if (!ui.busy && !activeTransfer) {
+                DeleteDraftAction(frozen, enabled = true, quiet = true) { model.delete(row) }
+            }
+            if (row.status == DraftStatus.UNCERTAIN || row.status == DraftStatus.QUEUED) {
+                SparkTextButton(
+                    onClick = {
+                        SparkHaptics.confirm(view)
+                        model.save(row)
+                    },
+                    enabled = ui.canSend,
+                ) { Text(if (row.status == DraftStatus.UNCERTAIN) "重试保存" else "发送") }
+            }
+        }
+        SparkDivider()
     }
 }
 
@@ -489,7 +515,7 @@ private fun DeleteDraftAction(
     val colors = LocalSparkColors.current
     val view = LocalView.current
     var confirm by remember { mutableStateOf(false) }
-    TextButton(onClick = { confirm = true }, enabled = enabled) {
+    SparkTextButton(onClick = { confirm = true }, enabled = enabled) {
         Text(
             "删除",
             color = when {

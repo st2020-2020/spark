@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useMobileBackLayer } from '../lib/mobileBack';
 import { handleMenuKeyDown } from '../lib/menuKeyboard';
 import { SHEET_EXIT_MS, usePresence } from '../lib/motion';
 
@@ -29,6 +30,13 @@ export function ActionMenu({
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const buttonRef = useRef<HTMLButtonElement | null>(null);
 
+  const dismiss = useCallback(() => {
+    const focusWasInside = wrapRef.current?.contains(document.activeElement);
+    setOpen(false);
+    if (focusWasInside) buttonRef.current?.focus();
+  }, []);
+  useMobileBackLayer(presence.mounted, dismiss);
+
   useEffect(() => {
     if (!open) return;
     const onPointerDown = (event: MouseEvent) => {
@@ -38,9 +46,7 @@ export function ActionMenu({
       if (event.key !== 'Escape') return;
       event.preventDefault();
       event.stopPropagation();
-      const focusWasInside = wrapRef.current?.contains(document.activeElement);
-      setOpen(false);
-      if (focusWasInside) buttonRef.current?.focus();
+      dismiss();
     };
     document.addEventListener('mousedown', onPointerDown);
     window.addEventListener('keydown', onKeyDown, true);
@@ -48,7 +54,7 @@ export function ActionMenu({
       document.removeEventListener('mousedown', onPointerDown);
       window.removeEventListener('keydown', onKeyDown, true);
     };
-  }, [open]);
+  }, [open, dismiss]);
 
   const close = () => setOpen(false);
 

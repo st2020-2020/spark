@@ -1,0 +1,5 @@
+<resources>
+    <style name="Theme.Spark" parent="Theme.Spark.Common">
+        <item name="android:windowLightNavigationBar">@bool/spark_light_system_bars</item>
+    </style>
+</resources>
