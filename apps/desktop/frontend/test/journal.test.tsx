@@ -69,6 +69,47 @@ afterEach(() => {
   localStorage.clear();
 });
 
+it('折叠后保留分组和待处理数，展开定位到常用列表外的所选项目', async () => {
+  const request = vi.fn(async (path: string) =>
+    path === 'projects'
+      ? ['书单', '旅行', '装修', '电影', '展览', '散步'].map((name, i) => ({
+          id: String(i),
+          name,
+        }))
+      : respond(path),
+  );
+  render(
+    <Book
+      state={{ ...state, counts: { local_saved: 128 } }}
+      req={request as Request}
+      refresh={vi.fn()}
+    />,
+  );
+  fireEvent.click(await screen.findByRole('button', { name: /全部项目/ }));
+  click('散步');
+  click('折叠侧栏');
+  const group = screen.getByRole('button', {
+    name: '常用项目',
+    current: 'page',
+  });
+  expect(
+    screen.getByRole('button', { name: '展开侧栏', expanded: false }),
+  ).toBeTruthy();
+  expect(
+    screen.getByRole('button', { name: /本机发件箱.*128/ }).textContent,
+  ).toContain('99+');
+  fireEvent.click(group);
+  expect(document.activeElement).toBe(
+    screen.getByRole('button', { name: '散步', current: 'page' }),
+  );
+  expect(
+    screen.getByRole('button', { name: '折叠侧栏', expanded: true }),
+  ).toBeTruthy();
+  expect(
+    screen.getByRole('button', { name: /本机发件箱/ }).textContent,
+  ).toContain('128');
+});
+
 it('切到画报后移出、撤销、从全部收藏放回，仅作用于本机当前服务和账号', async () => {
   const request = vi.fn(async (path: string, _method?: string) =>
     respond(path),
