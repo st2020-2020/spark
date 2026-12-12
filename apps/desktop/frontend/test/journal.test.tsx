@@ -22,6 +22,7 @@ const state: State = {
   },
   mode: 'system',
   palette: 'mint',
+  hide_dock: false,
   capture_key: 'Option+Space',
   screenshot_key: 'Option+Shift+4',
   counts: {},
@@ -67,6 +68,55 @@ beforeAll(() => {
 afterEach(() => {
   cleanup();
   localStorage.clear();
+});
+
+it('仅菜单栏模式等待本机确认，失败后保持原状态并允许重试', async () => {
+  let rejectChange: (e: Error) => void;
+  const change = vi
+    .fn()
+    .mockImplementationOnce(
+      () =>
+        new Promise((_, reject) => {
+          rejectChange = reject;
+        }),
+    )
+    .mockResolvedValue(undefined);
+  const req: Request = (path, ...args) =>
+    path === 'prefs/dock'
+      ? change(...args)
+      : Promise.resolve(respond(path) as never);
+  const refresh = vi.fn();
+  const view = render(<Book state={state} req={req} refresh={refresh} />);
+  click(/设备与外观/);
+  const toggle = await screen.findByRole<HTMLInputElement>('switch', {
+    name: /隐藏程序坞图标/,
+  });
+  expect(toggle.checked).toBe(false);
+  toggle.focus();
+  fireEvent.click(toggle);
+  fireEvent.click(toggle);
+  expect(change).toHaveBeenCalledTimes(1);
+  expect(change).toHaveBeenCalledWith('PUT', { hidden: true });
+  expect(toggle.getAttribute('aria-disabled')).toBe('true');
+  await act(async () => rejectChange(new Error('本机设置保存失败')));
+  expect(screen.getByText('本机设置保存失败')).toBeTruthy();
+  expect(document.activeElement).toBe(toggle);
+  expect(toggle.checked).toBe(false);
+  expect(refresh).not.toHaveBeenCalled();
+  fireEvent.click(toggle);
+  await waitFor(() =>
+    expect(toggle.getAttribute('aria-disabled')).toBe('false'),
+  );
+  expect(screen.queryByText('本机设置保存失败')).toBeNull();
+  expect(refresh).toHaveBeenCalledTimes(1);
+  view.rerender(
+    <Book state={{ ...state, hide_dock: true }} req={req} refresh={refresh} />,
+  );
+  expect(toggle.checked).toBe(true);
+  fireEvent.click(toggle);
+  await waitFor(() =>
+    expect(change).toHaveBeenLastCalledWith('PUT', { hidden: false }),
+  );
 });
 
 it('折叠后保留分组和待处理数，展开定位到常用列表外的所选项目', async () => {

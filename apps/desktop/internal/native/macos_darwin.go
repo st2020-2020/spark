@@ -9,7 +9,7 @@ package native
 #include <stdlib.h>
 void sparkRememberFrontApp(void);
 void sparkRestoreFrontApp(void);
-void sparkSetDockVisible(int);
+bool sparkSetDockVisible(bool);
 int sparkReadClipboard(int*,int*,char**,void**,size_t*);
 int sparkCopyText(const char*,size_t);
 void sparkAttachTrayDrop(void);
@@ -143,12 +143,8 @@ func RememberFrontApp()   { C.sparkRememberFrontApp() }
 func RestoreFrontApp()    { C.sparkRestoreFrontApp() }
 func ClipboardCount() int { return int(C.sparkClipboardCount()) }
 
-func SetDockVisible(visible bool) {
-	if visible {
-		C.sparkSetDockVisible(1)
-	} else {
-		C.sparkSetDockVisible(0)
-	}
+func SetDockVisible(visible bool) bool {
+	return bool(C.sparkSetDockVisible(C.bool(visible)))
 }
 
 func ReadClipboardSample() RawClipboardSample {

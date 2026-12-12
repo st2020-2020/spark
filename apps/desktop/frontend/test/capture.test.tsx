@@ -24,6 +24,7 @@ const state: State = {
   counts: {},
   origin: '',
   palette: 'mint',
+  hide_dock: false,
   mode: 'system',
   capture_key: 'Control+Option+Space',
   screenshot_key: 'Option+Shift+4',

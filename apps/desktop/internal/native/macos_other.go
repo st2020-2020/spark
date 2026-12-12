@@ -11,7 +11,7 @@ func RegisterTrayDropHandlers(_ func(string) bool, _ func([]string) bool, _ func
 }
 func RememberFrontApp()                       {}
 func RestoreFrontApp()                        {}
-func SetDockVisible(_ bool)                   {}
+func SetDockVisible(_ bool) bool              { return false }
 func ReadClipboardSample() RawClipboardSample { return RawClipboardSample{} }
 func CopyTextToClipboard(_ string) bool       { return false }
 func CaptureInteractiveScreenshot(_ context.Context) ([]byte, error) {

@@ -1749,6 +1749,61 @@
   appearance: auto;
   accent-color: var(--sp-primary);
 }
+.settings .dock-option {
+  flex-wrap: nowrap;
+  gap: 20px;
+  margin: 0 0 18px;
+  padding: 0 0 17px;
+  border-bottom: 1px solid var(--sp-border);
+  cursor: pointer;
+  font-weight: 500;
+}
+.dock-option small {
+  display: block;
+  margin-top: 4px;
+  font-size: 13px;
+  font-weight: 400;
+  text-wrap: pretty;
+}
+.dock-option [role='alert'] {
+  color: var(--sp-danger);
+}
+.settings .dock-option input {
+  appearance: none;
+  flex: none;
+  width: 38px;
+  height: 22px;
+  border-radius: 12px;
+  padding: 2px;
+  background: var(--sp-control-border);
+  cursor: pointer;
+  transition: background-color 160ms;
+}
+.dock-option input::before {
+  content: '';
+  display: block;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: white;
+  box-shadow: 0 1px 3px #0003;
+  transition: transform 160ms ease-out;
+}
+.settings .dock-option input:checked {
+  background: var(--sp-primary);
+}
+.dock-option input:checked::before {
+  background: var(--sp-on-primary);
+  transform: translateX(16px);
+}
+.dock-option input:focus-visible {
+  outline: 2px solid var(--sp-primary);
+  outline-offset: 3px;
+}
+.dock-option input[aria-disabled='true'] {
+  opacity: 0.6;
+  cursor: progress;
+}
 .palettes,
 .segments {
   display: grid;
