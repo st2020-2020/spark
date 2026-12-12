@@ -2,10 +2,10 @@
 
 | 项 | 内容 |
 | --- | --- |
-| 状态 | Android v0.3 已实现，v0.3.1 候选待生产登录及真机验收。iOS 为后续规划 |
-| 更新日期 | 2026-12-01 |
+| 状态 | Android v0.4.2 正式包已签名，实体设备及生产账号联调待验收。iOS 为后续规划 |
+| 更新日期 | 2026-12-12 |
 | 适用范围 | `apps/android/`、`apps/web/` 的移动宿主适配，以及规划中的 iOS 原生工程 |
-| 关联文档 | [产品需求](../PRODUCT.md)、[系统架构](../ARCHITECTURE.md)、[接口说明](API.md)、[数据设计](DATA.md)、[Web 交互设计](WEB.md)、[Web 视觉规范](WEB-VISUAL.md)、[决策记录](../DECISIONS.md)、[v0.7 计划](../releases/v0.7.md)、[Android v0.3 实现交接](../releases/android-v0.3.md)、[OpenAPI](../../contracts/openapi.json) |
+| 关联文档 | [产品需求](../PRODUCT.md)、[系统架构](../ARCHITECTURE.md)、[接口说明](API.md)、[数据设计](DATA.md)、[Web 交互设计](WEB.md)、[Web 视觉规范](WEB-VISUAL.md)、[决策记录](../DECISIONS.md)、[v0.7 计划](../releases/v0.7.md)、[Android v0.4](../releases/android-v0.4.md)、[OpenAPI](../../contracts/openapi.json) |
 
 本文定义 Spark 移动端（Android 与 iOS）的长期架构选型、职责边界、平台中立桥接协议、原生收集引擎、离线草稿状态机、安全与鉴权演进、视觉对齐规范及分阶段实施路线，是移动端研发与 Web 宿主适配的唯一设计事实来源。
 
@@ -46,7 +46,7 @@
   - Android 独立维护在 `apps/android/`（Kotlin + Jetpack Compose + Material 3 + Room + OkHttp）；
   - 未来 iOS 独立维护在 `apps/ios/`（Swift + SwiftUI + `WKWebView` + SQLite/GRDB + `URLSession`），与 Android 各自发挥平台原生能力，避开 iOS Share Extension 120 MiB 内存限制与生态兼容风险。
 - **四项强统一资产（Android / iOS / Web 共同遵守）**：
-  1. **在线工作区**复用 `apps/web/` 的列表、详情、项目、搜索、整理、续写与设置页。Android 正式包加载远端站点，独立体验包在相同 HTTPS 源加载与 APK 一同构建的工作区。
+  1. **在线工作区**复用 `apps/web/` 的列表、详情、项目、搜索、整理、续写与设置页。自 Android v0.4.0 起，正式包和体验包都在生产 HTTPS 源加载与 APK 一同构建的工作区。
   2. **服务端数据与接口契约**：共同遵守 [openapi.json](../../contracts/openapi.json) 与 [document.schema.json](../../contracts/document.schema.json)。
   3. **平台中立的 Web ↔ 移动端桥接协议**（第 4 节）：Web 只感知能力声明，不做平台特化分叉。
   4. **统一的行为与视觉规范**（第 5、7 节）：相同草稿状态机、相同校验与幂等规则、相同「灵光手帐」四套配色与项目纸胶带色映射算法。
@@ -57,13 +57,21 @@
 
 | 能力域 | 归属 | 说明 |
 | --- | --- | --- |
-| 收件箱、全部收藏、待归类、整理模式、项目、搜索、详情与续写、日历、回收站、设置、管理后台 | **Web 工作区** | 统一路由与移动底部悬浮坞，沿用 [WEB.md](WEB.md) 与 [WEB-VISUAL.md](WEB-VISUAL.md) |
+| 画廊、收件箱、全部收藏、待归类、整理模式、项目、搜索、详情与续写、日历、回收站、设置、管理后台 | **Web 工作区** | Android 随包工作区启用画廊，普通网页沿用 [WEB.md](WEB.md) 与 [WEB-VISUAL.md](WEB-VISUAL.md) |
 | 系统启动页、自适应图标、Edge-to-Edge 与状态栏/导航栏主题同步 | **原生层** | 消除白屏、黑边与导航栏割裂 |
 | 系统跨 App 分享（文字、链接、标题、单图/多图）与悬浮底部弹窗收集卡片 | **原生层** | 在其他 App 之上直接滑出，保存完回到原 App |
 | 本地离线草稿存储、临时媒体拷贝、断网队列与可靠续传 | **原生层** | 账号隔离、发送前冻结幂等键、恢复联网后可靠投递 |
-| 本机草稿箱界面 | **原生层** | 从 Web「更多 → 本机草稿」及系统桌面快捷方式进入 |
+| 本机草稿箱界面 | **原生层** | 从工作区菜单「本机草稿」及系统桌面快捷方式进入 |
 | 系统相册/文件选择器、认证数据导出下载（ZIP）、分享卡片 PNG 存相册与调用系统分享 | **原生层（经桥接提供给 Web）** | 补齐裸 WebView 缺失的操作系统能力 |
 | 桌面微件（Widget）、下拉快捷磁贴 / iOS 控制中心与快捷指令 | **原生层（后续阶段）** | 进一步降低手机端随手记录门槛 |
+
+### 3.1 Android 随包画廊
+
+仅 Vite 构建基址为 `/_spark_apk/` 的工作区启用画廊，不按屏宽或 User-Agent 切换。底栏为「收藏 / 项目 / 标记」，右下角「记一条」，左上角「灵光」菜单保留原收件箱（`/inbox?view=journal`）和本机草稿等入口。
+
+- `/projects` 列表的状态、收藏数和最近加入时间优先同排，空间不足时按整项换行。七天内显示相对时间，更早显示月日，跨年保留年份。
+- `/inbox` 按 `scope=active` 分页展示线上收藏。可按全部、图片、文字、链接筛选，左右滑动或点缩略图切换，点标题进详情。右上角可搜索全部收藏或切换网格，选择网格项或系统返回可退出网格。
+- `/inbox?view=marked` 只展示当前账号带有「标记」标签的收藏。精确匹配标签名，排除已拒绝的关联；打开画廊不建标签，首次添加时才按需创建。修改前读取最新详情，按 `decision_version` 提交 `include` 或 `exclude`，取消只作用于当前收藏。网页端增删同一关联，应用刷新后可见。
 
 ---
 
@@ -73,10 +81,10 @@
 
 ### 4.1 宿主识别、能力声明与子页顶栏策略
 
-- Android v0.3.1 在 WebView User-Agent 末尾追加 `SparkAndroid/2 SparkMobile/1`，让已部署的网页也能显示本机草稿入口。
+- Android 沿用 v0.3.1 的 WebView User-Agent 后缀 `SparkAndroid/2 SparkMobile/1`，让已部署的网页也能显示本机草稿入口。
 - **向后兼容**：`apps/web/` 同时识别 `SparkMobile/1` 与旧版 `SparkAndroid/2`，保留既有 Android 0.2.0 打包版本的 `/android/local-drafts` 入口；新版原生端同时拦截 `/mobile/local-drafts` 与 `/android/local-drafts`。
 - **子页顶栏与返回策略**：
-  - Android v0.3.1 将系统返回交给当前同源主文档。支持 `spark:system-back` 的工作区先关闭最上层弹窗或菜单，离开有未保存图片的编辑器前请求确认。页面允许返回后，原生处理草稿登录回跳、WebView 历史或系统返回。iOS 规划保留页内返回入口和 `WKWebView` 返回手势。
+  - 自 Android v0.3.1 起，系统返回先交给当前同源主文档。支持 `spark:system-back` 的工作区先关闭最上层弹窗或菜单，离开有未保存图片的编辑器前请求确认。页面允许返回后，原生处理草稿登录回跳、WebView 历史或系统返回。iOS 规划保留页内返回入口和 `WKWebView` 返回手势。
 
 ### 4.2 安全路由与导航白名单（Android / iOS 同构）
 
@@ -241,9 +249,7 @@ stateDiagram-v2
 2. **六种项目纸胶带色**（与 `tokens.css` 完全一致）：
    - 浅色：`#ffd9c7/#7a3a22`、`#cdebdd/#1f5e48`、`#d3e6f7/#24527d`、`#ffefb0/#6b5300`、`#e3dcf5/#4b3c80`、`#f8d7df/#8a3a4e`；
    - 深色：`#4a3027/#f7cdb9`、`#1f3d33/#bfe8d6`、`#213448/#c5ddf3`、`#463c17/#f3e3a0`、`#322b4a/#d6ccf2`、`#45272f/#f5c9d4`。
-3. **品牌图标**：基于 [Brand.tsx](../../apps/web/src/components/Brand.tsx) 的小玻璃瓶（`JarGlyph`）制作矢量资源：
-   - Android：标准 Adaptive Icon（`mipmap-anydpi-v26`，前景玻璃瓶 + 薄荷绿背景 + Android 13+ Monochrome 单色图层），替换旧版绿底闪电 `ic_spark.xml`；
-   - iOS：标准 `AppIcon` 与暗色/色调变体。
+3. **品牌与控件**：Android 自适应图标、启动页和随包工作区使用共享的[衔笔雀](../../assets/brand/README.md)。桌面图标由系统裁切前景并按主题选用单色模板，应用内保留图标底色。原生分享卡、草稿箱与随包登录页、在线工作区统一字号层级与圆角，减弱阴影，保留按压反馈和面板过渡。iOS 规划使用标准 `AppIcon` 与暗色/色调变体。
 4. **触控与无障碍**：主要操作目标高度 `≥ 48dp` / `44pt`，支持系统字体缩放、读屏语义标签与系统「减少动效」偏好。
 
 ---
@@ -261,8 +267,8 @@ stateDiagram-v2
   - `androidx.work:work-runtime-ktx`
   - `com.squareup.okhttp3:okhttp`、`org.jetbrains.kotlinx:kotlinx-serialization-json`、`io.coil-kt`
 - **构建变体**：
-  - `prod` 的包名为 `cloud.stwqy.spark`，WebView 从现网 `https://spark.stwqy.cloud` 加载远端页面。
-  - `preview` 的包名为 `cloud.stwqy.spark.preview`，与正式包各自保存会话和本机草稿。APK 随包提供同一份源码构建的 Web 工作区，在现网 HTTPS 源使用真实登录、API 和附件服务。[体验包构建方法](../../apps/android/README.md#构建与安装)
+  - `prod`（`cloud.stwqy.spark`）沿用原发行签名，`preview`（`cloud.stwqy.spark.preview`）可并装，两者各自保存会话和本机草稿。构建前在同一工作树的 `apps/web/` 执行 `npm ci`，Gradle 为各变体分别生成 `assets/workspace/`。[构建与安装](../../apps/android/README.md#构建与安装)
+  - 两包的 WebView 只对 `https://spark.stwqy.cloud` 同源 GET 中允许的主文档路由和 `/_spark_apk/` 静态资源使用包内文件，匹配后缺件返回 404，不混用远端版本。登录、API、收藏和附件仍使用线上服务；随包交付不提供离线收藏库。
   - `dev`：`SPARK_ORIGIN` 从 `local.properties` 读取（默认 `http://10.0.2.2:5173` 或自建测试 HTTPS 域），`applicationIdSuffix = ".dev"` 同机共存，仅 `dev` 变体放行受控测试回环地址。
 - **发布压缩**：`release` 启用 `isMinifyEnabled = true`、`isShrinkResources = true`，维护明确的 R8 规则并导出 Room Schema JSON（`exportSchema = true`）。
 
@@ -309,7 +315,7 @@ stateDiagram-v2
 
 | 阶段 | 编号 | 任务 | 模块 | 规模 | 依赖 | 后端改动 |
 | --- | --- | --- | --- | --- | --- | --- |
-| **Stage 1：底座重构与 WebView 融合** | `MOB-S1-T01` | 吸收 `feat/android-mobile-shell` 安全路由与登录回跳逻辑，重构 Gradle（Kotlin 2 + Compose + Material 3 + Room + OkHttp + Version Catalog + `dev`/`prod` 变体），制作小瓶子自适应图标与 SplashScreen | `apps/android` | M | 本设计评审通过 | 无 |
+| **Stage 1：底座重构与 WebView 融合** | `MOB-S1-T01` | 吸收 `feat/android-mobile-shell` 安全路由与登录回跳逻辑，重构 Gradle（Kotlin 2 + Compose + Material 3 + Room + OkHttp + Version Catalog + `dev`/`prod` 变体），制作自适应图标与 SplashScreen | `apps/android` | M | 本设计评审通过 | 无 |
 | | `MOB-S1-T02` | 重构 `WebActivity`：补齐 `WebChromeClient` 文件/相册选择、`WebViewCompat` 安全桥接（见 §4.3）、Edge-to-Edge 与状态栏联动、错误页与进度条 | `apps/android`、`apps/web`（极薄桥接适配） | M | `MOB-S1-T01` | 无 |
 | | `MOB-S1-T03` | 补齐核心单测（路由、Payload、色号、导出、`Migration(1, 2)`）并接入 `verify.yml` CI | `apps/android`、`.github/workflows` | S | `MOB-S1-T01` | 无 |
 | **Stage 2：原生收集卡片与草稿箱** | `MOB-S2-T01` | Compose 实现独立透明宿主 `ShareCaptureActivity` 悬浮底部弹窗卡片（文字/链接/`EXTRA_SUBJECT`/用途/可选标题/排除 AI）+ 四套「灵光手帐」主题同步 | `apps/android` | M | `MOB-S1-T02` | 无 |
@@ -333,7 +339,7 @@ stateDiagram-v2
 | 编号 | 事项 | 影响 | 默认处理 |
 | --- | --- | --- | --- |
 | R-01 | `origin/feat/android-mobile-shell` 分支尚未合入 `main` | 历史提交与文档存在偏差 | Stage 1 开始前完整盘点并吸收其安全路由、登录回跳与测试逻辑，确认不再独立维护该旧分支 |
-| R-02 | Android 正式发布签名密钥保管 | 覆盖升级要求签名一致 | 正式签名 keystore 由发布者离线保管，不入库；调试与开发变体使用独立 `.dev` 包名 |
+| R-02 | Android 正式发布签名密钥保管 | 覆盖升级要求签名一致 | 正式签名 keystore 由发布者离线保管，不入库；仅 `dev` 使用 `.dev` 后缀，`prodDebug` 与正式包同名，不能用调试签名覆盖正式版 |
 | R-03 | 设备级访问令牌（Phase 2）与 v0.7 扩展凭据的统一设计 | 决定 iOS Share Extension 与 Android 后台无感上传的落地时机 | Stage 1–3 先用 Cookie 零后端改动快速交付 Android；Stage 4 与 v0.7 第二批凭据设计统一收敛 |
 | R-04 | 国内不同手机厂商后台限制 | `WorkManager` 后台续传延迟 | 在草稿箱明确展示「待发送」角标与一键重试入口，打开 App 回到前台时立即触发队列检查，不依赖厂商后台保活 |
 
@@ -349,3 +355,5 @@ stateDiagram-v2
 | 2026-11-22 | Android v0.3 Batch 2 将 WebView 主文档限定为同源 GET，保留表单 API 与附件子资源请求。[D-0027](../DECISIONS.md#d-0027-移动工作区只加载同源-get-主文档) |
 | 2026-11-22 | Android v0.3 Batch 3 补充明确拒绝的收藏冲突与待确认冲突的恢复规则。[D-0028](../DECISIONS.md#d-0028-按收藏提交的确定结果解冻草稿) |
 | 2026-12-01 | Android v0.3.1 增加同源体验包、系统返回优先关闭浮层、草稿缺图补选与显式暂停发送。 |
+| 2026-12-11 | Android v0.4.0 正式包与体验包统一随包工作区，增加画廊与双向标记，更新原生与在线界面。[D-0031](../DECISIONS.md#d-0031-android-正式包与体验包随包交付工作区) |
+| 2026-12-12 | Android v0.4.1 同步衔笔雀，覆盖桌面、启动画面、原生界面和随包工作区。 |
