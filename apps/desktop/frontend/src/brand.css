@@ -9,14 +9,14 @@ span.brand {
 .brand-bird {
   width: 55px;
   aspect-ratio: 11 / 9;
-  background: url('./brand/Bird.svg') center / contain no-repeat;
+  background: url('../../../../assets/brand/Bird.svg') center / contain no-repeat;
   transform-origin: 48% 84%;
 }
 :where(.brand-compact) .brand-bird {
   width: 47px;
 }
 .brand-word {
-  --wordmark: url('./brand/Wordmark.svg') center / contain no-repeat;
+  --wordmark: url('../../../../assets/brand/Wordmark.svg') center / contain no-repeat;
   width: 90px;
   margin-top: 5px;
   aspect-ratio: 1 / 0.382;

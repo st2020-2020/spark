@@ -11,7 +11,7 @@ Spark 是个人的灵感与资料收集本：把一闪而过的文字、网址�
 | 在线 Web | React + TypeScript + Vite | 邀请内测首个纵向批次已实现：账号与邀请注册、项目、文字与网址收藏、手动归类、关键词搜索、回收站、平台 AI 文字整理（默认关闭）；「灵光手帐」视觉与四套主题配色 |
 | 后端 | Go + PostgreSQL + River Worker | 与 Web 同批实现，本机通过 OrbStack Compose 运行 |
 | Android | Java（WebView + 原生分享） | 分享收藏客户端源码已交付，编译与真机验收待执行 |
-| 桌面 | Go + MyGo Native UI + SQLite | 单机笔记应用，后续作为联网桌面客户端基础 |
+| macOS | Go + Wails + React + SQLite | [晴野手帐](docs/desktop/README.md) 支持随手记、分栏阅读、离线保存与同步。根目录另保留单机 MyGo 应用。 |
 
 v0.3 已实现私有图片上传、网页提取、单独授权的图片理解及永久删除。图片理解已完成受控端点的浏览器联调和一次真实 DeepSeek 合成图片试用；私有图片的上传、下载和永久删除已在真实 OSS 的独立测试前缀验证。发布进度见 [v0.3 计划](docs/releases/v0.3.md)。v0.4 在隔离环境已验证 SMTP 验证码注册和找回密码，生产开放进度见 [邀请内测计划](docs/releases/v0.4.md)。
 
@@ -20,6 +20,8 @@ v0.3 已实现私有图片上传、网页提取、单独授权的图片理解及
 ```text
 apps/web/        在线 Web 前端
 apps/android/    Android 分享客户端（独立 Gradle 工程）
+apps/desktop/    macOS 联网手帐与菜单栏随手记
+assets/brand/    各端共用的衔笔雀、Spark 字标和应用图标
 server/          Go API、Worker、数据库迁移与运维 CLI（独立 Go module）
 contracts/       OpenAPI 接口契约与 JSON Schema（前后端共同依据）
 deploy/          本机开发与生产 Compose 配置

@@ -14,10 +14,10 @@
 
 | 部位 | 资产与呈现 |
 | --- | --- |
-| 主标志 | [衔笔雀](../../apps/desktop/frontend/src/brand/Bird.svg) 以深绿背羽、浅色胸部、橙红面颊与削尖铅笔组成轮廓，鸟朝右衔笔。展开侧栏和登录页配[字标](../../apps/desktop/frontend/src/brand/Wordmark.svg)。两者按自身比例等比缩放。 |
+| 主标志 | [衔笔雀](../../assets/brand/Bird.svg) 以深绿背羽、浅色胸部、橙红面颊与削尖铅笔组成轮廓，鸟朝右衔笔。展开侧栏和登录页配[字标](../../assets/brand/Wordmark.svg)。两者按自身比例等比缩放。各端共用的源文件和组合标志见[品牌资源](../../assets/brand/README.md)。 |
 | 签名 | [Brand](../../apps/desktop/frontend/src/Brand.tsx) 在手帐收下成功时短暂点头、画出一笔橙红线。点击标志后在淡色点纹纸上显示完整签名、版本及快捷键。折叠侧栏和浮窗标题只用鸟。 |
-| 应用 | [AppIcon.svg](../../apps/desktop/packaging/AppIcon.svg) 带暖色底和留白。[SmallIcon.svg](../../apps/desktop/packaging/SmallIcon.svg) 专供 16、32 pt 及各自的双倍图。其他 128、256、512 pt 及双倍图均由大图生成，脚本见 [Makefile](../../apps/desktop/Makefile)。 |
-| 菜单栏 | [tray.png](../../apps/desktop/packaging/tray.png) 为 44 × 36 像素的单色模板，AppKit 按 22 × 18 pt 显示，系统决定明暗。不要把彩色 Dock 图压缩进菜单栏。 |
+| 应用 | [AppIcon.svg](../../assets/brand/AppIcon.svg) 带暖色底和留白。[SmallIcon.svg](../../assets/brand/SmallIcon.svg) 专供 16、32 pt 及各自的双倍图。其他 128、256、512 pt 及双倍图均由大图生成，脚本见 [Makefile](../../apps/desktop/Makefile)。 |
+| 菜单栏 | [单色源图](../../assets/brand/MenuBar.svg) 导出为 [tray.png](../../apps/desktop/packaging/tray.png)，大小为 44 × 36 像素。AppKit 按 22 × 18 pt 显示，系统决定明暗。不要把彩色 Dock 图压缩进菜单栏。 |
 | 封面 | [晴野](../../apps/desktop/frontend/src/assets/qingye.webp) 作为本地背景。树林与房子靠右，左侧和底部渐隐到纸色，日期与标题放在左侧留白。暗色降低风景亮度。 |
 | 装饰 | [雏菊](../../apps/desktop/frontend/src/assets/daisies.svg) 落在便笺边缘，[小猫](../../apps/desktop/frontend/src/assets/kitten.svg) 标识当前设备账号入口。两者不承载状态。关闭「在时间线和画报显示相纸与便笺」后使用普通条目、标准照片和淡化的封面。 |
 
