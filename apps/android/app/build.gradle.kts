@@ -9,7 +9,7 @@ plugins {
     alias(libs.plugins.ksp)
 }
 
-abstract class BuildPreviewWorkspace : Exec() {
+abstract class BuildMobileWorkspace : Exec() {
     @get:OutputDirectory abstract val outputDirectory: DirectoryProperty
 }
 
@@ -36,8 +36,8 @@ android {
         applicationId = "cloud.stwqy.spark"
         minSdk = 24
         targetSdk = 35
-        versionCode = 4
-        versionName = "0.3.1"
+        versionCode = 7
+        versionName = "0.4.2"
         buildConfigField("boolean", "BUNDLED_WORKSPACE", "false")
     }
 
@@ -48,7 +48,8 @@ android {
             buildConfigField("String", "SPARK_ORIGIN", "\"$productionOrigin\"")
             buildConfigField("boolean", "ALLOW_CLEARTEXT_DEV_ORIGIN", "false")
             manifestPlaceholders["appPackage"] = "cloud.stwqy.spark"
-            manifestPlaceholders["appLabel"] = "Spark 灵光"
+            buildConfigField("boolean", "BUNDLED_WORKSPACE", "true")
+            manifestPlaceholders["appLabel"] = "灵光"
         }
         create("preview") {
             dimension = "env"
@@ -92,21 +93,29 @@ android {
     testOptions.unitTests.isIncludeAndroidResources = true
 }
 
-// The standalone prod/dev projects still work without Node. Only the production-connected
-// preview packages a matching web client, so it can be tried before the website rolls out.
-val previewWeb = tasks.register<BuildPreviewWorkspace>("buildPreviewWorkspace") {
-    val web = rootProject.file("../web")
-    workingDir(web)
-    inputs.files(web.resolve("src"), web.resolve("public"), web.resolve("index.html"),
-        web.resolve("vite.config.ts"), web.resolve("package.json"), web.resolve("package-lock.json"))
-    commandLine("node", "node_modules/vite/bin/vite.js", "build", "--mode", "production",
-        "--base", "/_spark_apk/", "--emptyOutDir")
-    // AGP supplies the merged asset source path after it wires the variant. Resolve it when Vite runs.
-    doFirst { args("--outDir", outputDirectory.dir("workspace").get().asFile.absolutePath) }
-    doLast { check(outputDirectory.file("workspace/index.html").get().asFile.isFile) { "Preview workspace not generated" } }
-}
-androidComponents.onVariants(androidComponents.selector().withFlavor("env" to "preview")) { variant ->
-    variant.sources.assets?.addGeneratedSourceDirectory(previewWeb, BuildPreviewWorkspace::outputDirectory)
+// Bind the exact same production web client to both signed variants. AGP owns the
+// generated assets path, so each variant must have its own task and output directory.
+androidComponents.onVariants { variant ->
+    if (variant.flavorName == "dev") return@onVariants
+    val taskName = "build${variant.name.replaceFirstChar { it.uppercase() }}Workspace"
+    val bundle = tasks.register<BuildMobileWorkspace>(taskName) {
+        val web = rootProject.file("../web")
+        val appIcon = rootProject.file("../../assets/brand/AppIcon.svg")
+        inputs.file(appIcon)
+        workingDir(web)
+        inputs.files(web.resolve("src"), web.resolve("public"), web.resolve("index.html"),
+            web.resolve("vite.config.ts"), web.resolve("package.json"), web.resolve("package-lock.json"))
+        commandLine("node", "node_modules/vite/bin/vite.js", "build", "--mode", "production",
+            "--base", "/_spark_apk/", "--emptyOutDir")
+        // AGP supplies the merged asset source path after it wires the variant. Resolve it when Vite runs.
+        doFirst { args("--outDir", outputDirectory.dir("workspace").get().asFile.absolutePath) }
+        doLast {
+            val workspace = outputDirectory.dir("workspace").get().asFile
+            check(workspace.resolve("index.html").isFile) { "Mobile workspace not generated" }
+            appIcon.copyTo(workspace.resolve("spark.svg"), overwrite = true)
+        }
+    }
+    variant.sources.assets?.addGeneratedSourceDirectory(bundle, BuildMobileWorkspace::outputDirectory)
 }
 
 kotlin { jvmToolchain(17) }

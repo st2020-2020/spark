@@ -1,4 +1,6 @@
 import { Link } from 'react-router-dom';
+import { isAndroidWorkspace } from '../lib/androidWorkspace';
+import { GalleryLogo } from './GalleryLogo';
 
 const SPARK_PATH =
   'M12 2.25c.72 5.06 3.68 8.02 8.75 8.75v2c-5.07.73-8.03 3.69-8.75 8.75h-2C9.27 16.69 6.31 13.73 1.25 13v-2c5.06-.73 8.02-3.69 8.75-8.75h2Z';
@@ -46,8 +48,17 @@ export function JarGlyph({ size = 18 }: { size?: number }) {
 export function BrandMark({ size = 'md' }: { size?: 'md' | 'lg' }) {
   return (
     <span className={`sp-brand-mark ${size === 'lg' ? 'sp-brand-mark--lg' : ''}`} aria-hidden="true">
-      <JarGlyph size={size === 'lg' ? 30 : 19} />
+      {isAndroidWorkspace ? <GalleryLogo /> : <JarGlyph size={size === 'lg' ? 30 : 19} />}
     </span>
+  );
+}
+
+export function BrandLockup() {
+  return (
+    <>
+      <BrandMark />
+      <span className="sp-brand-word">{isAndroidWorkspace ? '灵光' : 'Spark'}</span>
+    </>
   );
 }
 
@@ -55,8 +66,7 @@ export function BrandMark({ size = 'md' }: { size?: 'md' | 'lg' }) {
 export function BrandLink({ className = '' }: { className?: string }) {
   return (
     <Link to="/inbox" className={`sp-brand ${className}`}>
-      <BrandMark />
-      <span className="sp-brand-word">Spark</span>
+      <BrandLockup />
     </Link>
   );
 }

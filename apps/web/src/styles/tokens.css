@@ -357,3 +357,42 @@
   --sp-highlight-bg: #5a2e38;
   --sp-highlight-fg: #f8e8eb;
 }
+
+html[data-android-workspace] {
+  --gallery-canvas: var(--sp-bg);
+  --gallery-surface: var(--sp-surface);
+  --gallery-ink: var(--sp-fg);
+  --gallery-muted: color-mix(in srgb, var(--gallery-ink) 55%, transparent);
+  --gallery-accent: var(--sp-primary);
+  --gallery-line: color-mix(in srgb, var(--gallery-ink) 12%, transparent);
+  --gallery-ease: var(--sp-ease-out);
+  --gallery-gutter: 24px;
+  --gallery-radius-sheet: 26px;
+  --gallery-wash: color-mix(in srgb, var(--gallery-accent) 9%, transparent);
+  --sp-font-sans: "SF Pro Display", Inter, -apple-system, BlinkMacSystemFont, "PingFang SC",
+    "HarmonyOS Sans SC", "MiSans", system-ui, "Noto Sans CJK SC", sans-serif;
+  --sp-font-round: var(--sp-font-sans);
+  --sp-radius-xs: 8px;
+  --sp-radius-control: 14px;
+  --sp-radius-card: 20px;
+  --sp-radius-panel: var(--gallery-radius-sheet);
+  --sp-input-height: 48px;
+  --sp-ease-spring: var(--gallery-ease);
+  --sp-ease-sheet: var(--gallery-ease);
+  --sp-ease-move: var(--gallery-ease);
+  --sp-ease-exit: var(--gallery-ease);
+  --sp-shadow-hairline: none;
+  --sp-shadow-card-hover: none;
+  --sp-shadow-composer-rest: none;
+  --sp-shadow-composer-active: none;
+  --sp-shadow-popover: 0 6px 24px rgba(var(--sp-shadow-rgb), 0.1);
+  --sp-shadow-float: var(--sp-shadow-popover);
+  --sp-shadow-modal: none;
+  --sp-scrim: color-mix(in srgb, var(--gallery-ink) 19%, transparent);
+}
+
+html[data-android-workspace][data-mode="dark"] {
+  --gallery-line: color-mix(in srgb, var(--gallery-ink) 15%, transparent);
+  --gallery-wash: color-mix(in srgb, var(--gallery-accent) 13%, transparent);
+  --sp-scrim: rgba(0, 0, 0, 0.5);
+}

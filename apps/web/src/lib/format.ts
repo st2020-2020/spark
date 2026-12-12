@@ -12,7 +12,7 @@ export function formatDateTime(iso: string): string {
   }).format(date);
 }
 
-export function formatRelativeTime(iso: string): string {
+export function formatRelativeTime(iso: string, style: 'full' | 'compact' = 'full'): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return iso;
   const diffSec = Math.floor((Date.now() - date.getTime()) / 1000);
@@ -23,6 +23,12 @@ export function formatRelativeTime(iso: string): string {
   if (diffHour < 24) return `${diffHour} 小时前`;
   const diffDay = Math.floor(diffHour / 24);
   if (diffDay < 7) return `${diffDay} 天前`;
+  if (style === 'compact') {
+    const year = date.getFullYear();
+    const month = date.getMonth() + 1;
+    const day = date.getDate();
+    return year === new Date().getFullYear() ? `${month}月${day}日` : `${year}/${month}/${day}`;
+  }
   return formatDateTime(iso);
 }
 

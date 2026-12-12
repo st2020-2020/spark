@@ -10,10 +10,8 @@ import android.view.animation.PathInterpolator
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.Easing
 import androidx.compose.animation.core.FiniteAnimationSpec
-import androidx.compose.animation.core.SpringSpec
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -23,7 +21,6 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.unit.IntOffset
 import cloud.stwqy.spark.R
 
 /**
@@ -32,23 +29,17 @@ import cloud.stwqy.spark.R
  */
 object SparkMotion {
     val EaseOut: Easing = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
-    /** Small settle for things that appear in place (chips, checks); overshoot stays under 2%. */
-    val EaseSpring: Easing = CubicBezierEasing(0.3f, 1.18f, 0.5f, 1f)
-    /** Things that change position: a list item gliding to its new slot, an indicator sliding. */
-    val EaseMove: Easing = CubicBezierEasing(0.32f, 0.72f, 0.24f, 1f)
-    val EaseSheet: Easing = CubicBezierEasing(0.32f, 0.72f, 0f, 1f)
-    val EaseExit: Easing = CubicBezierEasing(0.4f, 0f, 1f, 1f)
+    val EaseSheet: Easing = EaseOut
+    val EaseExit: Easing = EaseOut
 
     const val Instant: Int = 100
     const val Fast: Int = 160
     const val Normal: Int = 240
+    const val Release: Int = 360
     const val Sheet: Int = 320
 
-    val SpringSnappy: SpringSpec<Float> = spring(dampingRatio = 0.78f, stiffness = 520f)
-    val SpringGentle: SpringSpec<IntOffset> = spring(dampingRatio = 0.86f, stiffness = 360f)
-
     val EaseOutInterpolator: PathInterpolator by lazy { PathInterpolator(0.22f, 1f, 0.36f, 1f) }
-    val EaseSheetInterpolator: PathInterpolator by lazy { PathInterpolator(0.32f, 0.72f, 0f, 1f) }
+    val EaseSheetInterpolator: PathInterpolator get() = EaseOutInterpolator
 
     fun isReducedMotion(context: Context): Boolean = try {
         Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
@@ -70,25 +61,20 @@ internal fun <T> sparkTween(
     tween(durationMillis = durationMillis, delayMillis = delayMillis, easing = easing)
 }
 
-@Composable
-internal fun <T> sparkSpring(spec: SpringSpec<T>): FiniteAnimationSpec<T> =
-    if (LocalSparkReducedMotion.current) snap() else spec
-
 /** Draw-phase only press scale: zero relayout and zero per-frame recomposition. */
 internal fun Modifier.sparkPressScale(
     interactionSource: InteractionSource,
-    pressedScale: Float = 0.97f,
+    pressedScale: Float = 0.93f,
     enabled: Boolean = true,
 ): Modifier = composed {
     if (!enabled || LocalSparkReducedMotion.current) return@composed this
     val pressed by interactionSource.collectIsPressedAsState()
     val scale by animateFloatAsState(
         targetValue = if (pressed) pressedScale else 1f,
-        animationSpec = if (pressed) {
-            tween(durationMillis = SparkMotion.Instant, easing = SparkMotion.EaseOut)
-        } else {
-            SparkMotion.SpringSnappy
-        },
+        animationSpec = tween(
+            durationMillis = if (pressed) SparkMotion.Fast else SparkMotion.Release,
+            easing = SparkMotion.EaseOut,
+        ),
         label = "sparkPressScale",
     )
     graphicsLayer {

@@ -1,5 +1,6 @@
 <resources>
-    <color name="spark_launcher_background">#2a8369</color>
+    <color name="spark_launcher_background">#fff5d9</color>
+    <color name="spark_mark">#2c3e38</color>
     <color name="spark_window_background">#f2f8f6</color>
     <color name="spark_window_primary">#2a8369</color>
     <color name="spark_navigation_bar_background">#2c3e38</color>
@@ -12,19 +13,19 @@
     <style name="Theme.Spark.AlertDialog.Dark.Base" parent="android:style/Theme.Material.Dialog.Alert" />
     <style name="Theme.Spark.AlertDialog.Light" parent="Theme.Spark.AlertDialog.Light.Base">
         <item name="android:windowBackground">@drawable/spark_dialog_bg_light</item>
-        <item name="android:backgroundDimAmount">0.38</item>
-        <item name="android:windowElevation">12dp</item>
+        <item name="android:backgroundDimAmount">0.19</item>
+        <item name="android:windowElevation">0dp</item>
         <item name="android:colorAccent">#2a8369</item>
         <item name="android:colorControlActivated">#2a8369</item>
         <item name="android:colorControlNormal">#7a948a</item>
         <item name="android:textColorPrimary">#2c3e38</item>
-        <item name="android:textColorSecondary">#4a5d56</item>
+        <item name="android:textColorSecondary">#8c2c3e38</item>
         <item name="android:listDivider">@drawable/spark_dialog_divider_light</item>
     </style>
     <style name="Theme.Spark.AlertDialog.Dark" parent="Theme.Spark.AlertDialog.Dark.Base">
         <item name="android:windowBackground">@drawable/spark_dialog_bg_dark</item>
         <item name="android:backgroundDimAmount">0.56</item>
-        <item name="android:windowElevation">12dp</item>
+        <item name="android:windowElevation">0dp</item>
         <item name="android:colorAccent">#6fd1b2</item>
         <item name="android:colorControlActivated">#6fd1b2</item>
         <item name="android:colorControlNormal">#62786f</item>
@@ -41,20 +42,20 @@
         <item name="android:alertDialogTheme">@style/Theme.Spark.AlertDialog.Dark</item>
         <item name="android:dialogTheme">@style/Theme.Spark.AlertDialog.Dark</item>
     </style>
-    <style name="Theme.Spark" parent="Theme.Spark.Base">
+    <style name="Theme.Spark" parent="Theme.Spark.Common" />
+    <style name="Theme.Spark.Common" parent="Theme.Spark.Base">
         <item name="android:fontFamily">sans-serif</item>
         <item name="android:colorAccent">@color/spark_window_primary</item>
         <item name="android:windowBackground">@color/spark_window_background</item>
         <item name="android:statusBarColor">@color/spark_window_background</item>
         <item name="android:navigationBarColor">@color/spark_navigation_bar_background</item>
         <item name="android:windowLightStatusBar">@bool/spark_light_system_bars</item>
-        <item name="android:windowLightNavigationBar">@bool/spark_light_system_bars</item>
         <item name="android:alertDialogTheme">@style/Theme.Spark.AlertDialog</item>
         <item name="android:dialogTheme">@style/Theme.Spark.AlertDialog</item>
     </style>
     <style name="Theme.Spark.Starting" parent="Theme.SplashScreen.IconBackground">
         <item name="windowSplashScreenBackground">@color/spark_window_background</item>
-        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_jar</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_lingguang_foreground</item>
         <item name="windowSplashScreenIconBackgroundColor">@color/spark_launcher_background</item>
         <item name="postSplashScreenTheme">@style/Theme.Spark</item>
     </style>

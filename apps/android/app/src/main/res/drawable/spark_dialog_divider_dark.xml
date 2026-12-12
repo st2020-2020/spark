@@ -3,7 +3,7 @@
     android:insetLeft="20dp"
     android:insetRight="20dp">
     <shape android:shape="rectangle">
-        <size android:height="1dp" />
+        <size android:height="1px" />
         <solid android:color="#25332E" />
     </shape>
 </inset>

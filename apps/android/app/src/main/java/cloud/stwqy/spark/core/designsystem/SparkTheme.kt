@@ -20,6 +20,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
@@ -30,19 +31,21 @@ private val sparkShapes = Shapes(
     extraSmall = RoundedCornerShape(6.dp),
     small = RoundedCornerShape(10.dp),
     medium = RoundedCornerShape(14.dp),
-    large = RoundedCornerShape(18.dp),
-    extraLarge = RoundedCornerShape(18.dp),
+    large = RoundedCornerShape(20.dp),
+    extraLarge = RoundedCornerShape(26.dp),
 )
 
 private val baseTypography = Typography()
 private val sparkTypography = Typography(
-    headlineSmall = baseTypography.headlineSmall.copy(fontSize = 26.sp),
-    titleLarge = baseTypography.titleLarge.copy(fontSize = 22.sp),
-    titleMedium = baseTypography.titleMedium.copy(fontSize = 18.sp),
-    bodyLarge = baseTypography.bodyLarge.copy(fontSize = 16.sp, lineHeight = 28.sp),
-    bodyMedium = baseTypography.bodyMedium.copy(fontSize = 14.sp),
-    bodySmall = baseTypography.bodySmall.copy(fontSize = 13.sp),
-    labelSmall = baseTypography.labelSmall.copy(fontSize = 12.sp),
+    headlineSmall = baseTypography.headlineSmall.copy(fontSize = 26.sp, fontWeight = FontWeight.Bold, fontFeatureSettings = "tnum"),
+    titleLarge = baseTypography.titleLarge.copy(fontSize = 21.sp, fontWeight = FontWeight.Bold, fontFeatureSettings = "tnum"),
+    titleMedium = baseTypography.titleMedium.copy(fontSize = 18.sp, fontWeight = FontWeight.SemiBold, fontFeatureSettings = "tnum"),
+    bodyLarge = baseTypography.bodyLarge.copy(fontSize = 16.sp, lineHeight = 26.sp, fontFeatureSettings = "tnum"),
+    bodyMedium = baseTypography.bodyMedium.copy(fontSize = 14.sp, fontFeatureSettings = "tnum"),
+    bodySmall = baseTypography.bodySmall.copy(fontSize = 13.sp, lineHeight = 19.sp, fontFeatureSettings = "tnum"),
+    labelLarge = baseTypography.labelLarge.copy(fontSize = 15.sp, fontWeight = FontWeight.SemiBold, fontFeatureSettings = "tnum"),
+    labelMedium = baseTypography.labelMedium.copy(fontSize = 13.sp, fontFeatureSettings = "tnum"),
+    labelSmall = baseTypography.labelSmall.copy(fontSize = 12.sp, fontFeatureSettings = "tnum"),
 )
 
 @Composable

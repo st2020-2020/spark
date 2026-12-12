@@ -405,7 +405,7 @@ class WebActivity : ComponentActivity() {
                                 ) {
                                     SparkBrandMark(size = 52.dp)
                                     Text(
-                                        "暂时连不上 Spark",
+                                        "暂时连不上灵光",
                                         style = MaterialTheme.typography.headlineSmall,
                                         modifier = Modifier.semantics { heading() },
                                     )

@@ -10,7 +10,10 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,15 +25,14 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -42,25 +44,35 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.error as describeError
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import cloud.stwqy.spark.R
 import cloud.stwqy.spark.core.config.AppConfig
 import cloud.stwqy.spark.core.designsystem.AnimatedStatusBanner
 import cloud.stwqy.spark.core.designsystem.LocalSparkColors
 import cloud.stwqy.spark.core.designsystem.PaperLabel
 import cloud.stwqy.spark.core.designsystem.PaperTone
-import cloud.stwqy.spark.core.designsystem.SparkAddChip
 import cloud.stwqy.spark.core.designsystem.SparkChevronIcon
+import cloud.stwqy.spark.core.designsystem.SparkDivider
 import cloud.stwqy.spark.core.designsystem.SparkHaptics
 import cloud.stwqy.spark.core.designsystem.SparkMotion
 import cloud.stwqy.spark.core.designsystem.SparkRemovableChip
+import cloud.stwqy.spark.core.designsystem.SparkTextButton
 import cloud.stwqy.spark.core.designsystem.SparkTokens
 import cloud.stwqy.spark.core.designsystem.WashiTapeChip
 import cloud.stwqy.spark.core.designsystem.sparkPressScale
@@ -130,7 +142,7 @@ internal fun DraftEditor(ui: DraftUiState, model: DraftViewModel, dark: Boolean)
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (draft.status == DraftStatus.QUEUED) {
             Text("已加入待发送队列，联网后自动发送。", style = MaterialTheme.typography.bodySmall, color = colors.fgSoft)
-            TextButton(onClick = model::pauseQueued, enabled = !ui.busy && !ui.locked) {
+            SparkTextButton(onClick = model::pauseQueued, enabled = !ui.busy && !ui.locked) {
                 Text("暂停发送并编辑")
             }
         }
@@ -159,35 +171,51 @@ internal fun DraftEditor(ui: DraftUiState, model: DraftViewModel, dark: Boolean)
             Text(counterText, style = MaterialTheme.typography.labelSmall, color = counterColor)
         }
 
-        FlowRow(
-            modifier = Modifier.fillMaxWidth().animateContentSize(sparkTween(SparkMotion.Fast, SparkMotion.EaseOut)),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            if (ui.canChoose) {
-                for (kind in CatalogKind.entries) {
-                    SparkAddChip(label = "+ ${kind.label}") {
-                        focus.clearFocus()
-                        keyboard?.hide()
-                        model.openPicker(kind)
+        for (kind in CatalogKind.entries) {
+            val projects = kind == CatalogKind.PROJECT
+            val ids = if (projects) ui.content.projectIds else ui.content.tagIds
+            if (ui.canChoose || ids.isNotEmpty()) {
+                val interaction = remember { MutableInteractionSource() }
+                Column(Modifier.fillMaxWidth().animateContentSize(sparkTween(SparkMotion.Normal))) {
+                    SparkDivider()
+                    val select = if (ui.canChoose) {
+                        Modifier.sparkPressScale(interaction, pressedScale = 0.98f).clickable(
+                            interactionSource = interaction,
+                            indication = LocalIndication.current,
+                            role = Role.Button,
+                            onClickLabel = "选择${kind.label}",
+                        ) {
+                            SparkHaptics.tick(view)
+                            focus.clearFocus()
+                            keyboard?.hide()
+                            model.openPicker(kind)
+                        }
+                    } else Modifier
+                    Row(
+                        Modifier.fillMaxWidth().then(select).heightIn(min = 52.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(painterResource(if (projects) R.drawable.ic_folder else R.drawable.ic_mark), null, Modifier.size(21.dp), colors.fg)
+                        Text(kind.label, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+                        if (ids.isNotEmpty()) Text("已选 ${ids.size}", color = colors.muted, style = MaterialTheme.typography.bodySmall)
+                        if (ui.canChoose) SparkChevronIcon(colors.muted, modifier = Modifier.graphicsLayer { rotationZ = -90f })
+                    }
+                    if (ids.isNotEmpty()) {
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            SelectedLabels(
+                                ids, ui, kind, dark,
+                                remove = if (ui.canEdit) { { id -> model.toggleChoice(kind, id) } } else null,
+                            )
+                        }
                     }
                 }
             }
-            for (kind in CatalogKind.entries) {
-                val ids = if (kind == CatalogKind.PROJECT) ui.content.projectIds else ui.content.tagIds
-                SelectedLabels(
-                    ids = ids,
-                    ui = ui,
-                    kind = kind,
-                    dark = dark,
-                    remove = if (ui.canEdit) {
-                        { id -> model.toggleChoice(kind, id) }
-                    } else null,
-                )
-            }
         }
 
-        TextButton(
+        SparkDivider()
+        SparkTextButton(
+            modifier = Modifier.semantics { stateDescription = if (extra) "已展开" else "已收起" },
             onClick = {
                 SparkHaptics.tick(view)
                 extra = !extra
@@ -225,16 +253,25 @@ internal fun DraftEditor(ui: DraftUiState, model: DraftViewModel, dark: Boolean)
                     minLines = 2,
                     maxLines = 4,
                 ) { value, composing -> model.edit(ui.content.copy(purpose = value), composing) }
+                SparkDivider()
                 DraftTextField(
                     text = ui.content.manualTitle,
                     label = "可选标题",
+                    textStyle = MaterialTheme.typography.titleLarge,
                     readOnly = !ui.canEdit,
                     singleLine = true,
                     error = !validTitle,
                     supportingText = if (titleCount > 180) {
-                        { Text("$titleCount / ${AppConfig.MAX_TITLE_CODE_POINTS} 字") }
+                        {
+                            Text(
+                                "$titleCount / ${AppConfig.MAX_TITLE_CODE_POINTS} 字",
+                                color = if (validTitle) colors.fgSoft else MaterialTheme.colorScheme.error,
+                                style = MaterialTheme.typography.labelSmall,
+                            )
+                        }
                     } else null,
                 ) { value, composing -> model.edit(ui.content.copy(manualTitle = value), composing) }
+                SparkDivider()
                 Row(
                     Modifier
                         .fillMaxWidth()
@@ -330,9 +367,9 @@ internal fun DraftActions(
                             model.login()
                         },
                         enabled = enabled,
-                        modifier = Modifier.heightIn(min = 44.dp).sparkPressScale(primaryInteraction, enabled = enabled),
+                        modifier = Modifier.heightIn(min = 48.dp).sparkPressScale(primaryInteraction, enabled = enabled),
                         interactionSource = primaryInteraction,
-                    ) { Text("登录 Spark") }
+                    ) { Text("登录灵光") }
                 }
                 draft == null || offline && draft.status == DraftStatus.QUEUED -> Unit
                 offline && !draft.frozen -> {
@@ -344,7 +381,7 @@ internal fun DraftActions(
                         },
                         enabled = enabled,
                         modifier = Modifier
-                            .heightIn(min = 44.dp)
+                            .heightIn(min = 48.dp)
                             .animateContentSize(sparkTween(SparkMotion.Fast, SparkMotion.EaseOut))
                             .sparkPressScale(primaryInteraction, enabled = enabled),
                         interactionSource = primaryInteraction,
@@ -360,7 +397,7 @@ internal fun DraftActions(
                             model.retrySession()
                         },
                         enabled = enabled,
-                        modifier = Modifier.heightIn(min = 44.dp).sparkPressScale(primaryInteraction, enabled = enabled),
+                        modifier = Modifier.heightIn(min = 48.dp).sparkPressScale(primaryInteraction, enabled = enabled),
                         interactionSource = primaryInteraction,
                     ) { Text("重新连接") }
                 }
@@ -373,7 +410,7 @@ internal fun DraftActions(
                         },
                         enabled = enabled,
                         modifier = Modifier
-                            .heightIn(min = 44.dp)
+                            .heightIn(min = 48.dp)
                             .animateContentSize(sparkTween(SparkMotion.Fast, SparkMotion.EaseOut))
                             .sparkPressScale(primaryInteraction, enabled = enabled),
                         interactionSource = primaryInteraction,
@@ -426,6 +463,8 @@ internal fun DraftTextField(
     maxLines: Int = 1,
     singleLine: Boolean = false,
     error: Boolean = false,
+    textStyle: TextStyle = MaterialTheme.typography.bodyLarge,
+    leadingIcon: (@Composable () -> Unit)? = null,
     trailingIcon: (@Composable () -> Unit)? = null,
     supportingText: (@Composable () -> Unit)? = null,
     onChange: (value: String, composing: Boolean) -> Boolean,
@@ -438,17 +477,14 @@ internal fun DraftTextField(
     SideEffect {
         if (field.text != text) field = TextFieldValue(text, TextRange(field.selection.end.coerceIn(0, text.length)))
     }
-    val fieldColors = if (readOnly) {
-        OutlinedTextFieldDefaults.colors(
-            focusedContainerColor = colors.surfaceMuted,
-            unfocusedContainerColor = colors.surfaceMuted,
-            focusedBorderColor = colors.border,
-            unfocusedBorderColor = colors.border,
-        )
-    } else {
-        OutlinedTextFieldDefaults.colors()
+    val interaction = remember { MutableInteractionSource() }
+    val focused by interaction.collectIsFocusedAsState()
+    val hintColor = when {
+        error -> MaterialTheme.colorScheme.error
+        focused && !readOnly -> colors.primary
+        else -> colors.muted
     }
-    OutlinedTextField(
+    BasicTextField(
         value = field,
         onValueChange = { next ->
             if (onChange(next.text, next.composition != null)) {
@@ -457,16 +493,38 @@ internal fun DraftTextField(
                 end = next.selection.end
             }
         },
-        modifier = Modifier.fillMaxWidth(),
-        label = { Text(label) },
+        modifier = Modifier.fillMaxWidth().semantics {
+            contentDescription = label
+            if (error) describeError("$label 超出字数限制")
+        },
+        interactionSource = interaction,
+        textStyle = textStyle.copy(color = if (readOnly) colors.fgSoft else colors.fg),
+        cursorBrush = SolidColor(colors.primary),
         readOnly = readOnly,
         minLines = minLines,
         maxLines = maxLines,
         singleLine = singleLine,
-        isError = error,
-        trailingIcon = trailingIcon,
-        supportingText = supportingText,
-        colors = fieldColors,
+        decorationBox = { input ->
+            Column {
+                Row(
+                    Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    leadingIcon?.invoke()
+                    Box(Modifier.weight(1f).padding(vertical = 10.dp)) {
+                        if (field.text.isEmpty()) {
+                            Text(label, Modifier.clearAndSetSemantics {}, color = hintColor, style = textStyle)
+                        }
+                        input()
+                    }
+                    trailingIcon?.invoke()
+                }
+                if (supportingText != null) {
+                    Row(Modifier.align(Alignment.End)) { supportingText() }
+                }
+            }
+        },
     )
 }
 
@@ -510,6 +568,8 @@ internal fun DeleteDraftDialog(
 ) {
     AlertDialog(
         onDismissRequest = onCancel,
+        containerColor = LocalSparkColors.current.surface,
+        tonalElevation = 0.dp,
         title = { Text("删除本机草稿？") },
         text = {
             Text(
@@ -517,9 +577,9 @@ internal fun DeleteDraftDialog(
                 else "删除后无法恢复，仅移除这条本机草稿。",
             )
         },
-        dismissButton = { TextButton(onCancel) { Text("取消") } },
+        dismissButton = { SparkTextButton(onCancel) { Text("取消") } },
         confirmButton = {
-            TextButton(onDelete) { Text("删除草稿", color = MaterialTheme.colorScheme.error) }
+            SparkTextButton(onDelete) { Text("删除草稿", color = MaterialTheme.colorScheme.error) }
         },
     )
 }
@@ -536,7 +596,7 @@ internal fun DraftAccountLine(ui: DraftUiState) {
     Text(
         account,
         style = MaterialTheme.typography.bodySmall,
-        color = LocalSparkColors.current.fgSoft,
+        color = LocalSparkColors.current.muted,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
     )

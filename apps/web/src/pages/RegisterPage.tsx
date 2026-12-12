@@ -4,6 +4,7 @@ import { Eye, EyeOff } from 'lucide-react';
 import { getFriendlyErrorMessage } from '../api/errors';
 import { AuthLayout } from '../components/AuthLayout';
 import { useAuth } from '../context/AuthContext';
+import { isAndroidWorkspace } from '../lib/androidWorkspace';
 import { countUnicodeChars } from '../lib/document';
 import { resolveSafeRedirectPath } from '../lib/extensionPair';
 import { EmailVerificationFields, useEmailVerification } from '../components/EmailVerification';
@@ -57,7 +58,7 @@ export function RegisterPage() {
 
   return (
     <AuthLayout
-      title="Spark 邀请内测注册"
+      title={isAndroidWorkspace ? '邀请码注册' : 'Spark 邀请内测注册'}
       subtitle="一码一人，需先验证邮箱并兑换有效邀请码。"
       messages={error && <div className="sp-banner sp-banner--error" role="alert">{error}</div>}
       footer={

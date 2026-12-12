@@ -9,7 +9,7 @@ import java.io.IOException
 import java.net.URI
 import java.net.URISyntaxException
 
-/** Serves the preview's compiled UI under its real HTTPS origin; API and user files stay on the network. */
+/** Serves the app's compiled UI under its real HTTPS origin; API and user files stay on the network. */
 internal object BundledWorkspace {
     private val authority = URI(BuildConfig.SPARK_ORIGIN).rawAuthority
     private val routes = setOf("", "/", "/inbox", "/login", "/register", "/reset-password", "/desktop/pair",
