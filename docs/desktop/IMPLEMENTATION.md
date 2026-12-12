@@ -1,6 +1,6 @@
 # Spark macOS 桌面端架构与开发实现手册
 
-2026-12-11 更新。晴野候选 `0.19.0`（7）基于主干 `a37ca540` 的联网桌面模块。后端与 Web 沿用 v0.18.1，桌面设备登录、授权和 SQLite 升级沿用 v0.14。该模块和仓库根目录的旧 MyGo 应用互相独立。
+2026-12-12 更新。晴野候选 `0.19.0`（8）基于主干 `a37ca540` 的联网桌面模块。后端与 Web 沿用 v0.18.1，桌面设备登录、授权和 SQLite 升级沿用 v0.14。该模块和仓库根目录的旧 MyGo 应用互相独立。
 
 启动、联调和验证范围见[桌面入口](README.md)。样式见[视觉规范](DESIGN.md)，用户操作与失败恢复见[交互契约](UX-CONTRACT.md)。
 
@@ -40,6 +40,7 @@
 | [本地接口](../../apps/desktop/internal/gui/server.go)、[前端请求封装](../../apps/desktop/frontend/src/bridge.ts) | Go 进程中使用 Wails AssetHandler 承接请求，UI 只获得公开会话信息。 |
 | [随手记](../../apps/desktop/frontend/src/Panel.tsx)、[快搜](../../apps/desktop/frontend/src/Search.tsx)、[登录](../../apps/desktop/frontend/src/Login.tsx) | `main.tsx` 根据窗口与会话选择视图。浮窗和内联采集共用保存、粘贴、联想、网址和附件校验，两份输入状态相互独立。 |
 | [主窗口](../../apps/desktop/frontend/src/Book.tsx)、[目录](../../apps/desktop/frontend/src/SidebarSpace.tsx)、[手帐条目](../../apps/desktop/frontend/src/JournalFeed.tsx) | 选择目录、搜索、筛选和导航。时间线与画报使用相同的数据。阅读切换先确认原编辑器已暂存，再更新选中项与滚动位置。 |
+| [手帐布局](../../apps/desktop/frontend/src/journal.css) | 折叠栏与窄窗抽屉共用 `Book` 给出的 `--rail`，阅读列表可用宽度也按此计算。变更原生标题栏或窗口按钮间距时，复测系统按钮边界、折叠栏中心与最小高度下的滚动范围。 |
 | [数据载入](../../apps/desktop/frontend/src/useJournal.ts)、[显示与复制](../../apps/desktop/frontend/src/useDisplay.ts) | 加载本机缓存、远端分页和发件箱。管理显示偏好、收件箱移出和撤销。复制正文前核验完整详情。 |
 | [阅读区](../../apps/desktop/frontend/src/ReadingPane.tsx)、[详情](../../apps/desktop/frontend/src/shared.tsx)、[编辑器](../../apps/desktop/frontend/src/EditNote.tsx) | 短列表与正文独立滚动。按需读取详情和原图，恢复上次阅读位置。保留编辑起始版本并处理暂存、保存、冲突与另存。 |
 | [设备与外观](../../apps/desktop/frontend/src/DeskSettings.tsx)、[标志](../../apps/desktop/frontend/src/Brand.tsx) | 服务会话与桌面偏好分开。标志、菜单栏模板、封面和排版规则见[视觉规范](DESIGN.md)。 |
