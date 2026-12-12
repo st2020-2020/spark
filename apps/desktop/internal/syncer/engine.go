@@ -32,7 +32,7 @@ type BackendClient interface {
 	GetDesktopSession(ctx context.Context, session auth.StoredSession) (api.DesktopSession, error)
 	GetCollection(ctx context.Context, session auth.StoredSession, id string) (api.Collection, error)
 	GetSyncChanges(ctx context.Context, session auth.StoredSession, cursor string, limit int) (api.SyncChangesPage, error)
-	ListCollections(ctx context.Context, session auth.StoredSession, scope, projectID, tagID, cursor string, limit int) (api.CollectionPage, error)
+	ListCollections(ctx context.Context, session auth.StoredSession, scope string, filter api.CollectionFilter, cursor string, limit int) (api.CollectionPage, error)
 	ListProjects(ctx context.Context, session auth.StoredSession, state, query, cursor string, limit int) (api.ProjectPage, error)
 	ListTags(ctx context.Context, session auth.StoredSession, query, cursor string, limit int) (api.TagPage, error)
 	SearchCollections(ctx context.Context, session auth.StoredSession, query, projectID, tagID, cursor string, limit int) (api.SearchPage, error)
@@ -451,7 +451,7 @@ func (e *Engine) legacyRefreshCollections(ctx context.Context, sess auth.StoredS
 	if !e.isSessionStillActive(sess) {
 		return false, nil
 	}
-	page, err := e.CollectionPage(ctx, sess, "", "", "", 50)
+	page, err := e.CollectionPage(ctx, sess, api.CollectionFilter{}, "", 50)
 	if err != nil {
 		return false, err
 	}
@@ -536,7 +536,7 @@ func (e *Engine) rebuildSyncCache(ctx context.Context, sess auth.StoredSession) 
 			if !e.isSessionStillActive(sess) {
 				return false, true, nil
 			}
-			page, err := e.client.ListCollections(ctx, sess, "active", "", "", listCursor, syncPageLimit)
+			page, err := e.client.ListCollections(ctx, sess, "active", api.CollectionFilter{}, listCursor, syncPageLimit)
 			if err != nil {
 				if isUnauthorized(err) {
 					_ = e.HandleUnauthorized(sess.Token)
@@ -650,10 +650,10 @@ func isSyncRebuildError(err error) bool {
 }
 
 // CollectionPage applies the same deletion ordering to foreground and background reads.
-func (e *Engine) CollectionPage(ctx context.Context, sess auth.StoredSession, projectID, tagID, cursor string, limit int) (api.CollectionPage, error) {
+func (e *Engine) CollectionPage(ctx context.Context, sess auth.StoredSession, filter api.CollectionFilter, cursor string, limit int) (api.CollectionPage, error) {
 	read := e.store.BeginCollectionRead(sess.AccountID)
 	defer read.Close()
-	page, err := e.client.ListCollections(ctx, sess, "active", projectID, tagID, cursor, limit)
+	page, err := e.client.ListCollections(ctx, sess, "active", filter, cursor, limit)
 	if err == nil {
 		page.Items, err = read.ApplyPage(page.Items)
 	}

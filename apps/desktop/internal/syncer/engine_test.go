@@ -557,7 +557,7 @@ func (c *catalogBackend) GetSyncChanges(context.Context, auth.StoredSession, str
 func (c *catalogBackend) GetDesktopSession(context.Context, auth.StoredSession) (api.DesktopSession, error) {
 	return api.DesktopSession{}, nil
 }
-func (c *catalogBackend) ListCollections(context.Context, auth.StoredSession, string, string, string, string, int) (api.CollectionPage, error) {
+func (c *catalogBackend) ListCollections(context.Context, auth.StoredSession, string, api.CollectionFilter, string, int) (api.CollectionPage, error) {
 	return api.CollectionPage{}, nil
 }
 func (c *catalogBackend) ListProjects(context.Context, auth.StoredSession, string, string, string, int) (api.ProjectPage, error) {

@@ -342,10 +342,10 @@ func TestSyncUpsertInvalidatesDetailAndHydratesCatalogNames(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if oldList, _ := st.ListCachedCollectionsFiltered("acc-A", "p1", "", 50); len(oldList) != 0 {
+	if oldList, _ := st.ListCachedCollectionsFiltered("acc-A", api.CollectionFilter{ProjectID: "p1"}, 50); len(oldList) != 0 {
 		t.Fatalf("item still matched old project p1: %+v", oldList)
 	}
-	filtered, err := st.ListCachedCollectionsFiltered("acc-A", "p2", "t2", 50)
+	filtered, err := st.ListCachedCollectionsFiltered("acc-A", api.CollectionFilter{ProjectID: "p2", TagID: "t2"}, 50)
 	if err != nil || len(filtered) != 1 {
 		t.Fatalf("expected item under p2+t2, got %+v err=%v", filtered, err)
 	}

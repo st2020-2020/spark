@@ -194,16 +194,30 @@ func (h *Host) Handler() http.Handler {
 		}
 		return h.API.SearchCollections(r.Context(), s, r.URL.Query().Get("q"), "", "", "", 30)
 	})
-	accountRoute("GET /local/collections", func(s auth.StoredSession, r *http.Request) (any, error) {
+	filterCollections := func(r *http.Request) (api.CollectionFilter, error) {
 		q := r.URL.Query()
-		return h.Store.ListCachedCollectionsFiltered(s.AccountID, q.Get("project_id"), q.Get("tag_id"), 200)
+		filter := api.CollectionFilter{ProjectID: q.Get("project_id"), TagID: q.Get("tag_id"), Type: q.Get("type")}
+		if !slices.Contains([]string{"", "text", "image", "url"}, filter.Type) {
+			return filter, problem{400, "收藏类型无效"}
+		}
+		return filter, nil
+	}
+	accountRoute("GET /local/collections", func(s auth.StoredSession, r *http.Request) (any, error) {
+		filter, err := filterCollections(r)
+		if err != nil {
+			return nil, err
+		}
+		return h.Store.ListCachedCollectionsFiltered(s.AccountID, filter, 200)
 	})
 	accountRoute("GET /local/collections/page", func(s auth.StoredSession, r *http.Request) (any, error) {
 		if s.Public(time.Now()).Expired {
 			return nil, problem{401, "会话已到期，请重新登录"}
 		}
-		q := r.URL.Query()
-		return h.Engine.CollectionPage(r.Context(), s, q.Get("project_id"), q.Get("tag_id"), q.Get("cursor"), 40)
+		filter, err := filterCollections(r)
+		if err != nil {
+			return nil, err
+		}
+		return h.Engine.CollectionPage(r.Context(), s, filter, r.URL.Query().Get("cursor"), 40)
 	})
 	accountRoute("GET /local/collections/{id}", func(s auth.StoredSession, r *http.Request) (any, error) {
 		id := r.PathValue("id")
@@ -658,6 +672,19 @@ func (h *Host) Handler() http.Handler {
 		}
 		if s.Public(time.Now()).Expired {
 			return nil, problem{401, "请重新登录后读取云端图片"}
+		}
+		// A user-requested enlargement redeems the grant here. WebKit only
+		// receives bounded image bytes, never the signed storage URL.
+		if r.URL.Query().Get("original") == "1" {
+			raw, err := h.API.OriginalImage(r.Context(), s, id)
+			if err != nil {
+				return nil, err
+			}
+			mime, _, err := api.ValidateImageBytes(raw, "image")
+			if err != nil {
+				return nil, err
+			}
+			return response{"mime": mime, "data": raw}, nil
 		}
 		b, mime, err := h.API.GetAttachmentThumbnail(r.Context(), s, id)
 		return response{"mime": mime, "data": b}, err
