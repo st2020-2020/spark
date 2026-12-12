@@ -37,18 +37,38 @@ void sparkRestoreFrontApp(void) {
     });
 }
 
-void sparkSetDockVisible(int visible) {
-	dispatch_async(dispatch_get_main_queue(), ^{
-		NSApplicationActivationPolicy policy = visible
-			? NSApplicationActivationPolicyRegular
-			: NSApplicationActivationPolicyAccessory;
-		if ([NSApp activationPolicy] != policy) {
-			[NSApp setActivationPolicy:policy];
-		}
-		if (visible) {
-			[NSApp activateIgnoringOtherApps:YES];
-		}
-	});
+static void activateBook(NSWindow *window) {
+    if (@available(macOS 14.0, *)) [NSApp activate];
+    else [NSApp activateIgnoringOtherApps:YES];
+    [window makeKeyAndOrderFront:nil];
+}
+
+bool sparkSetDockVisible(bool visible) {
+    __block BOOL applied = NO;
+    onMainSync(^{
+        NSApplicationActivationPolicy policy = visible
+            ? NSApplicationActivationPolicyRegular
+            : NSApplicationActivationPolicyAccessory;
+        if (!NSApp) return;
+        if (NSApp.activationPolicy == policy) {
+            applied = YES;
+            return;
+        }
+        NSWindow *key = NSApp.active ? NSApp.keyWindow : nil;
+        BOOL canHide = key.canHide;
+        key.canHide = NO;
+        applied = [NSApp setActivationPolicy:policy];
+        key.canHide = canHide;
+        if (!applied || !key || visible) return;
+        activateBook(key);
+        // Dock removal can resign the app again after the policy change.
+        // Recheck only the original foreground window once the transition settles.
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 100 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+            if (!NSApp.active && !NSApp.hidden && key.visible && !key.miniaturized &&
+                NSApp.activationPolicy == policy) activateBook(key);
+        });
+    });
+    return applied;
 }
 
 // Inspect NSPasteboard while strictly filtering password manager concealed items.

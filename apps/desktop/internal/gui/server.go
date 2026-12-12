@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -22,19 +23,21 @@ import (
 // Host owns the in-process UI bridge. Every account-bound request carries the
 // account displayed when the gesture started so a stale window cannot write to a new account.
 type Host struct {
-	Captures     CaptureTasks
-	CopyText     func(string) bool
-	Rebind       func(string, string) error
-	Store        *store.Store
-	Sessions     *auth.Sessions
-	API          *api.Client
-	Engine       *syncer.Engine
-	Clipboard    *native.ClipboardTracker
-	PanelVisible func() bool
-	Action       func(string, string) error
-	OpenURL      func(string) error
-	Change       func()
-	sessionMu    sync.Mutex
+	Captures       CaptureTasks
+	CopyText       func(string) bool
+	Rebind         func(string, string) error
+	SetDockVisible func(bool) bool
+	Store          *store.Store
+	Sessions       *auth.Sessions
+	API            *api.Client
+	Engine         *syncer.Engine
+	Clipboard      *native.ClipboardTracker
+	PanelVisible   func() bool
+	Action         func(string, string) error
+	OpenURL        func(string) error
+	Change         func()
+	sessionMu      sync.Mutex
+	dockMu         sync.Mutex
 }
 type response map[string]any
 type handler func(http.ResponseWriter, *http.Request) (any, error)
@@ -46,6 +49,33 @@ type problem struct {
 var errRemoteCollectionMissing = problem{http.StatusNotFound, "这条收藏已删除或不存在"}
 
 func (p problem) Error() string { return p.text }
+
+const dockPref = "hide_dock"
+
+func (h *Host) DockHidden() bool {
+	h.dockMu.Lock()
+	defer h.dockMu.Unlock()
+	return h.Store.GetPref(dockPref, "false") == "true"
+}
+
+func (h *Host) setDockHidden(hidden bool) error {
+	// Keep state reads and competing settings changes out of the gap between
+	// the SQLite write and AppKit's acknowledgement on the main thread.
+	h.dockMu.Lock()
+	defer h.dockMu.Unlock()
+	previous := h.Store.GetPref(dockPref, "false")
+	if err := h.Store.SetPref(dockPref, strconv.FormatBool(hidden)); err != nil {
+		return problem{500, "无法保存程序坞设置，请重试。"}
+	}
+	if h.SetDockVisible == nil || !h.SetDockVisible(!hidden) {
+		if err := h.Store.SetPref(dockPref, previous); err != nil {
+			return problem{500, "未能恢复原程序坞设置，请重新设置。"}
+		}
+		return problem{503, "macOS 未能切换程序坞图标，请重试。"}
+	}
+	return nil
+}
+
 func decode(r *http.Request, dst any) error {
 	dec := json.NewDecoder(r.Body)
 	dec.DisallowUnknownFields()
@@ -106,7 +136,14 @@ func (h *Host) Handler() http.Handler {
 		if err != nil {
 			return nil, err
 		}
-		return response{"session": sess.Public(time.Now()), "counts": counts, "edit_counts": editCounts, "draft_count": draftCount, "origin": h.API.BaseURL(), "palette": h.Store.GetPref("palette", "mint"), "mode": h.Store.GetPref("mode", "system"), "capture_key": h.Store.GetPref("capture_key", "Option+Space"), "screenshot_key": h.Store.GetPref("screenshot_key", "Option+Shift+4")}, nil
+		return response{
+			"session": sess.Public(time.Now()), "counts": counts, "edit_counts": editCounts,
+			"draft_count": draftCount, "origin": h.API.BaseURL(),
+			"palette": h.Store.GetPref("palette", "mint"), "mode": h.Store.GetPref("mode", "system"),
+			"capture_key":    h.Store.GetPref("capture_key", "Option+Space"),
+			"screenshot_key": h.Store.GetPref("screenshot_key", "Option+Shift+4"),
+			"hide_dock":      h.DockHidden(),
+		}, nil
 	})
 	route("POST /local/session/login", h.login)
 	accountRoute := func(pattern string, fn func(auth.StoredSession, *http.Request) (any, error)) {
@@ -769,6 +806,20 @@ func (h *Host) Handler() http.Handler {
 			return nil, err
 		}
 		return nil, native.CopyImage(data)
+	})
+	route("PUT /local/prefs/dock", func(_ http.ResponseWriter, r *http.Request) (any, error) {
+		var req struct {
+			Hidden *bool `json:"hidden"`
+		}
+		if err := decode(r, &req); err != nil {
+			return nil, err
+		}
+		if req.Hidden == nil {
+			return nil, problem{400, "请选择是否隐藏程序坞图标。"}
+		}
+		// The settings window refreshes local state. A global change would
+		// also reload the journal and fetch another page from the server.
+		return nil, h.setDockHidden(*req.Hidden)
 	})
 	route("PUT /local/prefs", func(_ http.ResponseWriter, r *http.Request) (any, error) {
 		var req struct{ Palette, Mode string }

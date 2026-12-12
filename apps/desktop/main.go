@@ -67,7 +67,11 @@ func run() error {
 	var workers sync.WaitGroup
 
 	engine := syncer.New(db, sessions, client)
-	host := &gui.Host{Store: db, API: client, Engine: engine, Sessions: sessions, Clipboard: native.NewClipboardTracker(), CopyText: native.CopyTextToClipboard, OpenURL: native.OpenSystemBrowser}
+	host := &gui.Host{
+		Store: db, API: client, Engine: engine, Sessions: sessions,
+		Clipboard: native.NewClipboardTracker(), CopyText: native.CopyTextToClipboard,
+		OpenURL: native.OpenSystemBrowser, SetDockVisible: native.SetDockVisible,
+	}
 	defer func() { host.Captures.Shutdown(cancel); workers.Wait() }()
 	static, err := fs.Sub(frontend, "frontend/dist")
 	if err != nil {
@@ -150,6 +154,17 @@ func run() error {
 			})
 		}()
 	}
+	policy := application.ActivationPolicyRegular
+	if host.DockHidden() {
+		policy = application.ActivationPolicyAccessory
+	}
+	reopen := func() {
+		application.InvokeAsync(func() {
+			if ctx.Err() == nil {
+				openBook("")
+			}
+		})
+	}
 	app = application.New(application.Options{Name: "Spark", Description: "随手记与手帐", LogLevel: slog.LevelWarn,
 		ShouldQuit: func() bool {
 			if book == nil || quitFlushDone {
@@ -160,8 +175,8 @@ func run() error {
 		},
 		OnShutdown:     func() { host.Captures.Shutdown(cancel) },
 		Assets:         application.AssetOptions{Handler: mux, DisableLogging: true},
-		Mac:            application.MacOptions{ActivationPolicy: application.ActivationPolicyAccessory},
-		SingleInstance: &application.SingleInstanceOptions{UniqueID: service, OnSecondInstanceLaunch: func(application.SecondInstanceData) { application.InvokeAsync(func() { openBook("") }) }},
+		Mac:            application.MacOptions{ActivationPolicy: policy},
+		SingleInstance: &application.SingleInstanceOptions{UniqueID: service, OnSecondInstanceLaunch: func(application.SecondInstanceData) { reopen() }},
 	})
 	refreshTray := func() {
 		session, _ := sessions.Load()
@@ -221,7 +236,6 @@ func run() error {
 	})
 	openBook = func(id string) {
 		panel.Hide()
-		native.SetDockVisible(true)
 		engine.RequestSync()
 		engine.RequestCatalog()
 		if book == nil {
@@ -255,7 +269,6 @@ func run() error {
 					}
 					book = nil
 					allowedClose = nil
-					native.SetDockVisible(false)
 				})
 			})
 			current.OnWindowEvent(events.Mac.WindowDidExitFullScreen, func(*application.WindowEvent) {
@@ -269,9 +282,15 @@ func run() error {
 		} else if id != "" {
 			signal(book, "spark-detail", id)
 		}
+		book.UnMinimise()
 		book.Show()
 		book.Focus()
 	}
+	// Wails otherwise reopens every hidden window, including the capture panel.
+	app.Event.RegisterApplicationEventHook(events.Mac.ApplicationShouldHandleReopen, func(e *application.ApplicationEvent) {
+		e.Cancel()
+		reopen()
+	})
 	tray := app.SystemTray.New()
 	tray.SetTemplateIcon(trayIcon)
 	toggle := func() {
@@ -301,7 +320,7 @@ func run() error {
 	})
 	menu := app.NewMenu()
 	menu.Add("随手记").OnClick(func(*application.Context) { application.InvokeAsync(show) })
-	menu.Add("打开手帐").OnClick(func(*application.Context) { application.InvokeAsync(func() { openBook("") }) })
+	menu.Add("打开手帐").OnClick(func(*application.Context) { reopen() })
 	menu.AddSeparator()
 	menu.Add("退出 Spark").OnClick(func(*application.Context) { app.Quit() })
 	tray.SetMenu(menu)
@@ -497,6 +516,9 @@ func run() error {
 			}
 		}
 		refreshShortcutHint()
+		if first.AccountID != "" {
+			reopen()
+		}
 	})
 	return app.Run()
 }

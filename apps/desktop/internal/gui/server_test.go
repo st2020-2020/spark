@@ -50,6 +50,74 @@ func localRequest(h http.Handler, owner, method, path string, body io.Reader) *h
 	return rec
 }
 
+func TestDockPreferencePersistsWithoutChangingAppearance(t *testing.T) {
+	host, owner := testHost(t, "https://example.test")
+	visible := true
+	host.SetDockVisible = func(show bool) bool { visible = show; return true }
+	h := host.Handler()
+	check := func(hidden bool) {
+		t.Helper()
+		res := localRequest(h, owner, "GET", "state", nil)
+		var state struct {
+			Hidden        *bool `json:"hide_dock"`
+			Palette, Mode string
+		}
+		if err := json.Unmarshal(res.Body.Bytes(), &state); err != nil || state.Hidden == nil || *state.Hidden != hidden || visible == hidden || state.Palette != "sea" || state.Mode != "dark" {
+			t.Fatalf("want hidden=%v, visible=%v, state=%+v, err=%v", hidden, visible, state, err)
+		}
+	}
+	if res := localRequest(h, owner, "PUT", "prefs", strings.NewReader(`{"palette":"sea","mode":"dark"}`)); res.Code != 204 {
+		t.Fatal(res.Code)
+	}
+	host.Change = func() { t.Fatal("Dock preferences should not reload the journal") }
+	check(false)
+	for _, body := range []string{`{}`, `{"hidden":null}`, `{"hidden":"false"}`, `{"hidden":true,"unexpected":1}`} {
+		if res := localRequest(h, owner, "PUT", "prefs/dock", strings.NewReader(body)); res.Code != 400 {
+			t.Fatal(body, res.Code)
+		}
+	}
+	check(false)
+	if res := localRequest(h, owner, "PUT", "prefs/dock", strings.NewReader(`{"hidden":true}`)); res.Code != 204 {
+		t.Fatal(res.Code)
+	}
+	check(true)
+	dir := host.Store.DataDir()
+	if err := host.Store.Close(); err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := store.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reopened.Close()
+	host.Store = reopened
+	check(true)
+	if res := localRequest(h, owner, "PUT", "prefs/dock", strings.NewReader(`{"hidden":false}`)); res.Code != 204 {
+		t.Fatal(res.Code)
+	}
+	check(false)
+}
+
+func TestDockChangeFailureKeepsOriginalMode(t *testing.T) {
+	host, owner := testHost(t, "https://example.test")
+	host.SetDockVisible = func(bool) bool { return false }
+	h := host.Handler()
+	hide := func() int {
+		return localRequest(h, owner, "PUT", "prefs/dock", strings.NewReader(`{"hidden":true}`)).Code
+	}
+	if hide() != 503 || host.DockHidden() {
+		t.Fatal("rejected AppKit change must not become the saved setting")
+	}
+	visible := true
+	host.SetDockVisible = func(show bool) bool { visible = show; return true }
+	if err := host.Store.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if hide() != 500 || !visible {
+		t.Fatal("failed write must leave the app visible")
+	}
+}
+
 func TestRemoteDeletionEvictsOnlyThatAccountsCache(t *testing.T) {
 	for _, status := range []int{200, 404} {
 		t.Run(http.StatusText(status), func(t *testing.T) {

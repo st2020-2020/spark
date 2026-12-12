@@ -28,6 +28,21 @@ export function DeskSettings({
   const expiresAt = Date.parse(state.session.expires_at ?? '');
   const [showScopeLogin, setShowScopeLogin] = useState(false);
   const [appearanceBusy, setAppearanceBusy] = useState(false);
+  const [dockBusy, setDockBusy] = useState(false);
+  const [dockError, setDockError] = useState('');
+  async function changeDock(hidden: boolean) {
+    if (dockBusy) return;
+    setDockBusy(true);
+    setDockError('');
+    try {
+      await req('prefs/dock', 'PUT', { hidden });
+      refresh();
+    } catch (e) {
+      setDockError(message(e));
+    } finally {
+      setDockBusy(false);
+    }
+  }
   async function changeAppearance(palette: string, mode: string) {
     setAppearanceBusy(true);
     try {
@@ -46,6 +61,24 @@ export function DeskSettings({
           <Palette />
           外观
         </h2>
+        <label className="dock-option">
+          <span>
+            <span id="dock-label">隐藏程序坞图标（仅菜单栏模式）</span>
+            <small id="dock-help">
+              开启后，Spark 不再出现在程序坞和 ⌘Tab 中。仍可从菜单栏或通过「聚焦」搜索打开。
+            </small>
+            {dockError && <small role="alert">{dockError}</small>}
+          </span>
+          <input
+            type="checkbox"
+            role="switch"
+            aria-labelledby="dock-label"
+            aria-describedby="dock-help"
+            checked={state.hide_dock}
+            aria-disabled={dockBusy}
+            onChange={(e) => changeDock(e.currentTarget.checked)}
+          />
+        </label>
         <fieldset className="appearance-options" disabled={appearanceBusy}>
           <legend>手帐配色</legend>
           <div className="palettes">

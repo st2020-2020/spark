@@ -46,6 +46,7 @@ export type State = {
   origin: string;
   palette: string;
   mode: string;
+  hide_dock: boolean;
   capture_key: string;
   screenshot_key: string;
 };
