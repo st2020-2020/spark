@@ -1,4 +1,11 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import {
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type FormEvent,
+} from 'react';
 import {
   AlertTriangle,
   BookOpen,
@@ -27,10 +34,18 @@ import {
 import { Login, Notice } from './shared';
 
 function newDraftSessionID(): string {
-  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+  if (
+    typeof crypto !== 'undefined' &&
+    typeof crypto.randomUUID === 'function'
+  ) {
     return crypto.randomUUID();
   }
-  return 'ds-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10);
+  return (
+    'ds-' +
+    Date.now().toString(36) +
+    '-' +
+    Math.random().toString(36).slice(2, 10)
+  );
 }
 
 function normalizeNewlines(text: string): string {
@@ -179,17 +194,41 @@ export function NoteEditor({
   >(editDraft ? 'restored' : 'idle');
   const ime = useRef(false);
 
-  const latestValues = useRef({ title, intent, body });
-  latestValues.current = { title, intent, body };
+  const values = useMemo(
+    () => ({ title, intent, body }),
+    [title, intent, body],
+  );
+  const latestValues = useRef(values);
+  latestValues.current = values;
+  const writing = useRef<{
+    values: typeof values;
+    result: Promise<boolean>;
+  } | null>(null);
 
   const hasChanges =
     title !== cleanValues.title ||
     intent !== cleanValues.intent ||
     (frozenBase.plain_editable && body !== cleanValues.body);
 
-  async function flushDraft(vals = latestValues.current): Promise<boolean> {
-    if (closedByAction.current) return true;
+  function flushDraft(vals = latestValues.current): Promise<boolean> {
+    if (closedByAction.current || !touched.current)
+      return Promise.resolve(true);
     clearTimeout(autosaveTimer.current);
+    // Losing focus and leaving a note often happen on the same click.
+    // Wait for the current write instead of cancelling and duplicating it.
+    if (
+      writing.current?.values === vals &&
+      !autosaveCtrl.current?.signal.aborted
+    )
+      return writing.current.result;
+    const result = writeDraft(vals).finally(() => {
+      if (writing.current?.result === result) writing.current = null;
+    });
+    writing.current = { values: vals, result };
+    return result;
+  }
+
+  async function writeDraft(vals: typeof values): Promise<boolean> {
     autosaveCtrl.current?.abort();
     const ctrl = new AbortController();
     autosaveCtrl.current = ctrl;
@@ -220,20 +259,19 @@ export function NoteEditor({
         ctrl.signal,
       );
       if (ctrl.signal.aborted || closedByAction.current) return false;
-      if (res?.stale) return true;
+      if (res?.stale) {
+        setDraftStatus('error');
+        setErr('这份草稿已在另一处变更，请先复制当前输入。');
+        return false;
+      }
       const nowSaved = !!res?.saved;
       const existenceChanged = nowSaved !== hasLocalDraftRef.current;
       hasLocalDraftRef.current = nowSaved;
-      if (nowSaved) {
-        setHasLocalDraft(true);
-        setDraftStatus('saved');
-      } else {
-        setHasLocalDraft(false);
-        setDraftStatus('idle');
-      }
-      if (existenceChanged) {
-        onDraftChanged?.();
-      }
+      setHasLocalDraft(nowSaved);
+      if (existenceChanged) onDraftChanged?.();
+      if (vals !== latestValues.current) return false;
+      touched.current = false;
+      setDraftStatus(nowSaved ? 'saved' : 'idle');
       return true;
     } catch {
       if (!ctrl.signal.aborted && !closedByAction.current) {
@@ -256,10 +294,8 @@ export function NoteEditor({
     const flushIfDirty = async () => {
       if (closedByAction.current) return false;
       if (!touched.current) return true;
-      const values = latestValues.current;
-      if (!(await flushDraft(values))) return false;
-      const latest = latestValues.current;
-      return values.title === latest.title && values.intent === latest.intent && values.body === latest.body;
+      const snapshot = latestValues.current;
+      return (await flushDraft(snapshot)) && snapshot === latestValues.current;
     };
     const unregisterFlush = registerDraftFlushHandler(flushIfDirty);
     const flushNow = () => {
@@ -285,7 +321,7 @@ export function NoteEditor({
 
   async function save(e?: FormEvent) {
     e?.preventDefault();
-    if (busy) return;
+    if (busy || ime.current) return;
     clearTimeout(autosaveTimer.current);
     autosaveCtrl.current?.abort();
     closedByAction.current = true;
@@ -391,8 +427,51 @@ export function NoteEditor({
             ? '本机暂存失败，请保持页面并重试'
             : '输入仅暂存在本机，点击「保存修改」才会提交到云端';
 
+  function markChanged() {
+    touched.current = true;
+    setDraftStatus('saving');
+    setErr('');
+  }
+
   return (
-    <form className="edit-form" onSubmit={save} aria-label="编辑笔记">
+    <form
+      className="edit-form"
+      aria-label="编辑笔记"
+      onSubmit={save}
+      onCompositionStart={() => {
+        ime.current = true;
+      }}
+      onCompositionEnd={() => {
+        ime.current = false;
+      }}
+      onKeyDown={(e) => {
+        const input = e.target;
+        if (
+          !(
+            input instanceof HTMLInputElement ||
+            input instanceof HTMLTextAreaElement
+          ) ||
+          ime.current ||
+          e.nativeEvent.isComposing ||
+          e.keyCode === 229
+        )
+          return;
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          void closeKeepingDraft();
+        } else if (e.key === 'Enter' && e.metaKey) {
+          e.preventDefault();
+          void save();
+        } else if (e.key === 'Enter' && input instanceof HTMLInputElement) {
+          // Return in a one-line field must not submit a half-written note.
+          e.preventDefault();
+          const fields = [
+            ...e.currentTarget.querySelectorAll<HTMLElement>('input,textarea'),
+          ];
+          fields[fields.indexOf(input) + 1]?.focus();
+        }
+      }}
+    >
       <div className="edit-form-head">
         <strong>编辑笔记</strong>
         <small className="draft-status" role="status">
@@ -411,6 +490,7 @@ export function NoteEditor({
         <input
           type="text"
           aria-label="编辑标题"
+          autoFocus
           value={title}
           placeholder="可选，留空可清除自定义标题"
           disabled={busy}
@@ -418,7 +498,7 @@ export function NoteEditor({
             if (touched.current) void flushDraft(latestValues.current);
           }}
           onChange={(e) => {
-            touched.current = true;
+            markChanged();
             setTitle(e.target.value);
           }}
         />
@@ -435,7 +515,7 @@ export function NoteEditor({
             if (touched.current) void flushDraft(latestValues.current);
           }}
           onChange={(e) => {
-            touched.current = true;
+            markChanged();
             setIntent(e.target.value);
           }}
         />
@@ -451,26 +531,8 @@ export function NoteEditor({
             onBlur={() => {
               if (touched.current) void flushDraft(latestValues.current);
             }}
-            onCompositionStart={() => {
-              ime.current = true;
-            }}
-            onCompositionEnd={() => {
-              ime.current = false;
-            }}
-            onKeyDown={(e) => {
-              if (
-                e.key === 'Enter' &&
-                e.metaKey &&
-                !ime.current &&
-                !e.nativeEvent.isComposing &&
-                e.keyCode !== 229
-              ) {
-                e.preventDefault();
-                void save();
-              }
-            }}
             onChange={(e) => {
-              touched.current = true;
+              markChanged();
               setBody(e.target.value);
             }}
           />
@@ -492,7 +554,7 @@ export function NoteEditor({
             </button>
           </div>
           <p className="muted">
-            为避免丢失格式或链接，桌面端暂不直接修改此正文；你仍可修改上方的标题与用途并离线保存。
+            为保留格式和链接，请到网页版修改正文。标题与用途仍可在此编辑并离线保存。
           </p>
           {frozenBase.plain_text && (
             <p className="multiline">{frozenBase.plain_text}</p>
@@ -501,7 +563,7 @@ export function NoteEditor({
       )}
       <Notice text={err} />
       <div className="edit-form-actions">
-        {err && (
+        {(err || draftStatus === 'error') && (
           <CopyDraftButton
             req={req}
             text={[
@@ -619,7 +681,8 @@ export function SaveAsNewPanel({
     >
       <strong>另存为新笔记（核对将保存的文字）</strong>
       <p className="muted">
-        将通过本机发件箱创建一条全新纯文字笔记：默认仅填入你在本机实际修改的文字，不携带原笔记图片、附件、来源网址或原项目/标签归属，且默认排除 AI 整理。若正文中保留了链接，将按普通新建规则识别。
+        将通过本机发件箱创建一条全新纯文字笔记：默认仅填入你在本机实际修改的文字，不携带原笔记图片、附件、来源网址或原项目/标签归属，且默认排除
+        AI 整理。若正文中保留了链接，将按普通新建规则识别。
       </p>
       <label className="edit-field">
         <span>新笔记标题</span>
@@ -664,11 +727,7 @@ export function SaveAsNewPanel({
         <button type="button" disabled={busy} onClick={onCancel}>
           返回
         </button>
-        <button
-          type="submit"
-          className="primary"
-          disabled={busy || emptyBody}
-        >
+        <button type="submit" className="primary" disabled={busy || emptyBody}>
           {busy ? '正在入队…' : '确认另存为新笔记'}
         </button>
       </div>
@@ -970,7 +1029,8 @@ export function EditStatusPanel({
     ),
   );
 
-  useEffect(() => {
+  // A newer cloud revision must not paint with the previous confirmation.
+  useLayoutEffect(() => {
     setTitleChoice(
       initialFieldChoice(
         edit.has_manual_title,
@@ -1268,7 +1328,8 @@ export function EditStatusPanel({
           </div>
           {unresolvedCount > 0 && (
             <p className="muted">
-              尚有 {unresolvedCount} 项双方均已修改的字段未选择保留方向，请先选择或直接点击「保留云端版本」。
+              尚有 {unresolvedCount}{' '}
+              项双方均已修改的字段未选择保留方向，请先选择或直接点击「保留云端版本」。
             </p>
           )}
           <div className="edit-banner-actions">

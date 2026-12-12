@@ -6,7 +6,7 @@ import {
   useRef,
   useState,
 } from 'react';
-import { ChevronDown, Pin, Search, X } from 'lucide-react';
+import { ChevronDown, Folder, Pin, Plus, Search, X } from 'lucide-react';
 import type { Choice } from './bridge';
 import { Tool } from './shared';
 import { projectToneClass } from '../../../web/src/lib/projectTone';
@@ -160,6 +160,7 @@ export function SidebarGroup({
         <button
           ref={trigger}
           aria-label={'自定义' + title}
+          title={'自定义' + title}
           aria-haspopup="dialog"
           aria-expanded={customizing}
           onClick={() => {
@@ -168,7 +169,7 @@ export function SidebarGroup({
             customize(true);
           }}
         >
-          自定义
+          <Plus aria-hidden="true" />
         </button>
       </div>
       <div className={projects ? 'space-projects' : 'space-tags'}>
@@ -181,7 +182,7 @@ export function SidebarGroup({
             onClick={() => onNavigate(c.id)}
           >
             {projects && (
-              <i
+              <Folder
                 aria-hidden="true"
                 className={'project-dot ' + projectToneClass(c.id)}
               />

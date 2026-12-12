@@ -1,19 +1,36 @@
 import {
+  Fragment,
   useEffect,
   useState,
-  useId,
+  useLayoutEffect,
   useRef,
-  type FormEvent,
   type ButtonHTMLAttributes,
   type ReactNode,
+  type MouseEvent,
 } from 'react';
-import { BookOpen, Check, Copy, Link2, Pencil, RotateCw } from 'lucide-react';
+import {
+  Bookmark,
+  BookOpen,
+  Check,
+  Copy,
+  Folder,
+  Image as ImageIcon,
+  ImageOff,
+  Link2,
+  Pencil,
+  RotateCw,
+  X,
+  ZoomIn,
+  ZoomOut,
+} from 'lucide-react';
+import { projectToneClass } from '../../../web/src/lib/projectTone';
 import {
   active,
-  bridge,
+  editPhase,
   editDraftTitle,
   message,
   pendingEditTitle,
+  type DocNode,
   type State,
   type Request,
   type Detail,
@@ -27,30 +44,8 @@ import {
   NoteEditor,
 } from './EditNote';
 
-export function Jar() {
-  return (
-    <svg aria-hidden="true" viewBox="0 0 24 24" className="jar">
-      <rect
-        x="7.4"
-        y="2.4"
-        width="9.2"
-        height="3.3"
-        rx="1.5"
-        fill="currentColor"
-      />
-      <path
-        d="M8.6 5.7v1.5C6.5 8.1 5 10 5 12.5v4.4c0 2.5 2 4.6 4.6 4.6h4.8c2.6 0 4.6-2.1 4.6-4.6v-4.4c0-2.5-1.5-4.4-3.6-5.3V5.7"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.9"
-      />
-      <path
-        d="m12 10 1.5 3.5L17 15l-3.5 1.5L12 20l-1.5-3.5L7 15l3.5-1.5z"
-        fill="var(--sp-spark-strong)"
-      />
-    </svg>
-  );
-}
+export { Login } from './Login';
+
 export function Tool({
   label,
   children,
@@ -73,151 +68,6 @@ export function Tool({
     </button>
   );
 }
-export function Login({
-  state,
-  onSuccess,
-  panel = false,
-  title,
-  hint,
-  onCancel,
-}: {
-  state: State;
-  onSuccess: () => void;
-  panel?: boolean;
-  title?: string;
-  hint?: string;
-  onCancel?: () => void;
-}) {
-  const [busy, setBusy] = useState(false),
-    [error, setError] = useState('');
-  const form = useRef<HTMLFormElement>(null);
-  const errorID = useId();
-  const [invalid, setInvalid] = useState('');
-  const password = useRef<HTMLInputElement>(null);
-  const pending = useRef(false);
-
-  useEffect(() => {
-    if (!panel || !form.current) return;
-    const element = form.current;
-    const observer = new ResizeObserver(() => {
-      const height = Math.ceil(element.getBoundingClientRect().height);
-      void bridge()('window/resize?height=' + height, 'POST').catch(() => {});
-    });
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, [panel]);
-
-  async function submit(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    if (pending.current || !password.current) return;
-    const emailField = e.currentTarget.elements.namedItem(
-      'email',
-    ) as HTMLInputElement;
-    const invalidField = !emailField.validity.valid
-      ? emailField
-      : !password.current.value
-        ? password.current
-        : null;
-    if (invalidField) {
-      setInvalid(invalidField.name);
-      setError(
-        invalidField === emailField ? '请输入有效的邮箱地址。' : '请输入密码。',
-      );
-      invalidField.focus();
-      return;
-    }
-    setInvalid('');
-    pending.current = true;
-    setBusy(true);
-    setError('');
-    const email = emailField.value.trim();
-    const request = bridge(state.session.account_id)('session/login', 'POST', {
-      email,
-      password: password.current.value,
-    });
-    password.current.value = '';
-    try {
-      await request;
-      onSuccess();
-    } catch (e) {
-      setError(message(e));
-      requestAnimationFrame(() => password.current?.focus());
-    } finally {
-      pending.current = false;
-      setBusy(false);
-    }
-  }
-
-  return (
-    <form
-      className="login-form"
-      ref={form}
-      noValidate
-      onSubmit={submit}
-      autoComplete="off"
-      aria-label="Spark 账号登录"
-    >
-      <div className="brand">
-        <Jar />
-        <h1>
-          {title || (state.session.expired ? '重新登录 Spark' : '登录 Spark')}
-        </h1>
-      </div>
-      {hint ? (
-        <p className="login-hint">{hint}</p>
-      ) : (
-        state.session.expired && (
-          <p className="login-hint">
-            会话已到期。本机记录已保留，登录原账号后继续同步。
-          </p>
-        )
-      )}
-      <p className="login-scope">
-        登录此设备将同时授权本机保存、读取及编辑你的 Spark 笔记（可随时在网页端撤销会话）。
-      </p>
-      <label>
-        邮箱
-        <input
-          type="email"
-          name="email"
-          aria-invalid={invalid === 'email'}
-          aria-describedby={invalid === 'email' ? errorID : undefined}
-          required
-          autoFocus
-          defaultValue={state.session.account_label || ''}
-          autoCapitalize="none"
-          spellCheck={false}
-          autoComplete="off"
-          disabled={busy}
-        />
-      </label>
-      <label>
-        密码
-        <input
-          ref={password}
-          type="password"
-          name="password"
-          aria-invalid={invalid === 'password'}
-          aria-describedby={invalid === 'password' ? errorID : undefined}
-          required
-          autoComplete="off"
-          disabled={busy}
-        />
-      </label>
-      <Notice text={error} id={errorID} />
-      <div className="login-actions">
-        {onCancel && (
-          <button type="button" disabled={busy} onClick={onCancel}>
-            稍后再说
-          </button>
-        )}
-        <button className="primary" type="submit" disabled={busy}>
-          {busy ? '正在登录…' : '登录'}
-        </button>
-      </div>
-    </form>
-  );
-}
 export function Notice({
   text,
   id,
@@ -234,66 +84,301 @@ export function Notice({
     </p>
   ) : null;
 }
-export function ImageView({
-  req,
-  id,
-  owner,
-  name,
-}: {
+
+type ImageProps = {
   req: Request;
   id: string;
   owner?: string;
   name: string;
-}) {
-  const [src, setSrc] = useState(''),
-    [failed, setFailed] = useState(false),
-    [loaded, setLoaded] = useState(false),
-    [seq, retry] = useState(0);
+  thumbnail?: boolean;
+};
+
+type ImageData = { mime: string; data: string };
+
+function dataURL({ mime, data }: ImageData) {
+  return 'data:' + mime + ';base64,' + data;
+}
+
+function ImageViewer({
+  req,
+  id,
+  name,
+  owner,
+  preview,
+  onClose,
+}: ImageProps & { preview: string; onClose: () => void }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [original, setOriginal] = useState(owner ? preview : '');
+  const [failed, setFailed] = useState(false);
+  const [zoomWidth, setZoomWidth] = useState(0);
+  const zoom = zoomWidth > 0;
+  const viewport = useRef<HTMLDivElement>(null);
+  const image = useRef<HTMLImageElement>(null);
+  const anchor = useRef({ x: 0.5, y: 0.5 });
+  const drag = useRef({ x: 0, y: 0, left: 0, top: 0, moved: false });
+  function toggleZoom(event?: MouseEvent<HTMLButtonElement>) {
+    if (event?.detail && drag.current.moved) return;
+    if (zoom) {
+      setZoomWidth(0);
+      return;
+    }
+    const rect = image.current?.getBoundingClientRect();
+    if (!rect?.width || !rect.height) return;
+    anchor.current = event?.detail
+      ? {
+          x: (event.clientX - rect.left) / rect.width,
+          y: (event.clientY - rect.top) / rect.height,
+        }
+      : { x: 0.5, y: 0.5 };
+    setZoomWidth(Math.round(rect.width * 2));
+  }
+  useLayoutEffect(() => {
+    const el = viewport.current!;
+    el.scrollLeft = (el.scrollWidth - el.clientWidth) * anchor.current.x;
+    el.scrollTop = (el.scrollHeight - el.clientHeight) * anchor.current.y;
+  }, [zoomWidth]);
+  const [attempt, setAttempt] = useState(0);
+  useLayoutEffect(() => {
+    const el = dialog.current!;
+    el.showModal();
+    const fit = () => setZoomWidth(0);
+    window.addEventListener('resize', fit);
+    return () => {
+      window.removeEventListener('resize', fit);
+      el.close();
+    };
+  }, []);
   useEffect(() => {
-    const ctrl = new AbortController();
+    // A pending outbox entry already supplied its full local attachment.
+    if (owner) return;
+    const c = new AbortController();
+    req<ImageData>('image/' + id + '?original=1', 'GET', undefined, c.signal)
+      .then((v) => {
+        if (!c.signal.aborted) setOriginal(dataURL(v));
+      })
+      .catch(() => {
+        if (!c.signal.aborted) setFailed(true);
+      });
+    return () => c.abort();
+  }, [req, id, owner, attempt]);
+  return (
+    <dialog
+      ref={dialog}
+      className="image-viewer"
+      aria-label="查看大图"
+      onCancel={(e) => {
+        e.preventDefault();
+        onClose();
+      }}
+      onKeyDown={(e) => {
+        e.stopPropagation();
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          onClose();
+        }
+      }}
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div className="viewer-bar">
+        <span title={name}>{name}</span>
+        <Tool
+          label={zoom ? '适应窗口' : '放大图片'}
+          onClick={() => toggleZoom()}
+        >
+          {zoom ? <ZoomOut /> : <ZoomIn />}
+        </Tool>
+        <Tool label="关闭大图" autoFocus onClick={onClose}>
+          <X />
+        </Tool>
+      </div>
+      <div
+        className="viewer-scroll"
+        ref={viewport}
+        onPointerDown={(e) => {
+          const el = e.currentTarget;
+          drag.current = {
+            x: e.clientX,
+            y: e.clientY,
+            left: el.scrollLeft,
+            top: el.scrollTop,
+            moved: false,
+          };
+          if (zoom && e.button === 0 && e.pointerType === 'mouse') {
+            image.current?.setPointerCapture(e.pointerId);
+          }
+        }}
+        onPointerMove={(e) => {
+          if (!image.current?.hasPointerCapture(e.pointerId)) return;
+          const start = drag.current;
+          const dx = start.x - e.clientX,
+            dy = start.y - e.clientY;
+          if (Math.abs(dx) + Math.abs(dy) > 4) start.moved = true;
+          e.currentTarget.scrollLeft = start.left + dx;
+          e.currentTarget.scrollTop = start.top + dy;
+        }}
+        data-zoom={zoom}
+        onClick={(e) => {
+          if (e.target === e.currentTarget) onClose();
+        }}
+      >
+        <button
+          type="button"
+          title={zoom ? '适应窗口' : '放大图片'}
+          onClick={toggleZoom}
+        >
+          <img
+            ref={image}
+            width={zoomWidth || undefined}
+            draggable={false}
+            src={original || preview}
+            alt={name}
+            onError={() => {
+              setOriginal('');
+              setFailed(true);
+            }}
+          />
+        </button>
+      </div>
+      {!original && (
+        <div role="status" className="viewer-status">
+          {failed ? (
+            <>
+              原图读取失败，当前显示预览图
+              <button
+                type="button"
+                onClick={() => {
+                  setFailed(false);
+                  setAttempt((v) => v + 1);
+                }}
+              >
+                <RotateCw /> 重试
+              </button>
+            </>
+          ) : (
+            '正在读取原图…'
+          )}
+        </div>
+      )}
+    </dialog>
+  );
+}
+
+export function ImageView(props: ImageProps) {
+  return <Attachment key={(props.owner ?? '') + ':' + props.id} {...props} />;
+}
+
+function Attachment(props: ImageProps) {
+  const { req, id, owner, name, thumbnail } = props;
+  const slot = useRef<HTMLSpanElement>(null);
+  const [visible, setVisible] = useState(
+    () => !thumbnail || typeof IntersectionObserver === 'undefined',
+  );
+  const [src, setSrc] = useState('');
+  const [failed, setFailed] = useState(false);
+  const [loaded, setLoaded] = useState(false);
+  const [attempt, retry] = useState(0);
+  const [expanded, expand] = useState(false);
+  useEffect(() => {
+    if (!thumbnail || typeof IntersectionObserver === 'undefined') return;
+    const observer = new IntersectionObserver(
+      ([entry]) => setVisible(entry.isIntersecting),
+      { rootMargin: '180px' },
+    );
+    observer.observe(slot.current!);
+    return () => observer.disconnect();
+  }, [thumbnail]);
+  useEffect(() => {
     setFailed(false);
     setLoaded(false);
     setSrc('');
-    req<{ mime: string; data: string }>(
+    if (!visible) return;
+    const ctrl = new AbortController();
+    req<ImageData>(
       'image/' + id + (owner ? '?outbox=' + owner : ''),
       'GET',
       undefined,
       ctrl.signal,
     )
-      .then((v) => setSrc('data:' + v.mime + ';base64,' + v.data))
+      .then((v) => {
+        if (!ctrl.signal.aborted) setSrc(dataURL(v));
+      })
       .catch(() => {
         if (!ctrl.signal.aborted) setFailed(true);
       });
     return () => ctrl.abort();
-  }, [req, id, owner, seq]);
-  return src && !failed ? (
-    <img
-      className="attachment"
-      data-loaded={loaded}
-      alt={name}
-      src={src}
-      onLoad={() => setLoaded(true)}
-      onError={() => setFailed(true)}
-    />
-  ) : failed ? (
-    <button onClick={() => retry(seq + 1)}>
-      <RotateCw />
-      重试图片
-    </button>
-  ) : (
-    <span className="muted">正在读取图片…</span>
+  }, [req, id, owner, attempt, visible]);
+
+  const image =
+    src && !failed ? (
+      <img
+        className="attachment"
+        data-loaded={loaded}
+        alt={name}
+        src={src}
+        decoding="async"
+        onLoad={() => setLoaded(true)}
+        onError={() => setFailed(true)}
+      />
+    ) : null;
+  if (thumbnail) {
+    return (
+      <span ref={slot} className="attachment-thumb">
+        {image ||
+          (failed ? (
+            <ImageOff aria-label="暂时无法读取图片" />
+          ) : (
+            <ImageIcon aria-hidden="true" />
+          ))}
+      </span>
+    );
+  }
+  if (!image) {
+    return (
+      <div className="image-placeholder">
+        {failed ? (
+          <button type="button" onClick={() => retry((v) => v + 1)}>
+            <RotateCw /> 重试图片
+          </button>
+        ) : (
+          <span className="muted">正在读取图片…</span>
+        )}
+      </div>
+    );
+  }
+  return (
+    <>
+      <button
+        type="button"
+        className="note-image"
+        aria-label={'查看大图 · ' + name}
+        onClick={() => expand(true)}
+      >
+        {image}
+        <span>
+          <ZoomIn />
+        </span>
+      </button>
+      {expanded && (
+        <ImageViewer {...props} preview={src} onClose={() => expand(false)} />
+      )}
+    </>
   );
 }
-function CopyAction({
+
+export function CopyAction({
   req,
   link = false,
   text,
   onError,
+  style = 'label',
 }: {
   req: Request;
   link?: boolean;
   text: string;
   onError: (error: string) => void;
+  style?: 'label' | 'icon' | 'url';
 }) {
   const [copied, setCopied] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -320,276 +405,597 @@ function CopyAction({
       if (!request.signal.aborted) onError(message(e));
     }
   }
-  const Icon = copied ? Check : link ? Link2 : Copy;
+  const label = copied ? '已复制' : link ? '复制链接' : '复制正文';
+  const Icon = copied ? Check : link && style === 'label' ? Link2 : Copy;
   return (
-    <button onClick={copy}>
+    <button
+      type="button"
+      onClick={copy}
+      title={label}
+      className={'copy-action copy-' + style}
+      aria-label={label}
+      data-copied={copied}
+    >
+      {style === 'url' && (
+        <>
+          <Link2 />
+          <span className="linktext">{text}</span>
+        </>
+      )}
       <Icon />
-      <span aria-live="polite">
-        {copied ? '已复制' : link ? '复制链接' : '复制正文'}
+      <span className="copy-feedback" aria-live="polite">
+        {label}
       </span>
     </button>
   );
 }
-export function Preview({
-  req,
-  id,
-  localOnly = false,
-  editable = false,
-  state,
-  onStateChange,
-  onDraftChange,
-  onOpenRecord,
-}: {
+
+type PreviewProps = {
   req: Request;
   id: string;
+  initialEdit?: boolean;
   localOnly?: boolean;
   editable?: boolean;
   state?: State;
   onStateChange?: () => void;
   onDraftChange?: () => void;
   onOpenRecord?: (id: string) => void;
-}) {
-  const [d, set] = useState<Detail>(),
-    [err, bad] = useState(''),
-    [actionError, setActionError] = useState(''),
-    [version, retry] = useState(0),
-    [editing, setEditing] = useState(false);
-  const loadedID = useRef('');
-  const editingRef = useRef(false);
-  const autoOpenedDraftRef = useRef('');
-  editingRef.current = editing;
+};
 
-  useEffect(() => {
-    const onState = () => {
-      if (!editingRef.current) {
-        retry((v) => v + 1);
-      }
-    };
-    window.addEventListener('spark-state', onState);
-    return () => window.removeEventListener('spark-state', onState);
-  }, []);
+function canEditDetail(detail?: Detail) {
+  const pending = detail?.pending_edit;
+  return (
+    !!detail?.collection &&
+    !detail.item &&
+    !detail.deleted &&
+    (!!detail.has_full_detail || !!detail.edit_draft) &&
+    (!pending || (pending.state === 'pending' && !pending.ever_sent))
+  );
+}
 
+// Both quick search and the reading pane mount one instance per note.
+export function useNote(props: PreviewProps) {
+  const {
+    id,
+    req,
+    localOnly,
+    editable,
+    onStateChange,
+    onDraftChange,
+    onOpenRecord,
+  } = props;
+  const [detail, setDetail] = useState<Detail>();
+  const [error, setError] = useState('');
+  const [actionError, setActionError] = useState('');
+  const [version, reload] = useState(0);
+  const [editing, setEditing] = useState(false);
+  const draftOpened = useRef(false);
+  const requestedEdit = useRef(!!props.initialEdit);
+  const refresh = () => reload((v) => v + 1);
   useEffect(() => {
+    if (editing) return;
+    window.addEventListener('spark-state', refresh);
+    return () => window.removeEventListener('spark-state', refresh);
+  }, [editing]);
+
+  const [previewing, setPreviewing] = useState(false);
+  useEffect(() => {
+    if (editing) return;
     const c = new AbortController();
-    const idChanged = loadedID.current !== id;
-    if (idChanged) {
-      loadedID.current = id;
-      autoOpenedDraftRef.current = '';
-      set(undefined);
-      setEditing(false);
+    let finished = false;
+    setError('');
+    const path = 'collections/' + id;
+    function show(next: Detail, provisional: boolean) {
+      if (c.signal.aborted || finished) return;
+      if (!provisional) finished = true;
+      setPreviewing(provisional);
+      setDetail(next);
+      const startEditing = requestedEdit.current && canEditDetail(next);
+      if (!provisional || startEditing) requestedEdit.current = false;
+      if (
+        editable &&
+        !next.deleted &&
+        next.collection &&
+        (next.edit_draft || startEditing) &&
+        !draftOpened.current
+      ) {
+        draftOpened.current = true;
+        // Freeze exactly the version that opened the draft, even if a
+        // concurrent detail request resolves before the next render.
+        c.abort();
+        setEditing(true);
+      }
     }
-    bad('');
+    // Fast responses need only one read. While the network stalls, the
+    // existing local-only endpoint can supply a complete, editable copy.
+    const fallback =
+      !detail && !localOnly && editable
+        ? setTimeout(() => {
+            if (finished || c.signal.aborted) return;
+            req<Detail>(path + '?local=1', 'GET', undefined, c.signal)
+              .then((cached) => {
+                if (
+                  cached.collection &&
+                  (cached.has_full_detail || cached.edit_draft)
+                ) {
+                  show(cached, true);
+                }
+              })
+              // A cache miss is normal. The main request owns error reporting.
+              .catch(() => {});
+          }, 120)
+        : undefined;
     req<Detail>(
-      'collections/' + id + (localOnly ? '?local=1' : ''),
+      path + (localOnly ? '?local=1' : ''),
       'GET',
       undefined,
       c.signal,
     )
-      .then((next) => {
-        set(next);
-        if (
-          editable &&
-          !next.deleted &&
-          next.collection &&
-          next.edit_draft &&
-          autoOpenedDraftRef.current !== id
-        ) {
-          autoOpenedDraftRef.current = id;
-          setEditing(true);
-        }
-      })
+      .then((next) => show(next, false))
       .catch((e) => {
-        if (!c.signal.aborted && idChanged) bad(message(e));
-      });
-    return () => c.abort();
-  }, [id, req, version, localOnly, editable]);
+        if (c.signal.aborted) return;
+        finished = true;
+        setPreviewing(false);
+        setDetail(undefined);
+        setError(message(e));
+      })
+      .finally(() => clearTimeout(fallback));
+    return () => {
+      clearTimeout(fallback);
+      c.abort();
+    };
+  }, [id, req, version, localOnly, editable, editing]);
 
-  if (err)
+  const { body, url } = detailText(detail ?? {});
+  const canEdit = editable && !editing && canEditDetail(detail);
+
+  function edit() {
+    draftOpened.current = true;
+    setActionError('');
+    setEditing(true);
+  }
+  function changed(draftOnly = false) {
+    setEditing(false);
+    (draftOnly ? (onDraftChange ?? onStateChange) : onStateChange)?.();
+    refresh();
+  }
+  function savedAsNew(outboxID: string, hasSibling: boolean) {
+    onStateChange?.();
+    if (!hasSibling && outboxID && onOpenRecord) onOpenRecord(outboxID);
+    else refresh();
+  }
+  function openWeb() {
+    req('window/web?id=' + id, 'POST').catch((e) => setActionError(message(e)));
+  }
+
+  return {
+    ...props,
+    detail,
+    body,
+    url,
+    editing,
+    canEdit,
+    previewing,
+    edit,
+    changed,
+    savedAsNew,
+    refresh,
+    error,
+    actionError,
+    setActionError,
+    openWeb,
+  };
+}
+
+type NoteView = ReturnType<typeof useNote>;
+
+export function noteStatus(view: NoteView) {
+  const d = view.detail;
+  if (!d) return view.error ? '读取失败' : '正在读取…';
+  if (view.error) return '未能刷新';
+  if (d.deleted) return '云端已删除';
+  if (view.editing) return '编辑中';
+  if (view.previewing) return '本机副本 · 正在刷新';
+  if (d.edit_draft) return '本机草稿 · 未提交';
+  if (d.pending_edit) return editPhase[d.pending_edit.state];
+  if (d.item) return phase[d.item.state];
+  if (view.state?.session.expired) return '会话失效 · 已暂停';
+  return d.offline ? '离线缓存' : '已同步';
+}
+
+function recordedAt(iso?: string) {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  const year =
+    d.getFullYear() === new Date().getFullYear()
+      ? ''
+      : d.getFullYear() + ' 年 ';
+  return (
+    year +
+    (d.getMonth() + 1) +
+    ' 月 ' +
+    d.getDate() +
+    ' 日 · ' +
+    d.toLocaleTimeString('zh-CN', {
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false,
+    })
+  );
+}
+
+export type NoteNavigation = {
+  onProject?: (id: string) => void;
+  onTag?: (id: string) => void;
+};
+
+function NoteMeta({
+  detail,
+  onProject,
+  onTag,
+}: NoteNavigation & { detail: Detail }) {
+  const { collection: col, item } = detail;
+  const createdAt = col?.created_at ?? item?.created_at;
+  const date = recordedAt(createdAt);
+  const projects = col?.projects?.filter((p) => p.name && active(p.decision));
+  const tags = col?.tags?.filter((t) => t.path && active(t.decision));
+  if (!date && !projects?.length && !tags?.length) return null;
+  if (!onProject && !onTag) {
     return (
-      <div>
-        <Notice text={err} />
-        <button onClick={() => retry((v) => v + 1)}>重试</button>
+      <div className="note-meta">
+        {date && <time dateTime={createdAt}>{date}</time>}
+        {!!projects?.length && (
+          <span>项目 · {projects.map((p) => p.name).join('、')}</span>
+        )}
+        {!!tags?.length && (
+          <span>标签 · {tags.map((t) => '#' + t.path).join('、')}</span>
+        )}
       </div>
     );
-  if (!d) return <p role="status">正在读取…</p>;
+  }
+  return (
+    <div className="note-meta">
+      {date && <time dateTime={createdAt}>{date}</time>}
+      {projects?.map(({ project_id: id, name }) => {
+        const label = (
+          <>
+            <Folder className={projectToneClass(id)} />
+            <span className="relation-name">{name}</span>
+          </>
+        );
+        return onProject ? (
+          <button
+            type="button"
+            key={id}
+            title={'查看项目 · ' + name}
+            onClick={() => onProject(id)}
+          >
+            {label}
+          </button>
+        ) : (
+          <span key={id}>{label}</span>
+        );
+      })}
+      {tags?.map(({ tag_id: id, path }) =>
+        onTag ? (
+          <button
+            type="button"
+            key={id}
+            title={'查看标签 · ' + path}
+            onClick={() => onTag(id)}
+          >
+            <span className="relation-name"># {path}</span>
+          </button>
+        ) : (
+          <span key={id}># {path}</span>
+        ),
+      )}
+    </div>
+  );
+}
 
-  const item = d.item,
-    col = d.collection,
-    pe = d.pending_edit,
-    draft = d.edit_draft;
-
-  const handleSavedAsNew = (newOutboxID: string, hasSiblingRemaining: boolean) => {
-    onStateChange?.();
-    if (!hasSiblingRemaining && newOutboxID && onOpenRecord) {
-      onOpenRecord(newOutboxID);
-    } else {
-      retry((v) => v + 1);
+// Accept only Spark document nodes. In particular a mark never becomes a
+// navigation target in the local WebView.
+function documentNode(node: DocNode, index: number): ReactNode {
+  if (node.type === 'text') {
+    let label: ReactNode = node.text;
+    for (const mark of node.marks ?? []) {
+      if (mark.type === 'bold') label = <strong>{label}</strong>;
+      if (mark.type === 'highlight') label = <mark>{label}</mark>;
+      if (mark.type === 'link') {
+        const href = mark.attrs?.href;
+        label = (
+          <span className="note-reference" title={href}>
+            {label}
+          </span>
+        );
+      }
     }
-  };
+    return <Fragment key={index}>{label}</Fragment>;
+  }
+  const children = node.content?.map(documentNode);
+  switch (node.type) {
+    case 'hardBreak':
+      return <br key={index} />;
+    case 'paragraph':
+      return <p key={index}>{children?.length ? children : <br />}</p>;
+    case 'bulletList':
+      return <ul key={index}>{children}</ul>;
+    case 'orderedList':
+      return (
+        <ol key={index} start={node.attrs?.start}>
+          {children}
+        </ol>
+      );
+    case 'listItem':
+      return <li key={index}>{children}</li>;
+    default:
+      return <Fragment key={index}>{children}</Fragment>;
+  }
+}
 
-  if (d.deleted && !col && (pe || draft)) {
-    return (
-      <article className="detail">
-        <small>云端已删除</small>
-        <h2>{pe ? pendingEditTitle(pe) : editDraftTitle(draft!)}</h2>
-        {pe && (
-          <EditStatusPanel
-            req={req}
-            id={id}
-            edit={pe}
-            state={state}
-            deleted
-            canEditInline={false}
-            onStartEdit={() => {}}
-            onResolved={() => {
-              onStateChange?.();
-              retry((v) => v + 1);
-            }}
-            onStateChange={onStateChange}
-            onSavedAsNew={(newID) => handleSavedAsNew(newID, !!draft)}
-          />
-        )}
-        {draft && (
+function NoteText({ body, document }: { body: string; document?: DocNode }) {
+  return (
+    <div className="note-prose">
+      {document?.type === 'doc'
+        ? document.content?.map(documentNode)
+        : body.split(/\r?\n\r?\n/).map((p, i) => <p key={i}>{p || <br />}</p>)}
+    </div>
+  );
+}
+
+function NoteDrafts({ view }: { view: NoteView }) {
+  const {
+    req,
+    id,
+    detail,
+    state,
+    canEdit,
+    edit,
+    changed,
+    savedAsNew,
+    onStateChange,
+  } = view;
+  if (!detail) return null;
+  const { pending_edit: pending, edit_draft: draft, deleted } = detail;
+  return (
+    <>
+      {draft &&
+        (deleted ? (
           <DeletedDraftPanel
             req={req}
             id={id}
             draft={draft}
-            onDiscarded={() => {
-              (onDraftChange ?? onStateChange)?.();
-              retry((v) => v + 1);
-            }}
-            onSavedAsNew={(newID) => handleSavedAsNew(newID, !!pe)}
+            onDiscarded={() => changed(true)}
+            onSavedAsNew={(newID) => savedAsNew(newID, !!pending)}
           />
-        )}
-      </article>
-    );
-  }
-
-  const projects = col?.projects?.filter((p) => p.name && active(p.decision));
-  const tags = col?.tags?.filter((t) => t.path && active(t.decision));
-  const { url, body } = detailText(d);
-  const canOpenEditor =
-    editable &&
-    !item &&
-    !!col &&
-    (!!d.has_full_detail || !!draft) &&
-    (!pe || (pe.state === 'pending' && !pe.ever_sent));
-
-  return (
-    <article className="detail">
-      <small>
-        {item ? phase[item.state] : d.offline ? '离线缓存' : '已同步'}
-      </small>
-      <h2>
-        {col?.display_title ||
-          item?.manual_title ||
-          item?.raw_text.split('\n')[0] ||
-          '图片收藏'}
-      </h2>
-      {editable && !item && col && !d.has_full_detail && !pe && !draft && (
-        <Notice text="离线缓存仅含摘要，联网打开完整详情后才可编辑（不能使用摘要替代全文）。">
-          <button type="button" onClick={() => retry((v) => v + 1)}>
-            重新加载
-          </button>
-        </Notice>
+        ) : (
+          <CollapsedDraftBanner
+            req={req}
+            id={id}
+            draft={draft}
+            onResumeEdit={edit}
+            onDiscarded={() => changed(true)}
+          />
+        ))}
+      {pending && (
+        <EditStatusPanel
+          req={req}
+          id={id}
+          edit={pending}
+          state={state}
+          deleted={!!deleted}
+          canEditInline={!!canEdit}
+          onStartEdit={edit}
+          onResolved={() => changed()}
+          onStateChange={onStateChange}
+          onSavedAsNew={(newID) => savedAsNew(newID, !!draft)}
+        />
       )}
+    </>
+  );
+}
+
+function NoteTitle({ title }: { title: string }) {
+  const heading = useRef<HTMLHeadingElement>(null);
+  const [expanded, setExpanded] = useState(false);
+  const [long, setLong] = useState(false);
+  useLayoutEffect(() => {
+    const el = heading.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const measure = () =>
+      setLong(
+        el.scrollHeight > parseFloat(getComputedStyle(el).lineHeight) * 3 + 1,
+      );
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    measure();
+    return () => observer.disconnect();
+  }, [title]);
+  return (
+    <>
+      <h2 ref={heading} className={expanded ? '' : 'clamped-title'}>
+        {title}
+      </h2>
+      {long && (
+        <button
+          type="button"
+          className="title-toggle"
+          aria-expanded={expanded}
+          onClick={() => setExpanded(!expanded)}
+        >
+          {expanded ? '收起标题' : '展开完整标题'}
+        </button>
+      )}
+    </>
+  );
+}
+
+export function NoteDetail({
+  view,
+  compact,
+  children,
+  onProject,
+  onTag,
+}: NoteNavigation & {
+  view: NoteView;
+  compact?: boolean;
+  children?: ReactNode;
+}) {
+  const {
+    req,
+    id,
+    detail,
+    error,
+    refresh,
+    editable,
+    body,
+    url,
+    editing,
+    canEdit,
+    edit,
+    changed,
+    actionError,
+    setActionError,
+    openWeb,
+    onDraftChange,
+    onStateChange,
+  } = view;
+  const retry = error && (
+    <Notice text={error}>
+      <button type="button" onClick={refresh}>
+        重试
+      </button>
+    </Notice>
+  );
+  if (!detail)
+    return (
+      <div className="detail-loading">
+        {retry || <p role="status">正在读取…</p>}
+      </div>
+    );
+
+  const {
+    item,
+    collection: col,
+    pending_edit: pending,
+    edit_draft: draft,
+  } = detail;
+  const deleted = detail.deleted && !col;
+  const title =
+    deleted && (pending || draft)
+      ? pending
+        ? pendingEditTitle(pending)
+        : editDraftTitle(draft!)
+      : col?.display_title ||
+        item?.manual_title ||
+        item?.raw_text?.split('\n')[0] ||
+        (deleted ? '云端已删除' : '图片收藏');
+  const attachments = col?.attachments ?? item?.attachments;
+  const intent = item?.intent || col?.intent;
+  return (
+    <article className={compact ? 'detail detail-compact' : 'detail'}>
+      {compact && <small>{noteStatus(view)}</small>}
+      {!editing && (
+        <>
+          {compact ? <h2>{title}</h2> : <NoteTitle title={title} />}
+          <NoteMeta detail={detail} onProject={onProject} onTag={onTag} />
+        </>
+      )}
+      {retry}
+      {children}
+      {editable &&
+        !item &&
+        col &&
+        !detail.has_full_detail &&
+        !pending &&
+        !draft && (
+          <Notice text="离线缓存仅含摘要，联网打开完整详情后才可编辑（不能使用摘要替代全文）。">
+            <button type="button" onClick={refresh}>
+              重新加载
+            </button>
+          </Notice>
+        )}
       {editing && col ? (
         <NoteEditor
           req={req}
           id={id}
           collection={col}
-          pendingEdit={pe}
+          pendingEdit={pending}
           editDraft={draft}
-          plainEditable={draft ? draft.base_plain_editable : !!d.plain_editable}
-          onCancel={() => {
-            autoOpenedDraftRef.current = id;
-            setEditing(false);
-            (onDraftChange ?? onStateChange)?.();
-            retry((v) => v + 1);
-          }}
-          onDiscardDraft={() => {
-            setEditing(false);
-            (onDraftChange ?? onStateChange)?.();
-            retry((v) => v + 1);
-          }}
-          onDraftChanged={() => {
-            (onDraftChange ?? onStateChange)?.();
-          }}
-          onSaved={() => {
-            setEditing(false);
-            onStateChange?.();
-            retry((v) => v + 1);
-          }}
+          plainEditable={
+            draft ? draft.base_plain_editable : !!detail.plain_editable
+          }
+          onCancel={() => changed(true)}
+          onDiscardDraft={() => changed(true)}
+          onDraftChanged={onDraftChange ?? onStateChange}
+          onSaved={() => changed()}
         />
       ) : (
-        <>
-          {draft && (
-            <CollapsedDraftBanner
-              req={req}
-              id={id}
-              draft={draft}
-              onResumeEdit={() => setEditing(true)}
-              onDiscarded={() => {
-                (onDraftChange ?? onStateChange)?.();
-                retry((v) => v + 1);
-              }}
-            />
-          )}
-          {pe && (
-            <EditStatusPanel
-              req={req}
-              id={id}
-              edit={pe}
-              state={state}
-              deleted={!!d.deleted}
-              canEditInline={canOpenEditor}
-              onStartEdit={() => setEditing(true)}
-              onResolved={() => {
-                onStateChange?.();
-                retry((v) => v + 1);
-              }}
-              onStateChange={onStateChange}
-              onSavedAsNew={(newID) => handleSavedAsNew(newID, !!draft)}
-            />
-          )}
-          <p className="multiline">{body}</p>
-        </>
+        <NoteDrafts view={view} />
       )}
-      {url && <p className="linktext">{url}</p>}
-      {(col?.attachments || item?.attachments)?.map((f) => (
-        <ImageView
-          key={f.id}
-          req={req}
-          id={f.id}
-          owner={item?.id}
-          name={f.filename}
+      {!!attachments?.length && (
+        <div className="note-photos">
+          {attachments.map((file) => (
+            <ImageView
+              key={file.id}
+              req={req}
+              id={file.id}
+              owner={item?.id}
+              name={file.filename}
+            />
+          ))}
+        </div>
+      )}
+      {!editing && body && (
+        <NoteText
+          body={body}
+          document={detail.plain_editable ? undefined : col?.document?.content}
         />
-      ))}
-      {(item?.intent || col?.intent) && (
-        <p>用途 · {item?.intent || col?.intent}</p>
       )}
-      {!!projects?.length && (
-        <p className="detail-memberships">
-          项目 · {projects.map((p) => p.name).join('、')}
-        </p>
+      {!editing && !body && !detail.has_full_detail && col?.excerpt && (
+        <p className="multiline">{col.excerpt}</p>
       )}
-      {!!tags?.length && (
-        <p className="detail-memberships">
-          标签 · {tags.map((t) => '#' + t.path).join('、')}
-        </p>
+      {url &&
+        (compact ? (
+          <p className="linktext">{url}</p>
+        ) : (
+          <CopyAction
+            req={req}
+            link
+            style="url"
+            text={url}
+            onError={setActionError}
+          />
+        ))}
+      {intent && !editing && (
+        <div className="note-intent" aria-label="用途">
+          <Bookmark aria-hidden="true" />
+          <span>{intent}</span>
+        </div>
       )}
       {col?.organization?.summary && (
-        <p>整理摘要 · {col.organization.summary}</p>
+        <section className="note-extras">
+          <h3>整理摘要</h3>
+          <p>{col.organization.summary}</p>
+        </section>
       )}
-      {col?.image_notes?.map((n, i) => <p key={i}>{n.text}</p>)}
+      {!!col?.image_notes?.length && (
+        <section className="note-extras">
+          <h3>图片说明</h3>
+          {col.image_notes.map((n, i) => (
+            <p key={i}>{n.text}</p>
+          ))}
+        </section>
+      )}
       {item && <Notice text={item.last_error_message} />}
-      <Notice text={actionError} />
-      {!editing && (
+      {compact && <Notice text={actionError} />}
+      {compact && !editing && !deleted && (
         <div className="detail-actions">
-          {canOpenEditor && (
-            <button type="button" onClick={() => setEditing(true)}>
-              <Pencil />
-              编辑
+          {canEdit && (
+            <button type="button" onClick={edit}>
+              <Pencil /> 编辑
             </button>
           )}
           {body && (
@@ -599,19 +1005,21 @@ export function Preview({
             <CopyAction req={req} link text={url} onError={setActionError} />
           )}
           {col && (
-            <button
-              onClick={() =>
-                req('window/web?id=' + id, 'POST').catch((e) =>
-                  setActionError(message(e)),
-                )
-              }
-            >
-              <BookOpen />
-              在网页版打开 ↗
+            <button type="button" onClick={openWeb}>
+              <BookOpen /> 在网页版打开 ↗
             </button>
           )}
         </div>
       )}
     </article>
   );
+}
+
+function QuickPreview(props: PreviewProps) {
+  const view = useNote(props);
+  return <NoteDetail view={view} compact />;
+}
+
+export function Preview(props: PreviewProps) {
+  return <QuickPreview key={props.id} {...props} />;
 }
