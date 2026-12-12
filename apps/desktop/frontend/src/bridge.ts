@@ -84,6 +84,8 @@ export type Hit = {
 };
 export type Summary = {
   primary_type?: string;
+  content_types?: string[];
+  attachment_count?: number;
   id: string;
   display_title: string;
   excerpt?: string;
@@ -160,7 +162,13 @@ export type Detail = {
   plain_editable?: boolean;
   deleted?: boolean;
 };
-type DocNode = { type: string; text?: string; content?: DocNode[] };
+export type DocNode = {
+  type: string;
+  text?: string;
+  attrs?: { level?: number; start?: number };
+  marks?: { type: string; attrs?: { href?: string } }[];
+  content?: DocNode[];
+};
 export function plain(n?: DocNode): string {
   if (!n) return '';
   if (n.type === 'hardBreak') return '\n';
@@ -194,7 +202,9 @@ export function pendingEditTitle(edit: PendingEdit): string {
   if (edit.base_manual_title.trim()) {
     return edit.base_manual_title.trim();
   }
-  const text = (edit.has_document ? edit.plain_text : edit.base_plain_text).trim();
+  const text = (
+    edit.has_document ? edit.plain_text : edit.base_plain_text
+  ).trim();
   if (text) return text.split('\n')[0];
   return '待同步改稿';
 }
@@ -265,6 +275,17 @@ export function registerDraftFlushHandler(fn: DraftFlushHandler): () => void {
   };
 }
 
+// Navigation and native close share the same persistence barrier. An ordinary
+// navigation without an editor must preserve the initiating event's focus.
+export function flushLocalDrafts(): true | Promise<boolean> {
+  if (!draftFlushHandlers.size) return true;
+  return Promise.allSettled(
+    [...draftFlushHandlers].map(async (flush) => flush()),
+  ).then((results) =>
+    results.every((r) => r.status === 'fulfilled' && r.value === true),
+  );
+}
+
 export function ensureDraftFlushListener() {
   if (draftFlushListenerBound || typeof window === 'undefined') return;
   draftFlushListenerBound = true;
@@ -272,17 +293,17 @@ export function ensureDraftFlushListener() {
     const token =
       (event as CustomEvent<{ token?: string }>).detail?.token ?? '';
     if (!token) return;
-    const results = await Promise.allSettled(
-      [...draftFlushHandlers].map(async (flush) => flush()),
-    );
-    const saved = results.every((r) => r.status === 'fulfilled' && r.value === true);
+    const saved = await flushLocalDrafts();
     const action = saved ? 'flush-done' : 'flush-failed';
     try {
-      await fetch('/local/window/' + action + '?token=' + encodeURIComponent(token), {
-        method: 'POST',
-        keepalive: true,
-        headers: { 'X-Spark-Desktop': '1' },
-      });
+      await fetch(
+        '/local/window/' + action + '?token=' + encodeURIComponent(token),
+        {
+          method: 'POST',
+          keepalive: true,
+          headers: { 'X-Spark-Desktop': '1' },
+        },
+      );
     } catch {
       // Without a receipt the native window stays open for recovery.
     }

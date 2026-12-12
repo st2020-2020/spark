@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 93" fill="none">
+  <defs>
+    <ellipse id="petal" ry="9" rx="4.3" cy="-11" fill="#fffefa" stroke="#ddcdb2" stroke-width=".55"/>
+    <g id="flower">
+      <use href="#petal" transform="rotate(9)"/>
+      <use href="#petal" transform="rotate(54)"/>
+      <use href="#petal" transform="rotate(99)"/>
+      <use href="#petal" transform="rotate(144)"/>
+      <use href="#petal" transform="rotate(189)"/>
+      <use href="#petal" transform="rotate(234)"/>
+      <use href="#petal" transform="rotate(279)"/>
+      <use href="#petal" transform="rotate(324)"/>
+
+      <circle r="6" fill="#f0b53e"/>
+      <circle r="3" cx="-1" cy="-1" fill="#ffc64b"/>
+    </g>
+  </defs>
+  <g stroke="#748a54" stroke-width="2" stroke-linecap="round">
+    <path d="M30 93Q48 53 49 22M34 85Q56 59 72 54"/>
+    <path d="M41 68Q20 60 24 44Q44 54 41 68M49 66Q47 42 62 38Q60 54 49 66M37 83Q65 67 71 75Q55 84 37 83" fill="#91ad64"/>
+  </g>
+  <use href="#flower" transform="translate(49 23)"/>
+  <use href="#flower" transform="translate(74 53) scale(.8)"/>
+  <use href="#flower" transform="translate(19 41) scale(.55)"/>
+</svg>

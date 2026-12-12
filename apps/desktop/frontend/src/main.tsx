@@ -1,11 +1,15 @@
 import { useEffect, useMemo, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { bridge, message, type State } from './bridge';
-import { Notice, Login } from './shared';
+import { Notice } from './shared';
+import { Login } from './Login';
 import { Capture } from './Panel';
 import { Book } from './Book';
 import '../../../web/src/styles/tokens.css';
 import './desktop.css';
+import './journal.css';
+import './capture.css';
+import './reading.css';
 
 const book = new URLSearchParams(location.search).get('mode') === 'main';
 document.documentElement.dataset.window = book ? 'main' : 'panel';

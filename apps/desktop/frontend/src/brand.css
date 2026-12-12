@@ -1,0 +1,73 @@
+span.brand {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  vertical-align: middle;
+  user-select: none;
+}
+.brand-bird {
+  width: 55px;
+  aspect-ratio: 11 / 9;
+  background: url('./brand/Bird.svg') center / contain no-repeat;
+  transform-origin: 48% 84%;
+}
+:where(.brand-compact) .brand-bird {
+  width: 47px;
+}
+.brand-word {
+  --wordmark: url('./brand/Wordmark.svg') center / contain no-repeat;
+  width: 90px;
+  margin-top: 5px;
+  aspect-ratio: 1 / 0.382;
+  background: #183a30;
+  -webkit-mask: var(--wordmark);
+  mask: var(--wordmark);
+}
+[data-mode='dark'] .brand-word {
+  background: #fff9e8;
+}
+[data-mode='dark'] .brand-bird {
+  filter: brightness(1.2) drop-shadow(0 0 0.8px #fff9e8);
+}
+.brand-stroke {
+  position: absolute;
+  right: 1px;
+  bottom: -5px;
+  width: 61%;
+  height: 8px;
+  opacity: 0;
+  pointer-events: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .brand.is-saved .brand-bird {
+    animation: brand-nod 470ms ease-out;
+  }
+  .brand.is-saved .brand-stroke {
+    stroke-dasharray: 100;
+    animation: brand-sign 1.3s ease-out;
+  }
+}
+@keyframes brand-nod {
+  40% {
+    transform: rotate(9deg) translate(1px, 2px);
+  }
+  73% {
+    transform: rotate(-3deg);
+  }
+}
+@keyframes brand-sign {
+  0%,
+  14% {
+    stroke-dashoffset: 100;
+  }
+  14%,
+  51%,
+  80% {
+    opacity: 1;
+  }
+  51%,
+  100% {
+    stroke-dashoffset: 0;
+  }
+}

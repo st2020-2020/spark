@@ -356,7 +356,9 @@ it('手帐搜索分层退出，重选当前侧栏也能从搜索或详情返回'
   fireEvent.click(await screen.findByRole('button', { name: /步道/ }));
   await screen.findByRole('heading', { name: '步道' });
   fireEvent.click(inbox);
-  expect(input.value).toBe('');
+  expect(
+    (screen.getByRole('textbox', { name: '搜索手帐' }) as HTMLInputElement).value,
+  ).toBe('');
   expect(screen.getByRole('heading', { name: '收件箱' })).toBeTruthy();
 });
 
@@ -741,10 +743,10 @@ it('收藏卡片按项目、标签、域名顺序显示上限与额外数量', a
   ).toBeTruthy();
   fireEvent.click(card);
   const preview = within(await screen.findByRole('article'));
-  expect(preview.getByText('项目 · 项目0、项目1、项目2、项目3')).toBeTruthy();
-  expect(
-    preview.getByText('标签 · #标签0、#标签1、#标签2、#标签3、#标签4、#标签5'),
-  ).toBeTruthy();
+  for (const project of item.projects)
+    expect(preview.getByRole('button', { name: project.name })).toBeTruthy();
+  for (const tag of item.tags)
+    expect(preview.getByRole('button', { name: '# ' + tag.path })).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: '快搜 ⌘K' }));
   expect(document.activeElement).toBe(
     screen.getByRole('textbox', { name: '搜索手帐' }),
