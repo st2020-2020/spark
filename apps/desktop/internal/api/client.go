@@ -276,16 +276,26 @@ func (c *Client) UpdateCollectionRaw(ctx context.Context, session auth.StoredSes
 	return out, replayed, err
 }
 
-func (c *Client) ListCollections(ctx context.Context, session auth.StoredSession, scope string, projectID string, tagID string, cursor string, limit int) (CollectionPage, error) {
+// CollectionFilter describes the same selection for the local cache and the server.
+type CollectionFilter struct {
+	ProjectID string
+	TagID     string
+	Type      string
+}
+
+func (c *Client) ListCollections(ctx context.Context, session auth.StoredSession, scope string, filter CollectionFilter, cursor string, limit int) (CollectionPage, error) {
 	q := url.Values{}
 	if scope != "" {
 		q.Set("scope", scope)
 	}
-	if projectID != "" {
-		q.Set("project_id", projectID)
+	if filter.ProjectID != "" {
+		q.Set("project_id", filter.ProjectID)
 	}
-	if tagID != "" {
-		q.Set("tag_id", tagID)
+	if filter.TagID != "" {
+		q.Set("tag_id", filter.TagID)
+	}
+	if filter.Type != "" {
+		q.Set("type", filter.Type)
 	}
 	if cursor != "" {
 		q.Set("cursor", cursor)

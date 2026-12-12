@@ -18,7 +18,7 @@ type scriptedSyncBackend struct {
 	BackendClient
 	mu             sync.Mutex
 	onSyncChanges  func(ctx context.Context, session auth.StoredSession, cursor string, limit int) (api.SyncChangesPage, error)
-	onList         func(ctx context.Context, session auth.StoredSession, scope, projectID, tagID, cursor string, limit int) (api.CollectionPage, error)
+	onList         func(ctx context.Context, session auth.StoredSession, scope string, filter api.CollectionFilter, cursor string, limit int) (api.CollectionPage, error)
 	syncCalls      int
 	listCalls      int
 	seenSyncCursor []string
@@ -36,7 +36,7 @@ func (b *scriptedSyncBackend) GetSyncChanges(ctx context.Context, session auth.S
 	return fn(ctx, session, cursor, limit)
 }
 
-func (b *scriptedSyncBackend) ListCollections(ctx context.Context, session auth.StoredSession, scope, projectID, tagID, cursor string, limit int) (api.CollectionPage, error) {
+func (b *scriptedSyncBackend) ListCollections(ctx context.Context, session auth.StoredSession, scope string, filter api.CollectionFilter, cursor string, limit int) (api.CollectionPage, error) {
 	b.mu.Lock()
 	b.listCalls++
 	fn := b.onList
@@ -44,7 +44,7 @@ func (b *scriptedSyncBackend) ListCollections(ctx context.Context, session auth.
 	if fn == nil {
 		return api.CollectionPage{}, nil
 	}
-	return fn(ctx, session, scope, projectID, tagID, cursor, limit)
+	return fn(ctx, session, scope, filter, cursor, limit)
 }
 
 func (b *scriptedSyncBackend) ListProjects(context.Context, auth.StoredSession, string, string, string, int) (api.ProjectPage, error) {
@@ -105,7 +105,7 @@ func TestIncrementalSyncLifecycleEmptyPagesAndResumeAfterInterrupt(t *testing.T)
 	}
 
 	backend := &scriptedSyncBackend{
-		onList: func(_ context.Context, _ auth.StoredSession, _ string, _ string, _ string, cursor string, _ int) (api.CollectionPage, error) {
+		onList: func(_ context.Context, _ auth.StoredSession, _ string, _ api.CollectionFilter, cursor string, _ int) (api.CollectionPage, error) {
 			if cursor == "" {
 				return api.CollectionPage{Items: page1, NextCursor: "list-p2"}, nil
 			}
@@ -304,7 +304,7 @@ func TestRebuild410BackupRollbackAndFailurePreservesOldCacheAndOutbox(t *testing
 			}
 			return api.SyncChangesPage{Cursor: cursor}, nil
 		},
-		onList: func(_ context.Context, _ auth.StoredSession, _, _, _, _ string, _ int) (api.CollectionPage, error) {
+		onList: func(_ context.Context, _ auth.StoredSession, _ string, _ api.CollectionFilter, _ string, _ int) (api.CollectionPage, error) {
 			if failRebuildList {
 				failRebuildList = false
 				return api.CollectionPage{}, errors.New("temporary list error during rebuild")
@@ -398,7 +398,7 @@ func TestRebuildConcurrentForegroundWriteAndDeleteNeverClobberedOrResurrected(t 
 			}
 			return api.SyncChangesPage{Cursor: cursor + "-done", HasMore: false}, nil
 		},
-		onList: func(_ context.Context, _ auth.StoredSession, _, _, _, _ string, _ int) (api.CollectionPage, error) {
+		onList: func(_ context.Context, _ auth.StoredSession, _ string, _ api.CollectionFilter, _ string, _ int) (api.CollectionPage, error) {
 			if attempt == 1 {
 				// Stale snapshot before foreground write/delete.
 				return api.CollectionPage{
@@ -454,7 +454,7 @@ func TestLegacyServer404FallsBackToLatest50(t *testing.T) {
 		onSyncChanges: func(context.Context, auth.StoredSession, string, int) (api.SyncChangesPage, error) {
 			return api.SyncChangesPage{}, &api.APIError{Status: http.StatusNotFound, Code: "not_found"}
 		},
-		onList: func(_ context.Context, _ auth.StoredSession, _, _, _, _ string, limit int) (api.CollectionPage, error) {
+		onList: func(_ context.Context, _ auth.StoredSession, _ string, _ api.CollectionFilter, _ string, limit int) (api.CollectionPage, error) {
 			if limit != 50 {
 				t.Fatalf("expected legacy fallback limit=50, got %d", limit)
 			}
@@ -526,7 +526,7 @@ func TestSync401PausesAccountAOnlyAndSessionSwapCancelsStaleWrite(t *testing.T) 
 			}
 			return api.SyncChangesPage{Cursor: "wm-swap-done"}, nil
 		},
-		onList: func(context.Context, auth.StoredSession, string, string, string, string, int) (api.CollectionPage, error) {
+		onList: func(context.Context, auth.StoredSession, string, api.CollectionFilter, string, int) (api.CollectionPage, error) {
 			// Swap session to Account B mid-flight!
 			_ = creds.Save(auth.StoredSession{Token: "tok-B", AccountID: "acc-B", Origin: origin, ExpiresAt: now.Add(time.Hour)})
 			return api.CollectionPage{

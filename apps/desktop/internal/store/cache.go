@@ -1065,12 +1065,27 @@ func (s *Store) upsertCachedCollectionDetailLocked(origin, accountID string, c a
 }
 
 func (s *Store) ListCachedCollections(accountID string, projectID string, limit int) ([]api.CollectionSummary, error) {
-	return s.ListCachedCollectionsFiltered(accountID, projectID, "", limit)
+	return s.ListCachedCollectionsFiltered(accountID, api.CollectionFilter{ProjectID: projectID}, limit)
 }
 
-// ListCachedCollectionsFiltered lists cached active collections filtered by optional projectID and tagID,
-// hydrating project and tag names from the latest local catalog when available.
-func (s *Store) ListCachedCollectionsFiltered(accountID, projectID, tagID string, limit int) ([]api.CollectionSummary, error) {
+// Legacy summaries can predate content_types. Normalize those locally so a
+// note with both prose and a photo can match either filter before pagination.
+func matchesContentType(item api.CollectionSummary, kind string) bool {
+	if kind == "" || slices.Contains(item.ContentTypes, kind) || item.PrimaryType == kind {
+		return true
+	}
+	switch kind {
+	case "image":
+		return item.AttachmentCount > 0 || item.CoverAttachmentID != ""
+	case "url":
+		return item.OriginalURL != ""
+	case "text":
+		return strings.TrimSpace(item.PlainText) != ""
+	}
+	return false
+}
+
+func (s *Store) ListCachedCollectionsFiltered(accountID string, filter api.CollectionFilter, limit int) ([]api.CollectionSummary, error) {
 	if accountID == "" {
 		return []api.CollectionSummary{}, nil
 	}
@@ -1098,10 +1113,13 @@ func (s *Store) ListCachedCollectionsFiltered(accountID, projectID, tagID string
 		if json.Unmarshal([]byte(raw), &item) != nil {
 			continue
 		}
-		if projectID != "" && !hasActiveProject(item.Projects, projectID) {
+		if !matchesContentType(item, filter.Type) {
 			continue
 		}
-		if tagID != "" && !hasActiveTag(item.Tags, tagID) {
+		if filter.ProjectID != "" && !hasActiveProject(item.Projects, filter.ProjectID) {
+			continue
+		}
+		if filter.TagID != "" && !hasActiveTag(item.Tags, filter.TagID) {
 			continue
 		}
 		hydrateSummaryCatalogNames(&item, projectNames, tagNames)

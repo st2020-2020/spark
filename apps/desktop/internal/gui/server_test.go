@@ -552,3 +552,90 @@ func TestRemoteDetailDeletedAtV3ArbitratesBothArrivalOrdersAcrossReopen(t *testi
 		}
 	})
 }
+
+// Opening a photo must not disclose a signed URL to WebKit or send Spark
+// credentials to the object store. Browsing the list still uses thumbnails.
+func TestImageOriginalOnlyOnRequest(t *testing.T) {
+	id := uuid.NewString()
+	var downloads atomic.Int32
+	const photo = "\x89PNG\r\n\x1a\nsynthetic"
+	objects := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "" || r.Header.Get("Cookie") != "" {
+			t.Error("credentials leaked to object storage")
+		}
+		if downloads.Add(1) == 1 {
+			_, _ = io.WriteString(w, photo)
+			return
+		}
+		_, _ = io.WriteString(w, "<html>not an image</html>")
+	}))
+	defer objects.Close()
+	service := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer device" {
+			t.Error("missing desktop authorization")
+		}
+		switch r.URL.Path {
+		case "/api/v1/attachments/" + id + "/thumbnail":
+			w.Header().Set("Content-Type", "image/jpeg")
+			_, _ = io.WriteString(w, "small")
+		case "/api/v1/attachments/" + id + "/download":
+			_ = json.NewEncoder(w).Encode(api.DownloadGrant{URL: objects.URL + "/objects/photo", ExpiresAt: time.Now().Add(time.Minute)})
+		default:
+			t.Errorf("unexpected request %s", r.URL.Path)
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer service.Close()
+	host, owner := testHost(t, service.URL)
+	h := host.Handler()
+	path := "image/" + id
+	if res := localRequest(h, owner, "GET", path, nil); res.Code != 200 || downloads.Load() != 0 {
+		t.Fatal("list requested an original", res.Code)
+	}
+	path += "?original=1"
+	if res := localRequest(h, "another", "GET", path, nil); res.Code == 200 || downloads.Load() != 0 {
+		t.Fatal("account change allowed download", res.Code)
+	}
+	res := localRequest(h, owner, "GET", path, nil)
+	var got struct {
+		Mime string
+		Data []byte
+	}
+	if res.Code != 200 || json.Unmarshal(res.Body.Bytes(), &got) != nil || got.Mime != "image/png" ||
+		string(got.Data) != photo || strings.Contains(res.Body.String(), objects.URL) {
+		t.Fatal("expected validated original bytes", res.Code)
+	}
+	if res = localRequest(h, owner, "GET", path, nil); res.Code == 200 {
+		t.Fatal("invalid bytes accepted")
+	}
+}
+
+func TestCollectionTypeFilterIncludesMixedNotesAndSurvivesPaging(t *testing.T) {
+	photo := api.CollectionSummary{ID: uuid.NewString(), DisplayTitle: "图文", ContentTypes: []string{"text", "image"}, PrimaryType: "text"}
+	service := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		if q.Get("scope") != "active" || q.Get("type") != "image" || q.Get("cursor") != "next+" || q.Get("tag_id") != "tag" {
+			t.Error("page dropped collection filters")
+		}
+		_ = json.NewEncoder(w).Encode(api.CollectionPage{Items: []api.CollectionSummary{photo}})
+	}))
+	defer service.Close()
+	host, owner := testHost(t, service.URL)
+	read := host.Store.BeginCollectionRead(owner)
+	defer read.Close()
+	if _, err := read.ApplyPage([]api.CollectionSummary{photo, {ID: uuid.NewString(), PrimaryType: "text", PlainText: "文字"}}); err != nil {
+		t.Fatal(err)
+	}
+	h := host.Handler()
+	res := localRequest(h, owner, "GET", "collections?type=image", nil)
+	var local []api.CollectionSummary
+	if err := json.Unmarshal(res.Body.Bytes(), &local); err != nil || len(local) != 1 || local[0].ID != photo.ID {
+		t.Error("unexpected image matches from local cache", len(local), err)
+	}
+	if res = localRequest(h, owner, "GET", "collections/page?type=image&tag_id=tag&cursor=next%2B", nil); res.Code != 200 {
+		t.Error("page", res.Code)
+	}
+	if res = localRequest(h, owner, "GET", "collections?type=unknown", nil); res.Code != 400 {
+		t.Error("unexpected filter accepted", res.Code)
+	}
+}
