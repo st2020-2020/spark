@@ -150,7 +150,7 @@ func run() error {
 			})
 		}()
 	}
-	app = application.New(application.Options{Name: "Spark", Description: "灵光手帐", LogLevel: slog.LevelWarn,
+	app = application.New(application.Options{Name: "Spark", Description: "随手记与手帐", LogLevel: slog.LevelWarn,
 		ShouldQuit: func() bool {
 			if book == nil || quitFlushDone {
 				return true
@@ -226,8 +226,15 @@ func run() error {
 		engine.RequestCatalog()
 		if book == nil {
 			path := "/?mode=main&id=" + url.QueryEscape(id)
-			// CSS marks the two title-bar drag regions and excludes their controls.
-			book = app.Window.NewWithOptions(application.WebviewWindowOptions{Name: "灵光手帐", Title: "Spark · 灵光手帐", URL: path, Width: 1080, Height: 740, MinWidth: 720, MinHeight: 500, Mac: application.MacWindow{TitleBar: application.MacTitleBarHiddenInset, CollectionBehavior: application.MacWindowCollectionBehaviorMoveToActiveSpace | application.MacWindowCollectionBehaviorFullScreenPrimary}})
+			// Only the screen manager normalises GetScreen's Retina pixel bounds to points.
+			var screen *application.Screen
+			if from, err := panel.GetScreen(); err == nil && from != nil {
+				screen = app.Screen.GetByID(from.ID)
+			}
+			if screen == nil {
+				screen = app.Screen.GetPrimary()
+			}
+			book = app.Window.NewWithOptions(bookWindowOptions(path, screen))
 			current := book
 			closingFullscreen := false
 			current.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {
@@ -267,7 +274,6 @@ func run() error {
 	}
 	tray := app.SystemTray.New()
 	tray.SetTemplateIcon(trayIcon)
-	tray.SetTooltip("Spark · 随手记")
 	toggle := func() {
 		application.InvokeAsync(func() {
 			if panel.IsVisible() {
@@ -295,7 +301,7 @@ func run() error {
 	})
 	menu := app.NewMenu()
 	menu.Add("随手记").OnClick(func(*application.Context) { application.InvokeAsync(show) })
-	menu.Add("打开灵光手帐").OnClick(func(*application.Context) { application.InvokeAsync(func() { openBook("") }) })
+	menu.Add("打开手帐").OnClick(func(*application.Context) { application.InvokeAsync(func() { openBook("") }) })
 	menu.AddSeparator()
 	menu.Add("退出 Spark").OnClick(func(*application.Context) { app.Quit() })
 	tray.SetMenu(menu)
@@ -347,6 +353,11 @@ func run() error {
 		})
 	}
 
+	refreshShortcutHint := func() {
+		capture := db.GetPref("capture_key", "Option+Space")
+		shot := db.GetPref("screenshot_key", "Option+Shift+4")
+		native.SetTrayShortcutWarning(!app.GlobalShortcut.IsRegistered(capture) || !app.GlobalShortcut.IsRegistered(shot))
+	}
 	var shortcutMu sync.Mutex
 	host.Rebind = func(kind, value string) error {
 		shortcutMu.Lock()
@@ -368,6 +379,7 @@ func run() error {
 			_ = app.GlobalShortcut.Unregister(value)
 			return err
 		}
+		refreshShortcutHint()
 		if app.GlobalShortcut.IsRegistered(old) {
 			return app.GlobalShortcut.Unregister(old)
 		}
@@ -481,13 +493,31 @@ func run() error {
 			fn  func()
 		}{{db.GetPref("capture_key", "Option+Space"), toggle}, {db.GetPref("screenshot_key", "Option+Shift+4"), screenshot}} {
 			if err := app.GlobalShortcut.Register(binding.key, binding.fn); err != nil {
-				tray.SetTooltip("快捷键已被占用，可点菜单栏瓶子打开随手记")
 				log.Print("无法注册桌面快捷键 ", binding.key)
 			}
 		}
+		refreshShortcutHint()
 	})
 	return app.Run()
 }
+
+func bookWindowOptions(path string, screen *application.Screen) application.WebviewWindowOptions {
+	opts := application.WebviewWindowOptions{
+		Name: "灵光手帐", Title: "Spark · 手帐", URL: path, Screen: screen,
+		Width: 1196, Height: 814, MinWidth: 720, MinHeight: 500,
+		Mac: application.MacWindow{
+			TitleBar:           application.MacTitleBarHiddenInset,
+			CollectionBehavior: application.MacWindowCollectionBehaviorMoveToActiveSpace | application.MacWindowCollectionBehaviorFullScreenPrimary,
+		},
+	}
+	if screen != nil && screen.WorkArea.Width > 0 && screen.WorkArea.Height > 0 {
+		const inset = 16
+		opts.Width = max(opts.MinWidth, min(opts.Width, screen.WorkArea.Width-2*inset))
+		opts.Height = max(opts.MinHeight, min(opts.Height, screen.WorkArea.Height-2*inset))
+	}
+	return opts
+}
+
 func signal(w *application.WebviewWindow, name string, data any) {
 	raw, err := json.Marshal(data)
 	if err == nil {

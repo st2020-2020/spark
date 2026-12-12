@@ -131,6 +131,17 @@ int sparkCopyText(const char *text, size_t length) {
 
 static __weak SparkTrayDropView *trayOverlay;
 static int trayIndicator;
+
+// Wails v3 ignores SetTooltip on macOS. Keep the button's accessible name
+// stable while its help text changes after a shortcut is rebound.
+void sparkTrayShortcutWarning(bool missing) {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        NSView *button = trayOverlay.superview;
+        button.toolTip = missing ? @"快捷键不可用，可点按菜单栏的衔笔雀打开随手记" : @"Spark · 随手记";
+        button.accessibilityHelp = button.toolTip;
+    });
+}
+
 void sparkTrayState(int state) {
     dispatch_async(dispatch_get_main_queue(), ^{
         trayIndicator = state;
@@ -229,6 +240,12 @@ void sparkAttachTrayDrop(void) {
         for (NSWindow *window in NSApp.windows) {
             NSStatusBarButton *button = statusButtonInView(window.contentView);
             if (!button || trayOverlay) continue;
+            // Wails stretches the 44 × 36 template to a square by default.
+            NSImage *icon = [button.image copy];
+            icon.size = NSMakeSize(22, 18);
+            icon.template = YES;
+            button.image = icon;
+            button.accessibilityLabel = @"Spark · 随手记";
             SparkTrayDropView *view = [[SparkTrayDropView alloc] initWithFrame:button.bounds];
             [button addSubview:view];
             trayOverlay = view;
