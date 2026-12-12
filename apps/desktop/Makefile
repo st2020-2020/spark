@@ -1,23 +1,35 @@
-.PHONY: frontend build test app-bundle
+.PHONY: frontend build test app-icon app-bundle
 export MACOSX_DEPLOYMENT_TARGET := 13.0
-export CGO_CFLAGS += -mmacosx-version-min=13.0
-export CGO_CXXFLAGS += -mmacosx-version-min=13.0
+mac_target := -mmacosx-version-min=$(MACOSX_DEPLOYMENT_TARGET)
+export CGO_CFLAGS += $(mac_target)
+export CGO_CXXFLAGS += $(mac_target)
 BUILD_DIR ?= build
 OUT := $(BUILD_DIR)/Spark.app
+ICONSET := $(BUILD_DIR)/Spark.iconset
 frontend:
 	cd frontend && npm ci --no-audit --no-fund && npm run build
 
 build: frontend
 	mkdir -p "$(BUILD_DIR)"
-	CGO_ENABLED=1 go build -ldflags="-extldflags=-mmacosx-version-min=13.0" -tags production -o "$(BUILD_DIR)/Spark" .
+	CGO_ENABLED=1 go build -ldflags="-extldflags=$(mac_target)" -tags production -o "$(BUILD_DIR)/Spark" .
 
 test: frontend
-	go test -race ./...
+	go test -race -ldflags="-extldflags=$(mac_target)" ./...
 
-app-bundle: build
-	mkdir -p $(OUT)/Contents/MacOS $(OUT)/Contents/Resources $(BUILD_DIR)/Spark.iconset
-	cp "$(BUILD_DIR)/Spark" $(OUT)/Contents/MacOS/Spark
-	cp packaging/Info.plist $(OUT)/Contents/Info.plist
-	for size in 16 32 128 256 512; do sips -z $$size $$size ../web/public/icon-512.png --out $(BUILD_DIR)/Spark.iconset/icon_$${size}x$${size}.png >/dev/null; done
-	iconutil -c icns $(BUILD_DIR)/Spark.iconset -o $(OUT)/Contents/Resources/Spark.icns
-	codesign --force --sign - $(OUT)
+app-icon:
+	mkdir -p "$(ICONSET)" "$(OUT)/Contents/Resources"
+	set -e; for size in 16 32 128 256 512; do \
+		icon=packaging/AppIcon.svg; \
+		if [ "$$size" -le 32 ]; then icon=packaging/SmallIcon.svg; fi; \
+		base="$(ICONSET)/icon_$${size}x$${size}"; \
+		sips -s format png -z $$size $$size "$$icon" --out "$$base.png" >/dev/null; \
+		double=$$((size * 2)); \
+		sips -s format png -z $$double $$double "$$icon" --out "$$base@2x.png" >/dev/null; \
+	done
+	iconutil -c icns "$(ICONSET)" -o "$(OUT)/Contents/Resources/Spark.icns"
+
+app-bundle: build app-icon
+	mkdir -p "$(OUT)/Contents/MacOS"
+	cp "$(BUILD_DIR)/Spark" "$(OUT)/Contents/MacOS/Spark"
+	cp packaging/Info.plist "$(OUT)/Contents/Info.plist"
+	codesign --force --sign - "$(OUT)"

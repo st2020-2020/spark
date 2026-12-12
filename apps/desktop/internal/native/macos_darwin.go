@@ -5,6 +5,7 @@ package native
 /*
 #cgo CFLAGS: -x objective-c -fobjc-arc
 #cgo LDFLAGS: -framework Cocoa -framework WebKit -framework CoreGraphics
+#include <stdbool.h>
 #include <stdlib.h>
 void sparkRememberFrontApp(void);
 void sparkRestoreFrontApp(void);
@@ -12,6 +13,7 @@ void sparkSetDockVisible(int);
 int sparkReadClipboard(int*,int*,char**,void**,size_t*);
 int sparkCopyText(const char*,size_t);
 void sparkAttachTrayDrop(void);
+void sparkTrayShortcutWarning(bool);
 void sparkTrayState(int);
 int sparkCopyImage(void *,size_t);
 int sparkRequestScreenAccess(void);
@@ -131,6 +133,10 @@ func SetTrayIndicator(pending, attention bool) {
 		state = 1
 	}
 	C.sparkTrayState(C.int(state))
+}
+
+func SetTrayShortcutWarning(missing bool) {
+	C.sparkTrayShortcutWarning(C.bool(missing))
 }
 
 func RememberFrontApp()   { C.sparkRememberFrontApp() }
