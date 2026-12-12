@@ -42,11 +42,14 @@
   justify-content: flex-end;
   align-items: center;
   flex: none;
-  height: 47px;
+  height: 52px;
   --wails-draggable: drag;
 }
 .sidebar-top .tool {
   color: var(--sp-muted);
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
 }
 .sidebar-top .tool svg {
   width: 18px;
@@ -205,16 +208,16 @@
   border-top: 1px solid var(--qy-line);
   padding-top: 14px;
 }
-.core-nav [aria-current],
+.rail :is(.core-nav, .sidebar-space, .sidebar-actions) > button[aria-current],
+.profile[aria-current],
 .space-projects .chosen,
 .space-tags .chosen,
-.space-projects .chosen:hover,
-.core-nav [aria-current]:hover {
+.space-projects .chosen:hover {
   color: var(--sp-accent-fg);
   background: var(--qy-active);
   font-weight: 600;
 }
-.core-nav [aria-current] svg {
+.rail [aria-current] svg {
   stroke-width: 2;
 }
 .core-nav small,
@@ -368,7 +371,7 @@
   position: absolute;
   left: 48px;
   right: 27px;
-  top: 35px;
+  top: 38px;
   padding: 0 4px;
   min-height: 22px;
   justify-content: flex-start;
@@ -390,6 +393,9 @@
 }
 .rail-sync:hover {
   color: var(--sp-accent-fg);
+}
+.profile:not([aria-current]):has(+ .rail-sync:hover) {
+  background: none;
 }
 .grip {
   --wails-draggable: no-drag;
@@ -436,33 +442,48 @@
   margin-left: var(--rail);
 }
 .book[data-folded='true'] .rail {
-  padding-inline: 10px;
+  /* Keep all shortcuts visible down to 500 pt without a height breakpoint. */
+  --rail-hit: clamp(34px, 6vh + 4px, 42px);
+  --rail-gap: clamp(3px, 2vh - 7px, 6px);
+  --rail-section: calc(2 * var(--rail-gap));
+  padding-inline: 18px;
 }
 .book[data-folded='true'] .sidebar-top {
-  padding-top: 37px;
-  height: 72px;
+  height: calc(72px + var(--rail-section));
+  align-items: flex-end;
   justify-content: center;
 }
 .book[data-folded='true'] .sidebar-scroll {
-  text-align: center;
+  padding-block: 3px var(--rail-section);
 }
 .book[data-folded='true'] .identity {
-  padding: 2px;
-  min-height: 54px;
-  margin: 1px 0 13px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 54px;
+  min-height: calc(var(--rail-hit) + 8px);
+  padding: 0;
+  margin: 0 auto var(--rail-section);
+}
+.book[data-folded='true'] .identity .brand-bird {
+  width: calc(var(--rail-hit) + 6px);
 }
 .book[data-folded='true'] :is(.sidebar-actions, .core-nav, .sidebar-space) {
-  gap: 6px;
+  gap: var(--rail-gap);
 }
 .book[data-folded='true'] .sidebar-actions {
-  padding-bottom: 11px;
+  padding-bottom: var(--rail-section);
+}
+.book[data-folded='true'] :is(.core-nav, .sidebar-space) {
+  padding-top: var(--rail-section);
+  border-top: 1px solid var(--qy-line);
 }
 .book[data-folded='true']
   :is(.sidebar-actions, .core-nav, .sidebar-space)
   > button {
   margin: 0 auto;
   width: 46px;
-  min-height: 42px;
+  min-height: var(--rail-hit);
   justify-content: center;
   position: relative;
   padding: 0;
@@ -486,25 +507,56 @@
 .book[data-folded='true'] .core-nav button:last-child small {
   clip-path: none;
   width: auto;
-  height: auto;
-  min-width: 15px;
-  padding: 0 2px;
+  height: 16px;
+  min-width: 16px;
+  padding: 0 4px;
   border-radius: 9px;
   font-size: 10px;
-  top: 1px;
-  right: 0;
+  line-height: 16px;
+  text-align: center;
+  top: -3px;
+  right: -8px;
   background: var(--sp-primary);
   color: var(--sp-on-primary);
+  box-shadow: 0 0 0 1.5px var(--sp-bg);
 }
 .book[data-folded='true'] .sidebar-space {
-  margin-top: 24px;
+  margin-top: var(--rail-section);
+}
+.book[data-folded='true'] .account {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: var(--rail-gap) 0 var(--rail-section);
+}
+.book[data-folded='true'] :is(.profile, .rail-sync) {
+  display: flex;
+  position: relative;
+  inset: auto;
+  align-items: center;
+  justify-content: center;
+  width: 46px;
+  min-height: var(--rail-hit);
+  padding: 0;
+  border-radius: 10px;
 }
 .book[data-folded='true'] .profile {
-  display: flex;
-  justify-content: center;
-  min-height: 54px;
+  min-height: calc(var(--rail-hit) + 2px);
 }
-.book[data-folded='true'] :is(.profile strong, .profile svg, .rail-sync) {
+.book[data-folded='true'] .avatar {
+  width: min(35px, var(--rail-hit) - 3px);
+  height: min(35px, var(--rail-hit) - 3px);
+}
+.book[data-folded='true'] .rail-sync svg:first-child {
+  width: 20px;
+  height: 20px;
+}
+.book[data-folded='true'] .rail-sync svg + svg {
+  position: absolute;
+  margin: 2px 0 0;
+}
+.book[data-folded='true'] :is(.profile strong, .profile svg, .rail-sync span) {
   display: none;
 }
 @media (max-height: 640px) {
@@ -1360,6 +1412,7 @@
 .book .reading-pane {
   flex: 1;
   width: auto;
+  isolation: isolate;
 }
 .reading-stack .hit {
   flex-wrap: wrap;

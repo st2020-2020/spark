@@ -59,7 +59,6 @@ export function SidebarGroup({
   const [pins, setPins] = useState(() => readPins(key));
   const listId = useId();
   const [highlight, setHighlight] = useState<string>();
-  const [expanded, expand] = useState(false);
   const [query, filter] = useState('');
   const [storageError, setStorageError] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -89,6 +88,11 @@ export function SidebarGroup({
   const picked =
     pins === null ? recommended : pins.flatMap((id) => byId.get(id) ?? []);
   const pickedIds = new Set(picked.map((c) => c.id));
+  // The group remounts when leaving the icon rail. Reveal an unpinned
+  // selection without changing which items the user pinned.
+  const [expanded, expand] = useState(
+    () => byId.has(selected) && !pickedIds.has(selected),
+  );
   const shown = expanded
     ? [...picked, ...catalog.filter((c) => !pickedIds.has(c.id))]
     : picked;

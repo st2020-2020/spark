@@ -56,6 +56,10 @@ const core = [
   ['outbox', Archive, '本机发件箱'],
 ] as const;
 
+// Inset macOS traffic lights span x=18…80. Center the rail on the
+// middle light (49 pt), with a separate 1 pt divider.
+const foldedRailWidth = 2 * 49 + 1;
+
 type Props = { state: State; req: Request; refresh: () => void };
 export function Book(props: Props) {
   const scope = sidebarScope(
@@ -155,7 +159,7 @@ function Journal({
   const narrow = viewport < 1000;
   const mini = reading ? !expanded : folded;
   const drawer = reading && expanded && narrow;
-  const rail = mini || drawer ? 78 : width;
+  const rail = mini || drawer ? foldedRailWidth : width;
   const stackMax = Math.min(435, Math.max(226, viewport - rail - 402));
   const stack = Math.min(stackWidth, stackMax);
   const title =
@@ -302,12 +306,14 @@ function Journal({
     revealGroup.current = null;
     const list = side.current?.querySelector('.space-' + kind);
     const target =
+      list?.querySelector<HTMLButtonElement>('button[aria-current]') ??
       list?.querySelector<HTMLButtonElement>('button') ??
       list?.parentElement?.querySelector<HTMLButtonElement>(
         '.space-heading button',
       );
     target?.focus({ preventScroll: true });
     list?.parentElement?.scrollIntoView({ block: 'nearest' });
+    target?.scrollIntoView({ block: 'nearest' });
   }, [mini]);
   useLayoutEffect(() => {
     if (drawer && !focused && !side.current?.contains(document.activeElement))
@@ -397,6 +403,14 @@ function Journal({
         }
         return;
       }
+      if (e.key === 'Escape' && drawer) {
+        e.preventDefault();
+        expand(false);
+        side.current
+          ?.querySelector<HTMLButtonElement>('.sidebar-top button')
+          ?.focus();
+        return;
+      }
       if (
         e.metaKey ||
         e.altKey ||
@@ -410,8 +424,7 @@ function Journal({
         e.preventDefault();
         showAbout(true);
       } else if (e.key === 'Escape') {
-        if (drawer) expand(false);
-        else if (focused) focus(false);
+        if (focused) focus(false);
         else if (detail) back();
         else if (query) clear();
         else return;
@@ -558,8 +571,33 @@ function Journal({
     </div>
   );
 
+  const syncControl = (
+    <button
+      className="rail-sync"
+      aria-label="立即同步"
+      aria-description={syncBusy ? '同步中' : label}
+      aria-busy={syncBusy}
+      disabled={syncBusy}
+      title={(syncBusy ? '同步中' : label) + ' · 立即同步'}
+      onClick={sync}
+    >
+      {syncBusy ? (
+        <RefreshCw className="spinning" />
+      ) : offline || expired ? (
+        <CloudOff />
+      ) : (
+        <>
+          <Cloud />
+          {!count && <Check />}
+        </>
+      )}
+      <span>{syncBusy ? '同步中' : label}</span>
+    </button>
+  );
   const settingsLabel =
     (state.session.account_label || 'Spark') + ' · 设备与外观';
+  const outboxLabel = count ? `本机发件箱 · ${count} 条待处理` : '本机发件箱';
+  const badgeLimit = mini ? 99 : 999;
   const dims = {
     '--rail': rail + 'px',
     '--stack': stack + 'px',
@@ -588,7 +626,12 @@ function Journal({
       )}
       <aside ref={side} className="rail" hidden={focused} data-drawer={drawer}>
         <div className="sidebar-top">
-          <Tool label={mini ? '展开侧栏' : '折叠侧栏'} onClick={toggleSidebar}>
+          <Tool
+            label={mini ? '展开侧栏' : '折叠侧栏'}
+            aria-expanded={!mini}
+            title={(mini ? '展开侧栏' : '折叠侧栏') + ' · ⌘\\'}
+            onClick={toggleSidebar}
+          >
             <PanelLeft />
           </Tool>
         </div>
@@ -624,6 +667,7 @@ function Journal({
                 className="rail-search"
                 title="搜索手帐 ⌘K"
                 aria-label="快搜 ⌘K"
+                aria-current={query ? 'page' : undefined}
                 onClick={search}
               >
                 <Search />
@@ -638,7 +682,8 @@ function Journal({
             {core.map(([value, Icon, name]) => (
               <button
                 key={value}
-                title={name}
+                title={value === 'outbox' ? outboxLabel : name}
+                aria-label={value === 'outbox' ? outboxLabel : undefined}
                 aria-current={tab === value && !query ? 'page' : undefined}
                 onClick={() => nav(value)}
               >
@@ -650,17 +695,29 @@ function Journal({
                     {cursor ? '+' : ''}
                   </small>
                 )}
-                {value === 'outbox' && count > 0 && <small>{count}</small>}
+                {value === 'outbox' && count > 0 && (
+                  <small aria-hidden="true">
+                    {count > badgeLimit ? `${badgeLimit}+` : count}
+                  </small>
+                )}
               </button>
             ))}
           </nav>
           <nav aria-label="我的空间" className="sidebar-space">
             {mini ? (
               <>
-                <Tool label="常用项目" onClick={() => reveal('projects')}>
+                <Tool
+                  label="常用项目"
+                  aria-current={pid && !query ? 'page' : undefined}
+                  onClick={() => reveal('projects')}
+                >
                   <Folders />
                 </Tool>
-                <Tool label="置顶标签" onClick={() => reveal('tags')}>
+                <Tool
+                  label="置顶标签"
+                  aria-current={tid && !query ? 'page' : undefined}
+                  onClick={() => reveal('tags')}
+                >
                   <Hash />
                 </Tool>
               </>
@@ -670,7 +727,7 @@ function Journal({
                   kind="projects"
                   scope={scope}
                   choices={projects}
-                  selected={pid}
+                  selected={query ? '' : pid}
                   customizing={pinDialog === 'projects'}
                   customize={(show) => setPinDialog(show ? 'projects' : null)}
                   onNavigate={(id) => nav('p:' + id)}
@@ -679,7 +736,7 @@ function Journal({
                   kind="tags"
                   scope={scope}
                   choices={tags}
-                  selected={tid}
+                  selected={query ? '' : tid}
                   customizing={pinDialog === 'tags'}
                   customize={(show) => setPinDialog(show ? 'tags' : null)}
                   onNavigate={(id) => nav('t:' + id)}
@@ -689,37 +746,19 @@ function Journal({
           </nav>
         </div>
         <footer className="account">
+          {mini && syncControl}
           <button
             title={settingsLabel}
             aria-label={settingsLabel}
             className="profile"
-            aria-current={tab === 'settings' ? 'page' : undefined}
+            aria-current={tab === 'settings' && !query ? 'page' : undefined}
             onClick={() => nav('settings')}
           >
             <span className="avatar" aria-hidden="true" />
             <strong>{state.session.account_label}</strong>
             <Settings />
           </button>
-          <button
-            className="rail-sync"
-            aria-label="立即同步"
-            aria-busy={syncBusy}
-            disabled={syncBusy}
-            title={(syncBusy ? '同步中' : label) + ' · 立即同步'}
-            onClick={sync}
-          >
-            {syncBusy ? (
-              <RefreshCw className="spinning" />
-            ) : offline || expired ? (
-              <CloudOff />
-            ) : (
-              <>
-                <Cloud />
-                {!count && <Check />}
-              </>
-            )}
-            <span>{syncBusy ? '同步中' : label}</span>
-          </button>
+          {!mini && syncControl}
         </footer>
         {!mini && (
           <Divider
