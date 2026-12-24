@@ -52,3 +52,18 @@ npm run typecheck
 npm run test
 npm run build
 ```
+
+## 共用素材
+
+标志与手帐插画在仓库根目录的 [assets/brand](../../assets/brand/README.md) 与 [assets/journal](../../assets/journal/README.md)，源码直接引用。开发服务器已放行这个目录；开发容器的构建目录只有 `apps/web`，由 `deploy/compose.dev.yaml` 的 `additional_contexts` 把 `assets/` 带进镜像，需要 Docker Compose 2.17 或更新版本。
+
+## 手写字体
+
+`src/styles/fonts/journal/` 是 [霞鹜文楷 Lite](https://github.com/lxgw/LxgwWenKai-Lite) 1.530 Medium 的网页分片，改名为 Spark Journal，按 [OFL 1.1](src/styles/fonts/journal/OFL.txt) 使用。收录 GB 2312 的 6,763 个汉字、假名、拉丁字母、数字与常用标点，常用字 200 个一片，其余 60 个一片，共 104 片、约 1.9 MB，浏览器只下载页面用到的分片。
+
+只有普通网页链接 `web-fonts.css`，Android 随包工作区使用 [android-fonts.css](src/styles/android-fonts.css)，由 `vite.config.ts` 按构建基址选择。更新字体时下载上述版本的 TTF 后执行：
+
+```bash
+python -m pip install fonttools brotli jieba
+python scripts/journal-font.py LXGWWenKaiLite-Medium.ttf
+```

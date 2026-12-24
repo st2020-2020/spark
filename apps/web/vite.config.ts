@@ -5,18 +5,26 @@ export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, '.', '');
   const devHost = env.VITE_DEV_HOST || '127.0.0.1';
   const apiProxyTarget = env.VITE_API_PROXY_TARGET || 'http://127.0.0.1:8080';
+  let android = false;
 
   return {
     plugins: [
       react(),
       {
-        // A conditional import still emits the font binaries into the desktop build.
-        name: 'spark-android-fonts',
-        apply: (config) => config.base === '/_spark_apk/',
+        // Each build links its own fonts here: a conditional import would still emit the
+        // other build's font files. The APK also has no use for the Web's look and artwork.
+        name: 'spark-clients',
+        configResolved: (config) => {
+          android = config.base === '/_spark_apk/';
+        },
         transformIndexHtml: {
           order: 'pre',
-          handler: () => [{ tag: 'link', attrs: { rel: 'stylesheet', href: '/src/styles/android-fonts.css' } }],
+          handler: () => [{
+            tag: 'link',
+            attrs: { rel: 'stylesheet', href: `/src/styles/${android ? 'android' : 'web'}-fonts.css` },
+          }],
         },
+        load: (id) => (android && id.endsWith('/styles/qingye.css') ? '' : undefined),
       },
     ],
     build: {
@@ -44,6 +52,8 @@ export default defineConfig(({ mode }) => {
       host: devHost,
       port: 5173,
       strictPort: true,
+      // Brand and journal artwork is shared by every client and lives at the repository root.
+      fs: { allow: ['.', '../../assets'] },
       proxy: {
         '/api': {
           target: apiProxyTarget,
