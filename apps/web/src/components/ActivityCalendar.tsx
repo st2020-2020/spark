@@ -5,6 +5,7 @@ import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { useApi } from '../context/ApiContext';
 import { useAuth } from '../context/AuthContext';
 import { useMobileBackLayer } from '../lib/mobileBack';
+import { projectToneClass } from '../lib/projectTone';
 import { monthStart, useLocalCalendar, validDate } from '../lib/revisit';
 
 // Calendar labels are plain dates; UTC keeps the arithmetic free of local DST shifts.
@@ -106,7 +107,7 @@ function useRovingDays(days: string[], preferred: string, steps: Record<string, 
   return { tabStop, containerRef, onKeyDown, setFocusDate };
 }
 
-function DayCell({ date, count, loaded, selected, today, tabStop, onFocus, onNavigate }: {
+function DayCell({ date, count, loaded, selected, today, tabStop, onFocus, onNavigate, sky }: {
   date: string;
   count: number;
   loaded: boolean;
@@ -115,6 +116,7 @@ function DayCell({ date, count, loaded, selected, today, tabStop, onFocus, onNav
   tabStop: string;
   onFocus: (date: string) => void;
   onNavigate?: () => void;
+  sky?: boolean;
 }) {
   const isSelected = date === selected;
   const label = dayLabel(date, count);
@@ -122,7 +124,7 @@ function DayCell({ date, count, loaded, selected, today, tabStop, onFocus, onNav
     <Link
       data-day={date}
       to={isSelected ? '/inbox' : `/inbox?date=${date}`}
-      className="sp-heatmap-cell"
+      className={sky ? `sp-heatmap-cell ${projectToneClass(date)}` : 'sp-heatmap-cell'}
       data-level={loaded ? heatLevel(count) : undefined}
       data-today={date === today ? 'true' : undefined}
       aria-current={isSelected ? 'date' : undefined}
@@ -131,15 +133,17 @@ function DayCell({ date, count, loaded, selected, today, tabStop, onFocus, onNav
       tabIndex={date === tabStop ? 0 : -1}
       onFocus={() => onFocus(date)}
       onClick={onNavigate}
-    />
+    >
+      {sky && <span aria-hidden="true">{Number(date.slice(8))}</span>}
+    </Link>
   );
 }
 
 /**
- * 灵光日历 in the sidebar: one row showing the last two weeks, always visible. The row's
- * header opens the full twelve-week heat grid as a popover. Any day filters the inbox.
+ * The recent strip occupies two rows in the Android drawer. Both layouts open the
+ * same twelve-week popover and use the same inbox date filter.
  */
-export function ActivityCalendar({ onNavigate }: { onNavigate?: () => void }) {
+export function ActivityCalendar({ onNavigate, sky = false }: { onNavigate?: () => void; sky?: boolean }) {
   const { today, tz } = useLocalCalendar();
   const selected = useSelectedDate();
   const [open, setOpen] = useState(false);
@@ -169,7 +173,9 @@ export function ActivityCalendar({ onNavigate }: { onNavigate?: () => void }) {
     : `近两周 ${recentTotal} 条`;
 
   const preferred = selected && days.includes(selected) ? selected : today;
-  const roving = useRovingDays(days, preferred, { ArrowLeft: -1, ArrowRight: 1 });
+  const roving = useRovingDays(days, preferred, sky
+    ? { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 }
+    : { ArrowLeft: -1, ArrowRight: 1 });
 
   useEffect(() => {
     if (!open) return;
@@ -212,7 +218,7 @@ export function ActivityCalendar({ onNavigate }: { onNavigate?: () => void }) {
         aria-controls={popoverId}
         onClick={() => setOpen((v) => !v)}
       >
-        <span className="sp-activity-title">灵光日历</span>
+        <span className="sp-activity-title">{sky ? '灵光小天空' : '灵光日历'}</span>
         <span className="sp-activity-summary">{summary}</span>
         <ChevronDown size={13} strokeWidth={2.2} className="sp-activity-chevron" aria-hidden="true" />
       </button>
@@ -240,6 +246,7 @@ export function ActivityCalendar({ onNavigate }: { onNavigate?: () => void }) {
               tabStop={roving.tabStop}
               onFocus={roving.setFocusDate}
               onNavigate={pick}
+              sky={sky}
             />
           ))}
         </div>

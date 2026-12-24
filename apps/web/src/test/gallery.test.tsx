@@ -43,6 +43,99 @@ function systemBack() {
 }
 
 describe('Android gallery', () => {
+  it('keeps a useful title, project and excerpt without repeating the saved URL', async () => {
+    const url = 'https://github.com/winter/field-notes?ref=reading#chapter';
+    const { user } = await setup([], async api => {
+      const project = await api.createProject({ name: '阅读计划', description: '', focus_points: [] }, 'project');
+      const collection = await api.createCollection({
+        id: crypto.randomUUID(), document: createDocumentFromPlainText(`我的读书笔记\n${url}\n明天试试摘录功能`),
+        original_url: url, intent: '', upload_ids: [], tag_ids: [], project_ids: [project.id],
+      }, 'link');
+      api.setMockCollectionExtractions(collection.id, [{
+        id: 'preview', content_version: collection.content_version, source_kind: 'url', source_id: url,
+        status: 'succeeded', source_title: '网页原题', summary: '网页摘录', updated_at: collection.created_at,
+      }]);
+    });
+    const article = within(await screen.findByRole('article', { name: '我的读书笔记' }));
+    expect(article.getByText('github.com')).toBeVisible();
+    expect(article.getByText('winter / field-notes')).toBeVisible();
+    expect(article.getByText('明天试试摘录功能')).toBeVisible();
+    expect(article.getByRole('link', { name: '阅读计划' })).toBeVisible();
+    expect(article.getByRole('link', { name: '查看详情：我的读书笔记' })).toBeVisible();
+    expect(article.queryByText(/https:|ref=|#chapter|网页原题/)).toBeNull();
+    await user.click(screen.getByRole('button', { name: '切换为网格' }));
+    const grid = within(screen.getByRole('group', { name: '网格浏览' }));
+    expect(grid.getByText('github.com')).toBeVisible();
+    expect(grid.getByText('明天试试摘录功能')).toBeVisible();
+    expect(grid.queryByText(/https:|ref=|#chapter/)).toBeNull();
+  });
+
+  it('uses the preview or decoded path when the title and body consist of the same URL', async () => {
+    const urls = ['https://example.test/%E5%B1%B1%E8%B0%B7/%ZZ?src=mail#note', 'https://example.test/book'];
+    const { user } = await setup([], async api => {
+      for (const url of urls) {
+        const saved = await api.createCollection({
+          id: crypto.randomUUID(), document: createDocumentFromPlainText(url), original_url: url,
+          intent: '', upload_ids: [], project_ids: [], tag_ids: [],
+        }, url);
+        if (url === urls[1]) api.setMockCollectionExtractions(saved.id, [{
+          id: 'preview', content_version: saved.content_version, source_kind: 'url', source_id: url,
+          status: 'succeeded', source_title: '沿途所见', summary: '冬天的第一场雪', updated_at: saved.created_at,
+        }]);
+      }
+    });
+    await user.click(await screen.findByRole('button', { name: '选择：沿途所见' }));
+    const feature = await screen.findByRole('article', { name: '沿途所见' });
+    expect(within(feature).getByText('冬天的第一场雪')).toBeVisible();
+    await user.click(screen.getByRole('button', { name: '选择：山谷' }));
+    const gallery = screen.getByRole('region', { name: '收藏画廊' });
+    expect(within(gallery).getByRole('link', { name: '查看详情：山谷' })).toBeVisible();
+    expect(gallery).not.toHaveTextContent(/https:|src=|#note|%ZZ/);
+  });
+
+  it('moves between the two weeks and closes the detail before navigating to a day', async () => {
+    const { user } = await setup(['雨停了']);
+    await user.click(screen.getByRole('button', { name: '灵光，更多导航' }));
+    const drawer = within(await screen.findByRole('dialog', { name: '导航菜单' }));
+    const calendar = within(drawer.getByRole('region', { name: '灵光日历' }));
+    const days = calendar.getAllByRole('link', { name: /周.+ · \d+ 条$/ });
+    expect(days).toHaveLength(14);
+    days[13].focus();
+    await user.keyboard('{ArrowUp}');
+    expect(days[6]).toHaveFocus();
+    await user.keyboard('{ArrowDown}');
+    expect(days[13]).toHaveFocus();
+    const toggle = calendar.getByRole('button', { name: /^灵光小天空/ });
+    await user.click(toggle);
+    const detail = within(await calendar.findByRole('dialog', { name: '灵光日历详情' }));
+    expect(detail.getByText('近 12 周')).toBeVisible();
+    expect(systemBack()).toBe(false);
+    await waitFor(() => expect(toggle).toHaveFocus());
+    expect(calendar.queryByRole('dialog')).toBeNull();
+    await user.click(days[13]);
+    expect(await screen.findByRole('button', { name: /清除日期筛选/ })).toBeVisible();
+  });
+
+  it('keeps the selected item and the last five thumbnails after loading another page', async () => {
+    let title = '';
+    const { user } = await setup(['山路', '溪水', '树林', '日光', '海边', '石桥'], async api => {
+      const list = api.listCollections;
+      title = (await list()).items[5].display_title;
+      api.listCollections = (query, signal) => list({ ...query, limit: 4 }, signal);
+    });
+    await user.click(screen.getByRole('button', { name: '切换为网格' }));
+    const grid = within(await screen.findByRole('group', { name: '网格浏览' }));
+    expect(grid.getAllByRole('button')).toHaveLength(4);
+    await user.click(screen.getByRole('button', { name: '加载更多' }));
+    await waitFor(() => expect(grid.getAllByRole('button')).toHaveLength(6));
+    const name = `选择：${title}`;
+    await user.click(grid.getByRole('button', { name }));
+    const strip = within(await screen.findByRole('group', { name: '切换收藏' }));
+    expect(strip.getAllByRole('button')).toHaveLength(5);
+    expect(strip.getByRole('button', { name, pressed: true })).toBeVisible();
+    expect(screen.getByRole('article', { name: title })).toBeVisible();
+  });
+
   it('filters the featured item and thumbnails by image, text and link', async () => {
     const { user } = await setup(['山行笔记'], async api => {
       const file = new File(['png-bytes'], '山.png', { type: 'image/png' });

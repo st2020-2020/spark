@@ -1,6 +1,7 @@
 package cloud.stwqy.spark.core.designsystem
 
 import androidx.compose.runtime.Immutable
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 
 enum class SparkPalette(val wireValue: String) {
@@ -66,16 +67,19 @@ object SparkTokens {
     fun projectTone(projectId: String, dark: Boolean): PaperTone =
         (if (dark) darkTape else lightTape)[projectToneIndex(projectId) - 1]
 
+    fun sky(key: String, dark: Boolean): Brush =
+        (if (dark) darkSkies else lightSkies)[projectToneIndex(key) - 1]
+
     private val mintLight = SparkColors(
-        bg = rgb(0xf2f8f6),
-        bgTranslucent = rgb(0xf2f8f6, 0.82f),
-        surface = rgb(0xffffff),
-        surfaceMuted = rgb(0xe7f1ed),
-        surfaceHover = rgb(0x2c3e38, 0.05f),
-        fg = rgb(0x2c3e38),
-        fgSoft = rgb(0x4a5d56),
-        muted = rgb(0x2c3e38, 0.55f),
-        primary = rgb(0x2a8369),
+        bg = rgb(0xfbf7f0),
+        bgTranslucent = rgb(0xfbf7f0, 0.92f),
+        surface = rgb(0xfffdf8),
+        surfaceMuted = rgb(0xf3ece1),
+        surfaceHover = rgb(0x1f1b16, 0.06f),
+        fg = rgb(0x1f1b16),
+        fgSoft = rgb(0x1f1b16, 0.64f),
+        muted = rgb(0x1f1b16, 0.64f),
+        primary = rgb(0x23705a),
         primaryHover = rgb(0x23705a),
         onPrimary = rgb(0xffffff),
         accent = rgb(0xe0f2eb),
@@ -84,23 +88,23 @@ object SparkTokens {
         sparkStrong = rgb(0xec9a78),
         onSpark = rgb(0x6b3420),
         sparkSoft = rgb(0xfff1ea),
-        border = rgb(0x2c3e38, 0.12f),
-        borderStrong = rgb(0xc3d8d0),
-        controlBorder = rgb(0x7a948a),
+        border = rgb(0x1f1b16, 0.18f),
+        borderStrong = rgb(0x1f1b16, 0.26f),
+        controlBorder = rgb(0x1f1b16, 0.5f),
         focusRing = rgb(0x2a8369, 0.22f),
-        highlightBg = rgb(0xffe1d2),
-        highlightFg = rgb(0x2c3e38),
+        highlightBg = rgb(0xffe8a3),
+        highlightFg = rgb(0x1f1b16),
     )
 
     private val mintDark = SparkColors(
-        bg = rgb(0x0f1715),
-        bgTranslucent = rgb(0x0f1715, 0.82f),
-        surface = rgb(0x16201d),
-        surfaceMuted = rgb(0x1f2b27),
-        surfaceHover = rgb(0xe6f0ec, 0.06f),
-        fg = rgb(0xe3eeea),
-        fgSoft = rgb(0xc2d2cc),
-        muted = rgb(0x93a8a0),
+        bg = rgb(0x171512),
+        bgTranslucent = rgb(0x171512, 0.93f),
+        surface = rgb(0x211e1a),
+        surfaceMuted = rgb(0x302b25),
+        surfaceHover = rgb(0xf5efe6, 0.08f),
+        fg = rgb(0xf5efe6),
+        fgSoft = rgb(0xf5efe6, 0.72f),
+        muted = rgb(0xf5efe6, 0.72f),
         primary = rgb(0x6fd1b2),
         primaryHover = rgb(0x8edcc3),
         onPrimary = rgb(0x0b2a21),
@@ -110,49 +114,27 @@ object SparkTokens {
         sparkStrong = rgb(0xf7c7b2),
         onSpark = rgb(0x3a1a0d),
         sparkSoft = rgb(0x3a2620),
-        border = rgb(0x25332e),
-        borderStrong = rgb(0x344640),
-        controlBorder = rgb(0x62786f),
+        border = rgb(0xf5efe6, 0.2f),
+        borderStrong = rgb(0xf5efe6, 0.27f),
+        controlBorder = rgb(0xf5efe6, 0.5f),
         focusRing = rgb(0x6fd1b2, 0.28f),
-        highlightBg = rgb(0x5a3a2a),
-        highlightFg = rgb(0xf6ede8),
+        highlightBg = rgb(0x60481f),
+        highlightFg = rgb(0xf5efe6),
     )
 
-    private val seaLight = SparkColors(
-        bg = rgb(0xf1f6fa),
-        bgTranslucent = rgb(0xf1f6fa, 0.82f),
-        surface = rgb(0xffffff),
-        surfaceMuted = rgb(0xe6eef5),
-        surfaceHover = rgb(0x2b3846, 0.05f),
-        fg = rgb(0x2b3846),
-        fgSoft = rgb(0x4a5868),
-        muted = rgb(0x627283),
-        primary = rgb(0x3274aa),
+    private val seaLight = mintLight.copy(
+        primary = rgb(0x2a6292),
         primaryHover = rgb(0x2a6292),
-        onPrimary = rgb(0xffffff),
         accent = rgb(0xe2eef8),
         accentFg = rgb(0x2a6292),
         spark = rgb(0xfff1a6),
         sparkStrong = rgb(0xe2bf3c),
         onSpark = rgb(0x5c4a00),
         sparkSoft = rgb(0xfff9db),
-        border = rgb(0xdce7f0),
-        borderStrong = rgb(0xc5d5e3),
-        controlBorder = rgb(0x7e93a8),
         focusRing = rgb(0x3274aa, 0.22f),
-        highlightBg = rgb(0xfff0a0),
-        highlightFg = rgb(0x2b3846),
     )
 
-    private val seaDark = SparkColors(
-        bg = rgb(0x0f141a),
-        bgTranslucent = rgb(0x0f141a, 0.82f),
-        surface = rgb(0x161d25),
-        surfaceMuted = rgb(0x1f2833),
-        surfaceHover = rgb(0xe8eef5, 0.06f),
-        fg = rgb(0xe3eaf2),
-        fgSoft = rgb(0xc2cdd9),
-        muted = rgb(0x93a2b3),
+    private val seaDark = mintDark.copy(
         primary = rgb(0x8cc0ec),
         primaryHover = rgb(0xa9d0f2),
         onPrimary = rgb(0x0b2238),
@@ -162,49 +144,22 @@ object SparkTokens {
         sparkStrong = rgb(0xf8ea9e),
         onSpark = rgb(0x3a2f00),
         sparkSoft = rgb(0x363016),
-        border = rgb(0x253140),
-        borderStrong = rgb(0x34445a),
-        controlBorder = rgb(0x647689),
         focusRing = rgb(0x8cc0ec, 0.28f),
-        highlightBg = rgb(0x4f4618),
-        highlightFg = rgb(0xf5f0d8),
     )
 
-    private val matchaLight = SparkColors(
-        bg = rgb(0xf6f7f1),
-        bgTranslucent = rgb(0xf6f7f1, 0.82f),
-        surface = rgb(0xfffffc),
-        surfaceMuted = rgb(0xeceee4),
-        surfaceHover = rgb(0x33392d, 0.05f),
-        fg = rgb(0x33392d),
-        fgSoft = rgb(0x4f5747),
-        muted = rgb(0x6a7160),
-        primary = rgb(0x557f45),
+    private val matchaLight = mintLight.copy(
+        primary = rgb(0x476b39),
         primaryHover = rgb(0x476b39),
-        onPrimary = rgb(0xffffff),
         accent = rgb(0xe9f0df),
         accentFg = rgb(0x476b39),
         spark = rgb(0xf3e3c3),
         sparkStrong = rgb(0xd4ac62),
         onSpark = rgb(0x5a4313),
         sparkSoft = rgb(0xfaf3e3),
-        border = rgb(0xe3e7d9),
-        borderStrong = rgb(0xcdd4c0),
-        controlBorder = rgb(0x8a937c),
         focusRing = rgb(0x557f45, 0.22f),
-        highlightBg = rgb(0xf6e2b0),
-        highlightFg = rgb(0x33392d),
     )
 
-    private val matchaDark = SparkColors(
-        bg = rgb(0x12140f),
-        bgTranslucent = rgb(0x12140f, 0.82f),
-        surface = rgb(0x1a1d16),
-        surfaceMuted = rgb(0x24281e),
-        surfaceHover = rgb(0xecf0e4, 0.06f),
-        fg = rgb(0xe8ecdf),
-        fgSoft = rgb(0xc8cebc),
-        muted = rgb(0x9ca38f),
+    private val matchaDark = mintDark.copy(
         primary = rgb(0xa6cc8f),
         primaryHover = rgb(0xbcdba8),
         onPrimary = rgb(0x1c2e12),
@@ -214,49 +169,22 @@ object SparkTokens {
         sparkStrong = rgb(0xeeddb6),
         onSpark = rgb(0x3a2c0c),
         sparkSoft = rgb(0x352d1a),
-        border = rgb(0x2a2f23),
-        borderStrong = rgb(0x3a4130),
-        controlBorder = rgb(0x6e7660),
         focusRing = rgb(0xa6cc8f, 0.28f),
-        highlightBg = rgb(0x4f4420),
-        highlightFg = rgb(0xf2eedd),
     )
 
-    private val sakuraLight = SparkColors(
-        bg = rgb(0xfbf6f6),
-        bgTranslucent = rgb(0xfbf6f6, 0.82f),
-        surface = rgb(0xffffff),
-        surfaceMuted = rgb(0xf5ebec),
-        surfaceHover = rgb(0x3d2f32, 0.05f),
-        fg = rgb(0x3d2f32),
-        fgSoft = rgb(0x5c4a4e),
-        muted = rgb(0x7f6a6e),
-        primary = rgb(0xae5468),
+    private val sakuraLight = mintLight.copy(
+        primary = rgb(0x964457),
         primaryHover = rgb(0x964457),
-        onPrimary = rgb(0xffffff),
         accent = rgb(0xfbe6ea),
         accentFg = rgb(0x964457),
         spark = rgb(0xcfe6de),
         sparkStrong = rgb(0x6fb29b),
         onSpark = rgb(0x24574a),
         sparkSoft = rgb(0xeaf5f1),
-        border = rgb(0xf0e1e3),
-        borderStrong = rgb(0xe2cbcf),
-        controlBorder = rgb(0xa28c90),
         focusRing = rgb(0xae5468, 0.22f),
-        highlightBg = rgb(0xfcd9e0),
-        highlightFg = rgb(0x3d2f32),
     )
 
-    private val sakuraDark = SparkColors(
-        bg = rgb(0x171213),
-        bgTranslucent = rgb(0x171213, 0.82f),
-        surface = rgb(0x201a1b),
-        surfaceMuted = rgb(0x2b2325),
-        surfaceHover = rgb(0xf5e8ea, 0.06f),
-        fg = rgb(0xf2e6e8),
-        fgSoft = rgb(0xd6c4c7),
-        muted = rgb(0xaa959a),
+    private val sakuraDark = mintDark.copy(
         primary = rgb(0xf0a3b4),
         primaryHover = rgb(0xf5bac7),
         onPrimary = rgb(0x3d1520),
@@ -266,12 +194,7 @@ object SparkTokens {
         sparkStrong = rgb(0xb9e0d2),
         onSpark = rgb(0x0f2e25),
         sparkSoft = rgb(0x1d302a),
-        border = rgb(0x33282a),
-        borderStrong = rgb(0x463639),
-        controlBorder = rgb(0x7f6b6f),
         focusRing = rgb(0xf0a3b4, 0.28f),
-        highlightBg = rgb(0x5a2e38),
-        highlightFg = rgb(0xf8e8eb),
     )
 
     private val lightStatus = SparkStatusColors(
@@ -281,8 +204,8 @@ object SparkTokens {
         dangerBg = rgb(0xfdeff1),
         warning = rgb(0x8a5a00),
         warningBg = rgb(0xfff5dc),
-        scrim = rgb(0x2c3e38, 0.19f),
-        shadowRgb = rgb(0x283438),
+        scrim = rgb(0x1f1b16, 0.28f),
+        shadowRgb = rgb(0x825222),
     )
 
     private val lightTape = listOf(
@@ -301,7 +224,7 @@ object SparkTokens {
         dangerBg = rgb(0x3a1c24),
         warning = rgb(0xf2c66e),
         warningBg = rgb(0x33280f),
-        scrim = rgb(0x000000, 0.55f),
+        scrim = rgb(0x000000, 0.56f),
         shadowRgb = rgb(0x000000),
     )
 
@@ -313,6 +236,28 @@ object SparkTokens {
         PaperTone(rgb(0x322b4a), rgb(0xd6ccf2)),
         PaperTone(rgb(0x45272f), rgb(0xf5c9d4)),
     )
+
+    // Keep the order shared with .sp-tone-1 … .sp-tone-6 in the bundled workspace.
+    private val lightSkies = listOf(
+        skyGradient(0xf9c294, 0xffe3ac, 0xffefd2),
+        skyGradient(0x91cfc3, 0xbfe8d9, 0xebf4cc),
+        skyGradient(0x94c4ed, 0xbedff3, 0xf9e8d1),
+        skyGradient(0xacc597, 0xd2e3b5, 0xfaedba),
+        skyGradient(0xb6b2e3, 0xdfd5f4, 0xffdfcf),
+        skyGradient(0xedabb7, 0xf8ced0, 0xffe6c4),
+    )
+
+    private val darkSkies = listOf(
+        skyGradient(0x382735, 0x69432f, 0x765334),
+        skyGradient(0x173338, 0x24514d, 0x48583d),
+        skyGradient(0x182b49, 0x304d69, 0x635056),
+        skyGradient(0x263933, 0x445638, 0x665430),
+        skyGradient(0x2b294e, 0x50416a, 0x674655),
+        skyGradient(0x3a263a, 0x643746, 0x764a3e),
+    )
+
+    private fun skyGradient(start: Long, middle: Long, end: Long): Brush =
+        Brush.linearGradient(listOf(rgb(start), rgb(middle), rgb(end)))
 
     private fun rgb(value: Long, alpha: Float = 1f): Color =
         Color(0xff000000L or value).copy(alpha = alpha)

@@ -5,10 +5,10 @@
     android:insetRight="16dp"
     android:insetBottom="16dp">
     <shape android:shape="rectangle">
-        <solid android:color="#16201D" />
+        <solid android:color="#211E1A" />
         <corners android:radius="20dp" />
         <stroke
             android:width="1px"
-            android:color="#25332E" />
+            android:color="#21f5efe6" />
     </shape>
 </inset>

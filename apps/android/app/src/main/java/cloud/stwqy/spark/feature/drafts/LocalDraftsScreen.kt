@@ -37,11 +37,13 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -57,6 +59,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalView
@@ -83,8 +86,10 @@ import cloud.stwqy.spark.core.designsystem.SparkBackIcon
 import cloud.stwqy.spark.core.designsystem.SparkBrandMark
 import cloud.stwqy.spark.core.designsystem.SparkDivider
 import cloud.stwqy.spark.core.designsystem.SparkHaptics
+import cloud.stwqy.spark.core.designsystem.SparkHeadingFont
 import cloud.stwqy.spark.core.designsystem.SparkMotion
 import cloud.stwqy.spark.core.designsystem.SparkTextButton
+import cloud.stwqy.spark.core.designsystem.SparkTokens
 import cloud.stwqy.spark.core.designsystem.sparkPressScale
 import cloud.stwqy.spark.core.designsystem.sparkTween
 import cloud.stwqy.spark.core.storage.DraftStatus
@@ -113,8 +118,8 @@ internal fun LocalDraftsScreen(ui: DraftUiState, model: LocalDraftsViewModel, da
     val instantOut = fadeOut(sparkTween(SparkMotion.Instant))
 
     Column(
-        Modifier.fillMaxSize().background(if (editing) colors.surface else colors.bg)
-            .safeDrawingPadding().imePadding().padding(horizontal = 24.dp),
+        Modifier.fillMaxSize().background(colors.bg)
+            .safeDrawingPadding().imePadding().padding(horizontal = 20.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Column(Modifier.widthIn(max = 640.dp).fillMaxWidth().weight(1f)) {
@@ -128,6 +133,7 @@ internal fun LocalDraftsScreen(ui: DraftUiState, model: LocalDraftsViewModel, da
                 IconButton(
                     onClick = if (editing) model::closeEditor else onClose,
                     enabled = canGoBack,
+                    colors = IconButtonDefaults.iconButtonColors(containerColor = colors.surface),
                     interactionSource = backInteraction,
                     modifier = Modifier.size(48.dp).sparkPressScale(backInteraction, enabled = canGoBack).semantics {
                         contentDescription = if (editing) "返回草稿箱" else "返回"
@@ -148,6 +154,7 @@ internal fun LocalDraftsScreen(ui: DraftUiState, model: LocalDraftsViewModel, da
                             if (isEditing) "编辑草稿" else "本机草稿",
                             Modifier.semantics { heading() },
                             style = if (isEditing) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineSmall,
+                            fontFamily = SparkHeadingFont,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
@@ -170,6 +177,7 @@ internal fun LocalDraftsScreen(ui: DraftUiState, model: LocalDraftsViewModel, da
                         enabled = ui.initialized && !ui.busy,
                         modifier = Modifier.size(48.dp).sparkPressScale(newInteraction, enabled = ui.initialized && !ui.busy),
                         interactionSource = newInteraction,
+                        colors = IconButtonDefaults.filledIconButtonColors(containerColor = colors.fg, contentColor = colors.bg),
                     ) { Icon(painterResource(R.drawable.ic_plus), "记一条") }
                 }
             }
@@ -231,8 +239,9 @@ private fun DraftCatalogModal(ui: DraftUiState, model: LocalDraftsViewModel) {
         ModalBottomSheet(
             onDismissRequest = model::closePicker,
             sheetState = sheet,
-            shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp),
-            containerColor = colors.surface,
+            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+            dragHandle = { BottomSheetDefaults.DragHandle(color = colors.borderStrong) },
+            containerColor = colors.bg,
             contentColor = colors.fg,
             scrimColor = LocalSparkStatusColors.current.scrim,
             properties = ModalBottomSheetProperties(securePolicy = SecureFlagPolicy.SecureOn),
@@ -338,7 +347,10 @@ private fun DraftList(ui: DraftUiState, model: LocalDraftsViewModel, dark: Boole
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     SparkBrandMark(size = 48.dp)
-                    Text("草稿箱是空的", style = MaterialTheme.typography.titleMedium, color = colors.fg)
+                    Text(
+                        "草稿箱是空的", style = MaterialTheme.typography.titleLarge,
+                        fontFamily = SparkHeadingFont, color = colors.fg,
+                    )
                     Text(
                         "离线分享或暂存的草稿会保存在这里；已加入待发送队列的会在联网后自动发送。",
                         style = MaterialTheme.typography.bodySmall,
@@ -412,13 +424,27 @@ private fun DraftRow(
         DraftStatus.SUBMITTING -> "正在发送" to PaperTone(colors.accent, colors.accentFg)
         DraftStatus.UNCERTAIN -> "待确认" to PaperTone(statusColors.warningBg, statusColors.warning)
     }
+    val link = remember(row.preview) { draftLinkPreview(row.preview) }
     val icon = when {
         row.imageCount > 0 -> R.drawable.ic_photo
-        row.preview.trimStart().let { it.startsWith("https://", true) || it.startsWith("http://", true) } -> R.drawable.ic_link
+        link != null -> R.drawable.ic_link
         else -> R.drawable.ic_text
     }
+    val title = row.title.ifBlank {
+        link?.domain ?: row.preview.trim().ifBlank { if (row.imageCount > 0) "图片收藏" else "空白草稿" }
+    }
+    val caption = when {
+        link == null -> row.preview.trim()
+        row.title.isBlank() -> link.caption
+        else -> link.domain
+    }
+    val sky = SparkTokens.sky(link?.domain ?: row.projectIds.firstOrNull() ?: row.id, dark)
     val interaction = remember { MutableInteractionSource() }
-    Column(modifier.fillMaxWidth()) {
+    Column(
+        modifier.fillMaxWidth().padding(vertical = 6.dp)
+            .shadow(2.dp, MaterialTheme.shapes.large, ambientColor = statusColors.shadowRgb, spotColor = statusColors.shadowRgb)
+            .background(colors.surface).padding(horizontal = 14.dp),
+    ) {
         Row(
             modifier = Modifier.fillMaxWidth()
                 .sparkPressScale(interaction, pressedScale = 0.98f, enabled = !ui.busy)
@@ -429,28 +455,24 @@ private fun DraftRow(
                     role = Role.Button,
                     onClickLabel = "编辑草稿",
                     onClick = { model.editDraft(row.id) },
-                ).padding(top = 14.dp, bottom = 6.dp),
+                ).padding(top = 16.dp, bottom = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(14.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(Modifier.size(58.dp).background(colors.surface, MaterialTheme.shapes.medium), Alignment.Center) {
-                Icon(painterResource(icon), null, tint = colors.primary)
+            Box(Modifier.size(58.dp).background(sky, MaterialTheme.shapes.medium), Alignment.Center) {
+                Icon(painterResource(icon), null, tint = colors.fg)
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
-                    row.title.ifBlank {
-                        row.preview.trim().ifBlank {
-                            if (row.imageCount > 0) "图片收藏" else "空白草稿"
-                        }
-                    },
+                    title,
                     style = MaterialTheme.typography.titleMedium,
                     color = colors.fg,
                     maxLines = if (row.title.isBlank()) 3 else 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                if (row.title.isNotBlank() && row.preview.isNotBlank()) {
+                if (caption.isNotBlank() && caption != title) {
                     Text(
-                        row.preview,
+                        caption,
                         style = MaterialTheme.typography.bodySmall,
                         color = colors.fgSoft,
                         maxLines = 2,
@@ -471,8 +493,9 @@ private fun DraftRow(
         row.lastError?.let {
             Text(it, color = statusColors.danger, style = MaterialTheme.typography.bodySmall)
         }
+        SparkDivider()
         Row(
-            Modifier.fillMaxWidth().padding(bottom = 6.dp).heightIn(min = 48.dp),
+            Modifier.fillMaxWidth().padding(vertical = 3.dp).heightIn(min = 48.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             FlowRow(
@@ -501,7 +524,6 @@ private fun DraftRow(
                 ) { Text(if (row.status == DraftStatus.UNCERTAIN) "重试保存" else "发送") }
             }
         }
-        SparkDivider()
     }
 }
 

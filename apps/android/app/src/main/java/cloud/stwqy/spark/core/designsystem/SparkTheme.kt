@@ -20,9 +20,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
+import cloud.stwqy.spark.R
 
 val LocalSparkColors = staticCompositionLocalOf { SparkTokens.colors(SparkPalette.MINT, dark = false) }
 val LocalSparkStatusColors = staticCompositionLocalOf { SparkTokens.status(dark = false) }
@@ -32,20 +37,33 @@ private val sparkShapes = Shapes(
     small = RoundedCornerShape(10.dp),
     medium = RoundedCornerShape(14.dp),
     large = RoundedCornerShape(20.dp),
-    extraLarge = RoundedCornerShape(26.dp),
+    extraLarge = RoundedCornerShape(28.dp),
 )
 
-private val baseTypography = Typography()
+// This tiny WenKai subset covers the fixed screen headings only. User text uses system CJK fallback.
+internal val SparkHeadingFont = FontFamily(Font(R.font.spark_journal_headings, FontWeight.Medium))
+private val sparkSans = FontFamily(Font(R.font.plus_jakarta_sans_medium, FontWeight.Medium))
+
+private fun sparkText(size: Int, leading: Int) = TextStyle(
+    fontFamily = sparkSans,
+    fontWeight = FontWeight.Medium,
+    fontSize = size.sp,
+    lineHeight = leading.sp,
+    letterSpacing = 0.01.em,
+    fontFeatureSettings = "tnum",
+)
+
 private val sparkTypography = Typography(
-    headlineSmall = baseTypography.headlineSmall.copy(fontSize = 26.sp, fontWeight = FontWeight.Bold, fontFeatureSettings = "tnum"),
-    titleLarge = baseTypography.titleLarge.copy(fontSize = 21.sp, fontWeight = FontWeight.Bold, fontFeatureSettings = "tnum"),
-    titleMedium = baseTypography.titleMedium.copy(fontSize = 18.sp, fontWeight = FontWeight.SemiBold, fontFeatureSettings = "tnum"),
-    bodyLarge = baseTypography.bodyLarge.copy(fontSize = 16.sp, lineHeight = 26.sp, fontFeatureSettings = "tnum"),
-    bodyMedium = baseTypography.bodyMedium.copy(fontSize = 14.sp, fontFeatureSettings = "tnum"),
-    bodySmall = baseTypography.bodySmall.copy(fontSize = 13.sp, lineHeight = 19.sp, fontFeatureSettings = "tnum"),
-    labelLarge = baseTypography.labelLarge.copy(fontSize = 15.sp, fontWeight = FontWeight.SemiBold, fontFeatureSettings = "tnum"),
-    labelMedium = baseTypography.labelMedium.copy(fontSize = 13.sp, fontFeatureSettings = "tnum"),
-    labelSmall = baseTypography.labelSmall.copy(fontSize = 12.sp, fontFeatureSettings = "tnum"),
+    headlineSmall = sparkText(26, 36),
+    titleLarge = sparkText(22, 31),
+    titleMedium = sparkText(18, 25),
+    titleSmall = sparkText(16, 22),
+    bodyLarge = sparkText(16, 27),
+    bodyMedium = sparkText(15, 25),
+    bodySmall = sparkText(13, 22),
+    labelLarge = sparkText(15, 21),
+    labelMedium = sparkText(13, 18),
+    labelSmall = sparkText(12, 17),
 )
 
 @Composable
