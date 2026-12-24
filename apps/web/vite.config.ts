@@ -7,7 +7,18 @@ export default defineConfig(({ mode }) => {
   const apiProxyTarget = env.VITE_API_PROXY_TARGET || 'http://127.0.0.1:8080';
 
   return {
-    plugins: [react()],
+    plugins: [
+      react(),
+      {
+        // A conditional import still emits the font binaries into the desktop build.
+        name: 'spark-android-fonts',
+        apply: (config) => config.base === '/_spark_apk/',
+        transformIndexHtml: {
+          order: 'pre',
+          handler: () => [{ tag: 'link', attrs: { rel: 'stylesheet', href: '/src/styles/android-fonts.css' } }],
+        },
+      },
+    ],
     build: {
       rollupOptions: {
         output: {

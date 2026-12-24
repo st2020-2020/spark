@@ -11,19 +11,20 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.foundation.Image
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -38,11 +39,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -61,8 +62,16 @@ internal fun SparkBrandMark(size: Dp = 34.dp, modifier: Modifier = Modifier) {
 
 @Composable
 internal fun SparkDivider(modifier: Modifier = Modifier) {
-    val pixel = with(LocalDensity.current) { 1.toDp() }
-    HorizontalDivider(modifier, thickness = pixel, color = LocalSparkColors.current.border)
+    val color = LocalSparkColors.current.border
+    Canvas(modifier.fillMaxWidth().height(1.dp)) {
+        drawLine(
+            color = color,
+            start = Offset(0f, center.y),
+            end = Offset(size.width, center.y),
+            strokeWidth = 1.dp.toPx(),
+            pathEffect = PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(), 4.dp.toPx())),
+        )
+    }
 }
 
 @Composable
@@ -103,7 +112,7 @@ internal fun PaperLabel(
     val exit = fadeOut(sparkTween(SparkMotion.Instant, SparkMotion.EaseExit))
     Surface(
         modifier = modifier.animateContentSize(sparkTween(SparkMotion.Fast, SparkMotion.EaseOut)),
-        shape = RoundedCornerShape(10.dp),
+        shape = CircleShape,
         color = bg,
         contentColor = fg,
     ) {
@@ -169,7 +178,7 @@ internal fun SparkRemovableChip(
             .sparkPressScale(interaction, enabled = enabled)
             .semantics { contentDescription = removeDescription },
         enabled = enabled,
-        shape = MaterialTheme.shapes.small,
+        shape = CircleShape,
         color = tone.background,
         contentColor = tone.foreground,
         interactionSource = interaction,

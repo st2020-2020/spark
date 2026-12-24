@@ -358,41 +358,120 @@
   --sp-highlight-fg: #f8e8eb;
 }
 
-html[data-android-workspace] {
-  --gallery-canvas: var(--sp-bg);
-  --gallery-surface: var(--sp-surface);
-  --gallery-ink: var(--sp-fg);
-  --gallery-muted: color-mix(in srgb, var(--gallery-ink) 55%, transparent);
-  --gallery-accent: var(--sp-primary);
-  --gallery-line: color-mix(in srgb, var(--gallery-ink) 12%, transparent);
-  --gallery-ease: var(--sp-ease-out);
-  --gallery-gutter: 24px;
-  --gallery-radius-sheet: 26px;
-  --gallery-wash: color-mix(in srgb, var(--gallery-accent) 9%, transparent);
-  --sp-font-sans: "SF Pro Display", Inter, -apple-system, BlinkMacSystemFont, "PingFang SC",
-    "HarmonyOS Sans SC", "MiSans", system-ui, "Noto Sans CJK SC", sans-serif;
-  --sp-font-round: var(--sp-font-sans);
+/* The bundled workspace shares paper and ink across palettes. :root gives these
+   rules precedence over the Web palette + mode pairs without changing either. */
+html[data-android-workspace]:root {
+  --sp-bg: #fbf7f0;
+  --sp-bg-translucent: rgba(251, 247, 240, .92);
+  --sp-surface: #fffdf8;
+  --sp-surface-muted: #f3ece1;
+  --sp-surface-hover: rgba(31, 27, 22, .06);
+  --sp-fg: #1f1b16;
+  --sp-fg-soft: rgba(31, 27, 22, .64);
+  --sp-muted: var(--sp-fg-soft);
+  --sp-border: rgba(31, 27, 22, .12);
+  --sp-border-strong: rgba(31, 27, 22, .26);
+  --sp-control-border: rgba(31, 27, 22, .5);
+  --sp-highlight-bg: #ffe8a3;
+  --sp-highlight-fg: var(--sp-fg);
+  --sp-scrim: rgba(31, 27, 22, .28);
+  --sp-shadow-rgb: 130, 82, 34;
+  --sp-shadow-composer-rest: 0 1px 2px rgba(31, 27, 22, .04), 0 10px 24px rgba(130, 82, 34, .09);
+  --sp-shadow-composer-active: 0 3px 8px rgba(31, 27, 22, .06), 0 14px 28px rgba(130, 82, 34, .12);
+  --sp-shadow-card-hover: var(--sp-shadow-composer-active);
+  --sp-shadow-popover: var(--sp-shadow-composer-active);
+  --sp-shadow-float: var(--sp-shadow-composer-active);
+  --sp-shadow-modal: 0 -8px 40px rgba(72, 45, 21, .12);
+
+  --sp-font-sans: "Plus Jakarta Sans", system-ui, "Noto Sans CJK SC", sans-serif;
+  --sp-font-round: "Plus Jakarta Sans", "Spark Journal", system-ui, "Noto Sans CJK SC", sans-serif;
+  --sp-leading-body: 1.7;
   --sp-radius-xs: 8px;
   --sp-radius-control: 14px;
   --sp-radius-card: 20px;
-  --sp-radius-panel: var(--gallery-radius-sheet);
+  --sp-radius-panel: 28px;
   --sp-input-height: 48px;
-  --sp-ease-spring: var(--gallery-ease);
-  --sp-ease-sheet: var(--gallery-ease);
-  --sp-ease-move: var(--gallery-ease);
-  --sp-ease-exit: var(--gallery-ease);
-  --sp-shadow-hairline: none;
-  --sp-shadow-card-hover: none;
-  --sp-shadow-composer-rest: none;
-  --sp-shadow-composer-active: none;
-  --sp-shadow-popover: 0 6px 24px rgba(var(--sp-shadow-rgb), 0.1);
-  --sp-shadow-float: var(--sp-shadow-popover);
-  --sp-shadow-modal: none;
-  --sp-scrim: color-mix(in srgb, var(--gallery-ink) 19%, transparent);
+  --sp-ease-spring: var(--sp-ease-out);
+  --sp-ease-sheet: var(--sp-ease-out);
+  --sp-ease-move: var(--sp-ease-out);
+  --sp-ease-exit: var(--sp-ease-out);
+
+  --gallery-gutter: clamp(16px, 5.1vw, 24px);
+  --gallery-radius-sheet: var(--sp-radius-panel);
+  --gallery-swatch-radius: 3px;
+  --gallery-heading: clamp(22px, 6.4vw, 28px);
+  --gallery-grid-title: 17px;
+  --gallery-fine-print: 11px;
+  --gallery-mini: 10px;
+  --gallery-canvas: var(--sp-bg);
+  --gallery-surface: var(--sp-surface);
+  --gallery-ink: var(--sp-fg);
+  --gallery-muted: var(--sp-fg-soft);
+  --gallery-accent: var(--sp-primary);
+  --gallery-wash: var(--sp-accent);
+  --gallery-ease: var(--sp-ease-out);
+  --gallery-line: rgba(31, 27, 22, .18);
+  --gallery-faint: rgba(31, 27, 22, .42);
+  --gallery-rule: repeating-linear-gradient(90deg, var(--gallery-line) 0 3px, transparent 3px 7px);
+  --gallery-grain: radial-gradient(circle at 1px 1px, rgba(112, 72, 39, .075) .75px, transparent 1px);
+  --gallery-glass: rgba(255, 253, 248, .89);
+  --gallery-dot: #ef994d;
+  --gallery-sun: #fffada;
+  --gallery-glow: rgba(255, 252, 222, .8);
+  --gallery-note-glow: rgba(255, 226, 163, .26);
+  --gallery-horizon: rgba(255, 253, 248, .42);
+  --gallery-sky-amber: linear-gradient(158deg, #f9c294, #ffe3ac 55%, #ffefd2);
+  --gallery-sky-mint: linear-gradient(158deg, #91cfc3, #bfe8d9 56%, #ebf4cc);
+  --gallery-sky-blue: linear-gradient(158deg, #94c4ed, #bedff3 56%, #f9e8d1);
+  --gallery-sky-sage: linear-gradient(158deg, #acc597, #d2e3b5 56%, #faedba);
+  --gallery-sky-violet: linear-gradient(158deg, #b6b2e3, #dfd5f4 56%, #ffdfcf);
+  --gallery-sky-rose: linear-gradient(158deg, #edabb7, #f8ced0 56%, #ffe6c4);
 }
 
-html[data-android-workspace][data-mode="dark"] {
-  --gallery-line: color-mix(in srgb, var(--gallery-ink) 15%, transparent);
-  --gallery-wash: color-mix(in srgb, var(--gallery-accent) 13%, transparent);
-  --sp-scrim: rgba(0, 0, 0, 0.5);
+/* Use the stronger palette ink for small actions on light paper. */
+html[data-android-workspace][data-mode="light"] {
+  --sp-primary: var(--sp-accent-fg);
 }
+
+html[data-android-workspace]:root[data-mode="dark"] {
+  --sp-bg: #171512;
+  --sp-bg-translucent: rgba(23, 21, 18, .93);
+  --sp-surface: #211e1a;
+  --sp-surface-muted: #302b25;
+  --sp-surface-hover: rgba(245, 239, 230, .08);
+  --sp-fg: #f5efe6;
+  --sp-fg-soft: rgba(245, 239, 230, .72);
+  --sp-muted: var(--sp-fg-soft);
+  --sp-border: rgba(245, 239, 230, .13);
+  --sp-border-strong: rgba(245, 239, 230, .27);
+  --sp-control-border: rgba(245, 239, 230, .5);
+  --sp-highlight-bg: #60481f;
+  --sp-highlight-fg: var(--sp-fg);
+  --sp-scrim: rgba(0, 0, 0, .56);
+  --sp-shadow-rgb: 0, 0, 0;
+  --sp-shadow-composer-rest: 0 1px 2px rgba(0, 0, 0, .16), 0 9px 24px rgba(0, 0, 0, .22);
+  --sp-shadow-composer-active: 0 4px 22px rgba(0, 0, 0, .36);
+  --sp-shadow-modal: 0 -8px 40px rgba(0, 0, 0, .4);
+  --gallery-line: rgba(245, 239, 230, .2);
+  --gallery-faint: rgba(245, 239, 230, .46);
+  --gallery-grain: radial-gradient(circle at 1px 1px, rgba(245, 223, 190, .075) .75px, transparent 1px);
+  --gallery-glass: rgba(33, 30, 26, .91);
+  --gallery-dot: #ffd180;
+  --gallery-sun: #ffe5b7;
+  --gallery-glow: rgba(255, 213, 154, .13);
+  --gallery-note-glow: rgba(191, 120, 63, .16);
+  --gallery-horizon: rgba(23, 21, 18, .34);
+  --gallery-sky-amber: linear-gradient(158deg, #382735, #69432f 58%, #765334);
+  --gallery-sky-mint: linear-gradient(158deg, #173338, #24514d 58%, #48583d);
+  --gallery-sky-blue: linear-gradient(158deg, #182b49, #304d69 58%, #635056);
+  --gallery-sky-sage: linear-gradient(158deg, #263933, #445638 58%, #665430);
+  --gallery-sky-violet: linear-gradient(158deg, #2b294e, #50416a 58%, #674655);
+  --gallery-sky-rose: linear-gradient(158deg, #3a263a, #643746 58%, #764a3e);
+}
+
+html[data-android-workspace] .sp-tone-1 { --sky: var(--gallery-sky-amber); }
+html[data-android-workspace] .sp-tone-2 { --sky: var(--gallery-sky-mint); }
+html[data-android-workspace] .sp-tone-3 { --sky: var(--gallery-sky-blue); }
+html[data-android-workspace] .sp-tone-4 { --sky: var(--gallery-sky-sage); }
+html[data-android-workspace] .sp-tone-5 { --sky: var(--gallery-sky-violet); }
+html[data-android-workspace] .sp-tone-6 { --sky: var(--gallery-sky-rose); }

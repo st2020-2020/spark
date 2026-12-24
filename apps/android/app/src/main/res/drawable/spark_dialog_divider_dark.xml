@@ -4,6 +4,6 @@
     android:insetRight="20dp">
     <shape android:shape="rectangle">
         <size android:height="1px" />
-        <solid android:color="#25332E" />
+        <solid android:color="#33f5efe6" />
     </shape>
 </inset>

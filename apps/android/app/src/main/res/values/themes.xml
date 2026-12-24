@@ -1,9 +1,9 @@
 <resources>
     <color name="spark_launcher_background">#fff5d9</color>
     <color name="spark_mark">#2c3e38</color>
-    <color name="spark_window_background">#f2f8f6</color>
-    <color name="spark_window_primary">#2a8369</color>
-    <color name="spark_navigation_bar_background">#2c3e38</color>
+    <color name="spark_window_background">#fbf7f0</color>
+    <color name="spark_window_primary">#23705a</color>
+    <color name="spark_navigation_bar_background">#171512</color>
     <bool name="spark_light_system_bars">true</bool>
     <item name="ic_launcher_round" type="mipmap">@mipmap/ic_launcher</item>
     <string name="drafts_shortcut_label">本机草稿</string>
@@ -13,13 +13,13 @@
     <style name="Theme.Spark.AlertDialog.Dark.Base" parent="android:style/Theme.Material.Dialog.Alert" />
     <style name="Theme.Spark.AlertDialog.Light" parent="Theme.Spark.AlertDialog.Light.Base">
         <item name="android:windowBackground">@drawable/spark_dialog_bg_light</item>
-        <item name="android:backgroundDimAmount">0.19</item>
+        <item name="android:backgroundDimAmount">0.28</item>
         <item name="android:windowElevation">0dp</item>
-        <item name="android:colorAccent">#2a8369</item>
-        <item name="android:colorControlActivated">#2a8369</item>
-        <item name="android:colorControlNormal">#7a948a</item>
-        <item name="android:textColorPrimary">#2c3e38</item>
-        <item name="android:textColorSecondary">#8c2c3e38</item>
+        <item name="android:colorAccent">#23705a</item>
+        <item name="android:colorControlActivated">#23705a</item>
+        <item name="android:colorControlNormal">#801f1b16</item>
+        <item name="android:textColorPrimary">#1f1b16</item>
+        <item name="android:textColorSecondary">#a31f1b16</item>
         <item name="android:listDivider">@drawable/spark_dialog_divider_light</item>
     </style>
     <style name="Theme.Spark.AlertDialog.Dark" parent="Theme.Spark.AlertDialog.Dark.Base">
@@ -28,9 +28,9 @@
         <item name="android:windowElevation">0dp</item>
         <item name="android:colorAccent">#6fd1b2</item>
         <item name="android:colorControlActivated">#6fd1b2</item>
-        <item name="android:colorControlNormal">#62786f</item>
-        <item name="android:textColorPrimary">#e3eeea</item>
-        <item name="android:textColorSecondary">#c2d2cc</item>
+        <item name="android:colorControlNormal">#80f5efe6</item>
+        <item name="android:textColorPrimary">#f5efe6</item>
+        <item name="android:textColorSecondary">#b8f5efe6</item>
         <item name="android:listDivider">@drawable/spark_dialog_divider_dark</item>
     </style>
     <style name="Theme.Spark.AlertDialog" parent="Theme.Spark.AlertDialog.Light" />

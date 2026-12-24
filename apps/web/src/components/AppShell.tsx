@@ -937,7 +937,7 @@ export function AppShell({
               <ChevronRight size={16} strokeWidth={2} aria-hidden="true" />
             </Link>
 
-            <ActivityCalendar key={user?.id} onNavigate={() => setDrawerOpen(false)} />
+            <ActivityCalendar key={user?.id} sky={isAndroidWorkspace} onNavigate={() => setDrawerOpen(false)} />
 
             <button
               type="button"

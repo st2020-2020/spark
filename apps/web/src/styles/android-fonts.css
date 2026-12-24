@@ -1,0 +1,29 @@
+/* Only imported by the APK workspace. Both OFL notices travel in the app's assets/licenses. */
+@font-face {
+  font-family: "Plus Jakarta Sans";
+  font-weight: 500;
+  font-display: swap;
+  src: url("./fonts/plus-jakarta-sans-500.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "Plus Jakarta Sans";
+  font-weight: 600;
+  font-display: swap;
+  src: url("./fonts/plus-jakarta-sans-600.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "Plus Jakarta Sans";
+  font-weight: 700;
+  font-display: swap;
+  src: url("./fonts/plus-jakarta-sans-700.woff2") format("woff2");
+}
+
+/* Renamed Chinese subset of LXGW WenKai Lite Medium. Other scripts fall back per glyph. */
+@font-face {
+  font-family: "Spark Journal";
+  font-weight: 500;
+  font-display: swap;
+  src: url("./fonts/spark-journal-medium.woff2") format("woff2");
+}

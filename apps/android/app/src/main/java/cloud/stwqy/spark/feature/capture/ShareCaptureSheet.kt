@@ -19,6 +19,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -47,6 +48,7 @@ import cloud.stwqy.spark.core.designsystem.LocalSparkReducedMotion
 import cloud.stwqy.spark.core.designsystem.LocalSparkStatusColors
 import cloud.stwqy.spark.core.designsystem.SparkBrandMark
 import cloud.stwqy.spark.core.designsystem.SparkDivider
+import cloud.stwqy.spark.core.designsystem.SparkHeadingFont
 import cloud.stwqy.spark.core.designsystem.SparkMotion
 import cloud.stwqy.spark.core.designsystem.SparkTextButton
 import cloud.stwqy.spark.core.designsystem.sparkTween
@@ -130,8 +132,9 @@ internal fun ShareCaptureSheet(
     ModalBottomSheet(
         onDismissRequest = { if (dismissAllowed) model.closeEditor() },
         sheetState = sheet,
-        shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp),
-        containerColor = colors.surface,
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        dragHandle = { BottomSheetDefaults.DragHandle(color = colors.borderStrong) },
+        containerColor = colors.bg,
         contentColor = colors.fg,
         scrimColor = LocalSparkStatusColors.current.scrim,
         properties = ModalBottomSheetProperties(shouldDismissOnBackPress = dismissAllowed),
@@ -154,10 +157,10 @@ internal fun ShareCaptureSheet(
             label = "shareCaptureMode",
         ) { showingPicker ->
             if (showingPicker) {
-                DraftCatalogPicker(ui, model, Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, bottom = 20.dp))
+                DraftCatalogPicker(ui, model, Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, bottom = 20.dp))
             } else {
                 Column(
-                    Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, bottom = 12.dp),
+                    Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, bottom = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Row(
@@ -167,7 +170,10 @@ internal fun ShareCaptureSheet(
                     ) {
                         SparkBrandMark()
                         Column(Modifier.weight(1f)) {
-                            Text("收藏到灵光", Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium)
+                            Text(
+                                "收藏到灵光", Modifier.semantics { heading() },
+                                style = MaterialTheme.typography.titleLarge, fontFamily = SparkHeadingFont,
+                            )
                             DraftAccountLine(ui)
                         }
                         SparkTextButton(

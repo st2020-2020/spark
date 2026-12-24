@@ -19,6 +19,15 @@ class DraftFormPolicyTest {
         assertEquals(3, filledExtraOptionCount(DraftContent("正文", purpose = "参考", manualTitle = "标题", excluded = true)))
     }
 
+    @Test fun linkPreviewUsesTheCaptureParserAndPrefersWrittenNotesToPaths() {
+        val url = "https://www.example.org/owner/repo/extra?ref=feed#part"
+        assertEquals(DraftLinkPreview("example.org", "owner / repo"), draftLinkPreview(url))
+        assertEquals(DraftLinkPreview("example.org", "下次读"), draftLinkPreview("下次读\n$url"))
+        assertEquals(DraftLinkPreview("example.org", "文档"), draftLinkPreview("https://example.org/%E6%96%87%E6%A1%A3/%0A"))
+        assertNull(draftLinkPreview("https://name@example.org/"))
+        assertNull(draftLinkPreview("file:///draft"))
+    }
+
     @Test fun titleValidationCountsCodePointsAfterTrimming() {
         val exact = "字".repeat(AppConfig.MAX_TITLE_CODE_POINTS)
         assertTrue(isValidDraftTitle("  $exact  "))

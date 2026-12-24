@@ -11,6 +11,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
@@ -25,6 +26,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -44,6 +46,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalFocusManager
@@ -77,10 +80,26 @@ import cloud.stwqy.spark.core.designsystem.SparkTokens
 import cloud.stwqy.spark.core.designsystem.WashiTapeChip
 import cloud.stwqy.spark.core.designsystem.sparkPressScale
 import cloud.stwqy.spark.core.designsystem.sparkTween
+import cloud.stwqy.spark.core.network.CollectionPayload
 import cloud.stwqy.spark.core.network.isSparkWhitespace
 import cloud.stwqy.spark.core.storage.DraftContent
 import cloud.stwqy.spark.core.storage.DraftStatus
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import java.util.Locale
+
+internal data class DraftLinkPreview(val domain: String, val caption: String)
+
+internal fun draftLinkPreview(body: String): DraftLinkPreview? {
+    val source = CollectionPayload.firstHttpUrl(body) ?: return null
+    val url = source.toHttpUrlOrNull() ?: return null
+    val domain = url.host.removePrefix("www.").ifEmpty { url.host }
+    val caption = body.replace(source, "").trim().ifBlank {
+        url.pathSegments.filter { part ->
+            part.isNotBlank() && part.none { it.isISOControl() || it.category == CharCategory.FORMAT || it in "/?#\\" }
+        }.take(2).joinToString(" / ")
+    }
+    return DraftLinkPreview(domain, caption)
+}
 
 internal fun filledExtraOptionCount(content: DraftContent): Int {
     var filled = 0
@@ -147,14 +166,35 @@ internal fun DraftEditor(ui: DraftUiState, model: DraftViewModel, dark: Boolean)
             }
         }
         if (ui.images.isNotEmpty()) DraftImageStrip(ui, model)
-        DraftTextField(
-            text = ui.content.body,
-            label = if (ui.images.isEmpty()) "文字或网址" else "文字或网址（可选）",
-            readOnly = !ui.canEdit,
-            minLines = 4,
-            maxLines = 8,
-            error = count > limit,
-        ) { value, composing -> model.edit(ui.content.copy(body = value), composing) }
+        Column(Modifier.fillMaxWidth().clip(MaterialTheme.shapes.large).background(colors.surface)) {
+            val link = remember(ui.content.body) { draftLinkPreview(ui.content.body) }
+            if (link != null) {
+                val sky = SparkTokens.sky(link.domain, dark)
+                Box(Modifier.fillMaxWidth().background(sky).padding(horizontal = 14.dp, vertical = 12.dp)) {
+                    Row(
+                        Modifier.background(colors.bgTranslucent, CircleShape).padding(horizontal = 12.dp, vertical = 6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(painterResource(R.drawable.ic_link), null, Modifier.size(16.dp), tint = colors.fg)
+                        Text(
+                            link.domain.uppercase(Locale.ROOT), style = MaterialTheme.typography.labelMedium,
+                            color = colors.fg, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+            Box(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
+                DraftTextField(
+                    text = ui.content.body,
+                    label = if (ui.images.isEmpty()) "文字或网址" else "文字或网址（可选）",
+                    readOnly = !ui.canEdit,
+                    minLines = 4,
+                    maxLines = 8,
+                    error = count > limit,
+                ) { value, composing -> model.edit(ui.content.copy(body = value), composing) }
+            }
+        }
         AnimatedVisibility(
             visible = count >= 45_000,
             modifier = Modifier.align(Alignment.End),

@@ -1,20 +1,22 @@
 import { useEffect, useRef, useState, type PointerEvent } from 'react';
 import { useInfiniteQuery } from '@tanstack/react-query';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
-import { AlignLeft, Bookmark, Folder, Image as ImageIcon, Inbox, Link2 } from 'lucide-react';
+import { Bookmark, Globe2, Inbox } from 'lucide-react';
 import type { CollectionSummary, CollectionType } from '../api/types';
 import { AttachmentImage } from '../components/AttachmentImage';
 import { CollectionLink } from '../components/CollectionLink';
 import { useApi } from '../context/ApiContext';
 import { useAuth } from '../context/AuthContext';
+import { galleryEntry, type GalleryEntry } from '../lib/galleryEntry';
 import { dayStamp, formatClock } from '../lib/journal';
 import { isMarked, useGalleryMarks } from '../lib/galleryMarks';
 import { useMobileBackLayer } from '../lib/mobileBack';
 import { prefersReducedMotion } from '../lib/motion';
+import { projectToneClass } from '../lib/projectTone';
 
 const filters = [ ['', '全部'], ['image', '图片'], ['text', '文字'], ['url', '链接'] ] as const;
 
-function Cover({ item, small = false }: { item: CollectionSummary; small?: boolean }) {
+function Cover({ id, title, small = false }: { id: string; title: string; small?: boolean }) {
   const container = useRef<HTMLDivElement>(null);
   const [visible, setVisible] = useState(!small || typeof IntersectionObserver === 'undefined');
   useEffect(() => {
@@ -25,25 +27,87 @@ function Cover({ item, small = false }: { item: CollectionSummary; small?: boole
     observer.observe(container.current);
     return () => observer.disconnect();
   }, [visible]);
-  const Icon = item.content_types.includes('url') ? Link2 : item.content_types.includes('image') ? ImageIcon : AlignLeft;
+
   return (
     <div className="gallery-cover" ref={container}>
-      {item.cover_attachment_id && visible ? (
-        <AttachmentImage attachment={{ id: item.cover_attachment_id, filename: item.display_title || '图片附件',
-          mime_type: 'image/png', size_bytes: 0, position: 0 }} />
-      ) : (
-        <div className="gallery-paper">
-          <Icon aria-hidden="true" size={small ? 24 : 32} strokeWidth={1.7} />
-          {!small && <p>{item.excerpt || item.original_url || item.display_title}</p>}
-        </div>
-      )}
+      {visible && <AttachmentImage attachment={{
+        id, filename: title, mime_type: 'image/png', size_bytes: 0, position: 0,
+      }} />}
     </div>
   );
 }
 
-function createdAt(iso: string) {
+function CardHeader({ item, entry, small = false }: {
+  item: CollectionSummary; entry: GalleryEntry; small?: boolean;
+}) {
+  if (item.cover_attachment_id) {
+    return <Cover id={item.cover_attachment_id} title={entry.label} small={small} />;
+  }
+  if (entry.kind === 'note') {
+    return <div className="gallery-kicker"><span className="gallery-light" />{entry.shortType}</div>;
+  }
+  return (
+    <div className="gallery-sky">
+      <svg className="gallery-hills" viewBox="0 0 360 64" preserveAspectRatio="none" aria-hidden="true">
+        <path d="M0 34Q42 20 105 34T233 32Q310 3 360 10V64H0Z" />
+        <path d="M0 58Q71 29 151 43T273 41Q316 26 360 33V64H0Z" />
+      </svg>
+      <span className="gallery-source">
+        <Globe2 size={14} strokeWidth={1.8} aria-hidden="true" />
+        <bdi>{entry.domain && entry.domain !== entry.title ? entry.domain : entry.shortType}</bdi>
+      </span>
+      {entry.path && (!small || !entry.description) && <bdi className="gallery-path">{entry.path}</bdi>}
+    </div>
+  );
+}
+
+function CardMeta({ entry, iso, small = false }: { entry: GalleryEntry; iso: string; small?: boolean }) {
+  const { project } = entry;
   const stamp = dayStamp(iso);
-  return `${stamp.relative || stamp.month + stamp.day + '日'} ${formatClock(iso)}`;
+  const day = stamp.relative || stamp.month + stamp.day + '日';
+  const clock = formatClock(iso);
+  const name = project && <span className={`gallery-project ${projectToneClass(project.project_id)}`}>
+    <span>{project.name}</span>
+  </span>;
+  return (
+    <div className="gallery-meta">
+      {!project ? <span className="gallery-unfiled">待归类</span>
+        : small ? name : <Link to={`/projects/${project.project_id}`}>{name}</Link>}
+      <time dateTime={iso} aria-label={`${stamp.label} ${clock}`}>
+        {small ? stamp.relative || `${new Date(iso).getMonth() + 1}.${stamp.day.padStart(2, '0')}` : `${day}  ${clock}`}
+      </time>
+    </div>
+  );
+}
+
+function Thumbnail({ item, grid, current, select }: {
+  item: CollectionSummary; grid: boolean; current: boolean; select: (id: string) => void;
+}) {
+  const entry = galleryEntry(item);
+  return (
+    <div className={`gallery-thumb ${entry.tone}`} data-kind={entry.kind}>
+      {grid ? (
+        <>
+          <CardHeader item={item} entry={entry} small />
+          <div className="gallery-copy">
+            <span className="gallery-title">{entry.title}</span>
+            {entry.kind !== 'image' && entry.description && <p className="gallery-description">{entry.description}</p>}
+          </div>
+          <CardMeta entry={entry} iso={item.created_at} small />
+        </>
+      ) : item.cover_attachment_id ? (
+        <Cover id={item.cover_attachment_id} title={entry.label} small />
+      ) : (
+        <div className="gallery-mini" aria-hidden="true">
+          <span>{entry.domain?.split('.')[0].slice(0, 6) || entry.shortType}</span>
+          <bdi>{entry.hint}</bdi>
+        </div>
+      )}
+      <button type="button" className="gallery-pick" aria-label={`选择：${entry.label}`}
+        aria-description={entry.label !== entry.title ? entry.title : undefined} aria-pressed={current}
+        onClick={() => select(item.id)} />
+    </div>
+  );
 }
 
 function Feature({ item, previous, next, select, onToggle, pending }: {
@@ -54,9 +118,7 @@ function Feature({ item, previous, next, select, onToggle, pending }: {
   const drag = useRef<{ id: number; x: number; y: number; started: number } | null>(null);
   const suppressTap = useRef(false);
   const marked = isMarked(item);
-  const project = item.projects.find((p) => ['manual', 'confirmed', 'auto'].includes(p.decision));
-  const title = item.display_title || item.original_url || item.excerpt || '未命名收藏';
-  const description = item.cover_attachment_id ? item.excerpt : item.original_url;
+  const entry = galleryEntry(item);
   const state = { from: location.pathname + location.search };
 
   function move(event: PointerEvent<HTMLElement>) {
@@ -85,7 +147,7 @@ function Feature({ item, previous, next, select, onToggle, pending }: {
   }
 
   return (
-    <article className="gallery-feature" aria-label={title}
+    <article className={`gallery-feature ${entry.tone}`} data-kind={entry.kind} aria-label={entry.label}
       onDragStart={(event) => event.preventDefault()}
       onPointerDown={(event) => {
         if (event.button !== 0 || event.isPrimary === false) return;
@@ -100,18 +162,22 @@ function Feature({ item, previous, next, select, onToggle, pending }: {
         }
         suppressTap.current = false;
       }}>
-      <Cover item={item} />
-      <h1><CollectionLink id={item.id} state={state} aria-label={`查看详情：${title}`}>{title}</CollectionLink></h1>
+      <CardHeader item={item} entry={entry} />
+      <div className="gallery-copy">
+        <h1>
+          <CollectionLink id={item.id} state={state} aria-label={`查看详情：${entry.label}`}>
+            <span className="gallery-title">
+              {entry.kind === 'note' && !entry.description && entry.title.length <= 32 ? <mark>{entry.title}</mark> : entry.title}
+            </span>
+          </CollectionLink>
+        </h1>
+        {entry.description && <p className="gallery-description">{entry.description}</p>}
+      </div>
       <button className="gallery-mark" type="button" aria-pressed={marked} disabled={pending}
         aria-label={marked ? '取消标记' : '添加标记'} onClick={onToggle}>
-        <Bookmark aria-hidden="true" fill={marked ? 'currentColor' : 'none'} />
+        <Bookmark aria-hidden="true" size={22} strokeWidth={1.8} fill={marked ? 'currentColor' : 'none'} />
       </button>
-      {description && title !== description && <p className="gallery-description">{description}</p>}
-      <div className="gallery-meta">
-        {project && <><Link to={`/projects/${project.project_id}`}><Folder size={15} aria-hidden="true" />
-          <span>{project.name}</span></Link><span aria-hidden="true">·</span></>}
-        <time dateTime={item.created_at}>{createdAt(item.created_at)}</time>
-      </div>
+      <CardMeta entry={entry} iso={item.created_at} />
     </article>
   );
 }
@@ -156,7 +222,7 @@ export function GalleryPage() {
   useMobileBackLayer(grid, () => update({ grid: undefined }));
   const loading = marks.loading || (enabled && query.isPending);
   const failed = marks.error || (enabled && query.isError && !current);
-  const end = items.length + (hasNextPage ? '+' : '');
+  const end = String(items.length).padStart(grid ? 1 : 2, '0') + (hasNextPage ? '+' : '');
   return (
     <section className="gallery-page" aria-label={markedOnly ? '标记画廊' : '收藏画廊'}>
       <div className="gallery-filters" role="group" aria-label="收藏类型">
@@ -165,7 +231,7 @@ export function GalleryPage() {
             onClick={() => update({ kind: key, item: undefined })}>{label}</button>
         ))}
         {current && <span className="gallery-count" aria-live="polite">
-          {!grid && <><strong>{index + 1}</strong> / </>}{end}{grid && ' 条'}
+          {!grid && <><strong>{String(index + 1).padStart(2, '0')}</strong> / </>}{end}{grid && ' 条'}
         </span>}
       </div>
       {failed ? (
@@ -184,14 +250,9 @@ export function GalleryPage() {
           {!grid && <Feature key={current.id} item={current} previous={items[index - 1]} next={items[index + 1]}
             select={select} onToggle={() => marks.toggle(current)} pending={marks.pending} />}
           <div className={grid ? 'gallery-grid' : 'gallery-strip'} role="group" aria-label={grid ? '网格浏览' : '切换收藏'}>
-            {(grid ? items : items.slice(first, first + 5)).map((item) => {
-              const title = item.display_title || item.original_url || item.excerpt || '未命名收藏';
-              return <div key={item.id} className="gallery-thumb">
-                <Cover item={item} small />
-                <button type="button" aria-label={`选择：${title}`} aria-pressed={item.id === current.id}
-                  onClick={() => select(item.id)}>{grid && <span>{title}</span>}</button>
-              </div>;
-            })}
+            {(grid ? items : items.slice(first, first + 5)).map((item) => (
+              <Thumbnail key={item.id} item={item} grid={grid} current={item.id === current.id} select={select} />
+            ))}
           </div>
           {hasNextPage && (grid || index === items.length - 1) && (
             <button type="button" className="gallery-more" disabled={isFetching} onClick={() => void fetchNextPage()}>

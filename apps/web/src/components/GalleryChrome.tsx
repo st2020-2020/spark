@@ -15,7 +15,7 @@ export function GalleryHeader({ gallery, openMenu, expanded, suggestions }: {
         {suggestions > 0 && <span className="gallery-dot" aria-label={`${suggestions} 条待确认建议`} />}
       </button>
       <Link to="/collections?focus=search" aria-label="搜索全部收藏" onClick={guardNavigation}>
-        <Search aria-hidden="true" />
+        <Search size={21} strokeWidth={1.8} aria-hidden="true" />
       </Link>
       {gallery ? (
         <button type="button" aria-pressed={grid} aria-label={grid ? '切换为单篇' : '切换为网格'} onClick={() => {
@@ -23,7 +23,8 @@ export function GalleryHeader({ gallery, openMenu, expanded, suggestions }: {
           if (grid) next.delete('grid'); else next.set('grid', '1');
           setParams(next, { replace: true });
         }}>
-          {grid ? <PanelsTopLeft aria-hidden="true" /> : <LayoutGrid aria-hidden="true" />}
+          {grid ? <PanelsTopLeft size={20} strokeWidth={1.8} aria-hidden="true" />
+            : <LayoutGrid size={20} strokeWidth={1.8} aria-hidden="true" />}
         </button>
       ) : (
         <Link to="/inbox" aria-label="返回收藏画廊" onClick={guardNavigation}><ArrowLeft aria-hidden="true" /></Link>
@@ -54,11 +55,11 @@ export function GalleryNavigation({ hidden, section, onCapture }: {
       <div>
         {tabs.map(({ name, href, icon: Icon }) => (
           <Link key={name} to={href} aria-current={name === current ? 'page' : undefined} onClick={guardNavigation}>
-            <Icon size={24} aria-hidden="true" /><span>{name}</span>
+            <Icon size={21} strokeWidth={name === current ? 2.1 : 1.7} aria-hidden="true" /><span>{name}</span>
           </Link>
         ))}
       </div>
-      <button type="button" aria-label="记一条" onClick={onCapture}><Plus size={34} strokeWidth={1.8} aria-hidden="true" /></button>
+      <button type="button" aria-label="记一条" onClick={onCapture}><Plus size={29} strokeWidth={1.8} aria-hidden="true" /></button>
     </nav>
   );
 }

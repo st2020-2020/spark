@@ -92,6 +92,7 @@ import cloud.stwqy.spark.core.config.AppConfig
 import cloud.stwqy.spark.core.designsystem.LocalSparkColors
 import cloud.stwqy.spark.core.designsystem.LocalSparkReducedMotion
 import cloud.stwqy.spark.core.designsystem.SparkBrandMark
+import cloud.stwqy.spark.core.designsystem.SparkHeadingFont
 import cloud.stwqy.spark.core.designsystem.SparkHaptics
 import cloud.stwqy.spark.core.designsystem.SparkMotion
 import cloud.stwqy.spark.core.designsystem.SparkPalette
@@ -407,6 +408,7 @@ class WebActivity : ComponentActivity() {
                                     Text(
                                         "暂时连不上灵光",
                                         style = MaterialTheme.typography.headlineSmall,
+                                        fontFamily = SparkHeadingFont,
                                         modifier = Modifier.semantics { heading() },
                                     )
                                     Text(
