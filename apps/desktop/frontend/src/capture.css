@@ -619,7 +619,7 @@ button.hit {
   background:
     linear-gradient(0deg, var(--qy-paper), transparent 27%),
     linear-gradient(90deg, var(--qy-paper) 3%, transparent 64%),
-    url('./assets/qingye.webp') center 51% / cover no-repeat;
+    url('../../../../assets/journal/qingye.webp') center 51% / cover no-repeat;
 }
 [data-mode='dark'] .login-heading::before {
   opacity: 0.52;

@@ -18,10 +18,10 @@
 | 签名 | [Brand](../../apps/desktop/frontend/src/Brand.tsx) 在手帐收下成功时短暂点头、画出一笔橙红线。点击标志后在淡色点纹纸上显示完整签名、版本及快捷键。折叠侧栏和浮窗标题只用鸟。 |
 | 应用 | [AppIcon.svg](../../assets/brand/AppIcon.svg) 带暖色底和留白。[SmallIcon.svg](../../assets/brand/SmallIcon.svg) 专供 16、32 pt 及各自的双倍图。其他 128、256、512 pt 及双倍图均由大图生成，脚本见 [Makefile](../../apps/desktop/Makefile)。 |
 | 菜单栏 | [单色源图](../../assets/brand/MenuBar.svg) 导出为 [tray.png](../../apps/desktop/packaging/tray.png)，大小为 44 × 36 像素。AppKit 按 22 × 18 pt 显示，系统决定明暗。不要把彩色 Dock 图压缩进菜单栏。 |
-| 封面 | [晴野](../../apps/desktop/frontend/src/assets/qingye.webp) 作为本地背景。树林与房子靠右，左侧和底部渐隐到纸色，日期与标题放在左侧留白。暗色降低风景亮度。 |
-| 装饰 | [雏菊](../../apps/desktop/frontend/src/assets/daisies.svg) 落在便笺边缘，[小猫](../../apps/desktop/frontend/src/assets/kitten.svg) 标识当前设备账号入口。两者不承载状态。关闭「在时间线和画报显示相纸与便笺」后使用普通条目、标准照片和淡化的封面。 |
+| 封面 | [晴野](../../assets/journal/qingye.webp) 作为本地背景。树林与房子靠右，左侧和底部渐隐到纸色，日期与标题放在左侧留白。暗色降低风景亮度。 |
+| 装饰 | [雏菊](../../assets/journal/daisies.svg) 落在便笺边缘，[小猫](../../apps/desktop/frontend/src/assets/kitten.svg) 标识当前设备账号入口。两者不承载状态。关闭「在时间线和画报显示相纸与便笺」后使用普通条目、标准照片和淡化的封面。 |
 
-上述文件与前端一起打包。用户图像只从当前账号的记录读取，空收藏不显示演示笔记。
+晴野与雏菊放在 [assets/journal](../../assets/journal/README.md)，与 Web 共用。上述文件与前端一起打包。用户图像只从当前账号的记录读取，空收藏不显示演示笔记。
 
 ## 3. 颜色与字形
 
