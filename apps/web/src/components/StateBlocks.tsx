@@ -4,7 +4,8 @@ import { ApiError } from '../api/errors';
 import { splitHighlightSegments } from '../lib/highlight';
 import { useAutoLoadMore } from '../lib/motion';
 import { SparkGlyph } from './Brand';
-import { JarScene, NotebookScene, SearchScene } from './Illustrations';
+import { NotebookScene, SearchScene } from './Illustrations';
+import { MeadowScene } from './JournalArt';
 
 /** Skeleton placeholder shaped like the note cards it stands in for. */
 export function LoadingState({ message = '正在加载…' }: { message?: string }) {
@@ -41,7 +42,7 @@ export function EmptyState({
           <SparkGlyph size={18} />
         </span>
       )}
-      {art === 'jar' && <JarScene className="sp-empty-art" />}
+      {art === 'jar' && <MeadowScene className="sp-empty-art" />}
       {art === 'notebook' && <NotebookScene className="sp-empty-art" />}
       {art === 'search' && <SearchScene className="sp-empty-art" />}
       <p className="sp-empty-title">{title}</p>

@@ -272,11 +272,13 @@ it('shows a note whose whole body is its link only as the link card', async () =
   await note(api, `读这篇 ${url}`, { original_url: url });
 
   mount(api, '/collections');
-  // The card's link shows a shortened address, so the full URL as text can only be a body line.
+  // The link strip names the domain and path apart, so the full URL as text can only be a body line.
   const linkOnly = await screen.findByRole('article', { name: url });
   expect(within(linkOnly).queryByText(url)).not.toBeInTheDocument();
   expect(within(linkOnly).getAllByRole('link', { name: /example\.com/ }).length).toBeGreaterThan(0);
-  expect(screen.getByText(`读这篇 ${url}`)).toBeInTheDocument();
+  // Words of one's own stay; the address after them is the strip's job.
+  expect(screen.getByText('读这篇')).toBeInTheDocument();
+  expect(screen.queryByText(`读这篇 ${url}`)).not.toBeInTheDocument();
 });
 
 it('lets the AI invite be dismissed and keeps it dismissed for this account', async () => {

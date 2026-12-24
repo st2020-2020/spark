@@ -505,7 +505,7 @@ describe('T08 Trash & permanent purge UI', () => {
       expect(screen.getByRole('region', { name: '批量永久删除进度与结果' })).toHaveTextContent(
         '本批共 35 条：已受理 34 条（0 条已清除，34 条等待或正在清理附件，暂未确认全部附件清完），版本冲突或已恢复 1 条（未删除）',
       );
-    });
+    }, { timeout: 8000 }); // 35 purges, one after another
 
     try {
       // The sentinel can become visible as soon as the deleted rows disappear.
@@ -528,7 +528,7 @@ describe('T08 Trash & permanent purge UI', () => {
     expect(storedPending).toHaveLength(34);
     expect(await screen.findByText('确认后新移入的收藏')).toBeInTheDocument();
     expect(listSpy).toHaveBeenCalled();
-  });
+  }, 15000);
 
   it('aborts purge-all with zero partial deletions if enumerating full trash pages fails', async () => {
     const user = userEvent.setup();

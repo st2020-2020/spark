@@ -9,6 +9,7 @@ import {
   type ReadingPaneControls,
   type ReadingPaneOpenOptions,
 } from '../lib/readingPane';
+import { cardPlace, findCard, type HoldCardState } from '../lib/routeScroll';
 import { CollectionDetailView } from '../pages/CollectionDetailPage';
 
 // The note lives in the list's own `note` query parameter, so reloading or sharing the
@@ -23,16 +24,6 @@ function withoutNote(search: string): string {
   params.delete('note');
   const rest = params.toString();
   return rest ? `?${rest}` : '';
-}
-
-function focusCard(id: string) {
-  const cards = document.querySelectorAll<HTMLElement>('main [data-keyboard-card]');
-  for (const card of cards) {
-    if (card.dataset.collectionId === id) {
-      card.focus();
-      return;
-    }
-  }
 }
 
 /** Declares that the wrapped list page can show notes in a reading pane on wide screens. */
@@ -80,7 +71,7 @@ export function ReadingPaneHost({ children }: { children: ReactNode }) {
       params.set('note', id);
       // The first note adds one history entry; switching notes replaces it, so one Back
       // returns to the list without a pane.
-      const state: PaneRouteState = { readingPane: options };
+      const state: PaneRouteState & HoldCardState = { readingPane: options, holdCard: noteId ? undefined : cardPlace(id) };
       navigate({ pathname: location.pathname, search: `?${params}` }, { replace: Boolean(noteId), state });
       return true;
     },
@@ -90,7 +81,8 @@ export function ReadingPaneHost({ children }: { children: ReactNode }) {
   const close = useCallback(() => {
     if (!canLeavePane()) return;
     returnFocusTo.current = noteId;
-    navigate({ pathname: location.pathname, search: listSearch }, { replace: true });
+    const state: HoldCardState = { holdCard: noteId ? cardPlace(noteId) : undefined };
+    navigate({ pathname: location.pathname, search: listSearch }, { replace: true, state });
   }, [listSearch, location.pathname, navigate, noteId, canLeavePane]);
 
   const paneOpen = Boolean(noteId && (wide || wideNote === noteId));
@@ -100,7 +92,7 @@ export function ReadingPaneHost({ children }: { children: ReactNode }) {
     if (paneOpen || !returnFocusTo.current) return;
     const id = returnFocusTo.current;
     returnFocusTo.current = null;
-    focusCard(id);
+    findCard(id)?.focus({ preventScroll: true });
   }, [paneOpen]);
 
   useEffect(() => {

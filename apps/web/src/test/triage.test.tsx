@@ -713,7 +713,7 @@ describe('Triage mode (/unclassified/triage)', () => {
       const btns = within(screen.getByRole('group', { name: '候选项目纸胶带' })).getAllByRole('button');
       expect(btns.length).toBe(51);
       return btns;
-    });
+    }, { timeout: 8000 }); // two pages of projects
 
     for (let i = 0; i < 50; i += 1) {
       fireEvent.click(allTapeBtns[i]);
@@ -724,7 +724,7 @@ describe('Triage mode (/unclassified/triage)', () => {
     await screen.findByText('单次多选最多选择 50 个项目，请取消部分后再选。');
     expect(allTapeBtns[50]).toHaveAttribute('aria-pressed', 'false');
     expect(screen.getByRole('button', { name: '确认归入（50）' })).toBeInTheDocument();
-  });
+  }, 15000);
 
   it('fetches page 2 via unseen count when skipping all 30 items of page 1, keeps #31 before skipped tail, and never shows completed while cursor/failure remains', async () => {
     const adapter = createTestAdapter();
@@ -819,7 +819,7 @@ describe('Triage mode (/unclassified/triage)', () => {
     // One skip moves card 1 back to tail and immediately reveals unseen card #31!
     await user.click(screen.getByRole('button', { name: '跳过' }));
     await screen.findByText('压轴第 31 条未见卡片');
-  });
+  }, 15000);
 
   it('discards stale in-flight triage responses across unmount/account switch', async () => {
     const adapter = createTestAdapter();

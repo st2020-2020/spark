@@ -8,6 +8,24 @@ import { useLocation, useNavigationType } from 'react-router-dom';
 /** Route state for links that return to the page a note was opened from. */
 export const RETURN_SCROLL_STATE = { restoreScroll: true } as const;
 
+/**
+ * Opening a note beside a list folds the list up, and closing it unfolds it again. The route
+ * state carries where the note's card stood in the window, so it can be put back there.
+ */
+export interface HoldCardState {
+  holdCard?: { id: string; top: number };
+}
+
+export function findCard(id: string): HTMLElement | undefined {
+  const cards = document.querySelectorAll<HTMLElement>('main [data-keyboard-card]');
+  return Array.from(cards).find((card) => card.dataset.collectionId === id);
+}
+
+export function cardPlace(id: string): HoldCardState['holdCard'] {
+  const card = findCard(id);
+  return card && { id, top: card.getBoundingClientRect().top };
+}
+
 const MAX_REMEMBERED = 50;
 // Cached lists render at once, but a refetch can still be growing the page; stop
 // chasing the old offset after this long so a slow load never yanks the view later.
@@ -89,6 +107,9 @@ export function useRouteScroll(accountId: string | undefined) {
     } else if (previous.accountId === accountId && previous.pathname === location.pathname) {
       // A query change creates a history entry even when no scroll event fires.
       target = byEntry.get(previous.key) ?? window.scrollY;
+      const held = (location.state as HoldCardState | null)?.holdCard;
+      const card = held && findCard(held.id);
+      if (card) target = Math.max(0, window.scrollY + card.getBoundingClientRect().top - held.top);
     }
     remember(byEntry, location.key, target);
     remember(byUrl, url, target);

@@ -7,6 +7,7 @@ import { ApiError, getFriendlyErrorMessage } from '../api/errors';
 import { Modal } from '../components/Modal';
 import { PageHeader } from '../components/PageHeader';
 import { EmptyState, ErrorBanner, LoadingState } from '../components/StateBlocks';
+import { Sprig } from '../components/JournalArt';
 import { useApi } from '../context/ApiContext';
 import { useToast } from '../context/ToastContext';
 import { isAndroidWorkspace } from '../lib/androidWorkspace';
@@ -302,7 +303,7 @@ export function ProjectsPage() {
                   }`}
                   aria-hidden="true"
                 >
-                  <Folder size={18} strokeWidth={2} />
+                  {isAndroidWorkspace ? <Folder size={18} strokeWidth={2} /> : <Sprig projectId={proj.id} />}
                 </span>
                 <div className="sp-project-row-body">
                   <h2 className="sp-project-row-title sp-break-anywhere">{proj.name}</h2>

@@ -85,7 +85,7 @@ describe('capture and recall', () => {
     await screen.findByRole('button', { name: '移除标签 观察' });
     expect(editor).not.toHaveTextContent('#观');
     const save = vi.spyOn(api, 'createCollection').mockRejectedValueOnce(new Error('暂时离线'));
-    await userEvent.click(screen.getByRole('button', { name: '保存收藏' }));
+    await userEvent.click(screen.getByRole('button', { name: '收下' }));
     await screen.findByText('暂时离线');
     const session = await api.currentSession();
     const draft = loadDraft<CollectionDraft>(session.user.id, 'inbox').data!;
@@ -113,7 +113,7 @@ describe('capture and recall', () => {
     expect(api.createTag).toHaveBeenCalledOnce();
     fireEvent.keyDown(editor, { key: 'Escape' });
     await act(async () => { release(); await response; });
-    await waitFor(() => expect(screen.getByRole('button', { name: '保存收藏' })).toBeEnabled());
+    await waitFor(() => expect(screen.getByRole('button', { name: '收下' })).toBeEnabled());
     expect(editor).toHaveTextContent('笔记 #新标签');
     expect(screen.queryByRole('button', { name: '移除标签 新标签' })).toBeNull();
   });

@@ -64,7 +64,10 @@ import {
   derivePlainText,
   isTextJustTheLink,
   isValidHttpUrl,
+  withoutEdgeLinks,
 } from '../lib/document';
+import { isAndroidWorkspace } from '../lib/androidWorkspace';
+import { SENTENCE_MAX } from '../lib/noteLayout';
 import { applyReadReceipt } from '../lib/collectionReadState';
 import { captureAuthSession, isSameAuthSession, type AuthSessionSnapshot } from '../lib/authSession';
 import { confirmLeavingImageDraft, loadDraft, removeDraft, saveDraft, useBeforeUnloadWarning } from '../lib/drafts';
@@ -1604,6 +1607,28 @@ export function CollectionDetailView({
     }
   };
 
+  // The server returns phrases only while they still apply to this content.
+  const searchPhrases = !collection.ai_excluded &&
+    collection.organization.content_version === collection.content_version &&
+    (collection.organization.search_phrases?.length ?? 0) > 0 && (
+    <div className="sp-org-summary-card">
+      <div>
+        <div className="sp-org-field-label">找回用的说法</div>
+        <p className="sp-org-field-value sp-break-anywhere">
+          {collection.organization.search_phrases?.join('、')}
+        </p>
+        <p className="sp-help">搜索时，这些说法也能找到这条收藏。</p>
+      </div>
+    </div>
+  );
+  const shownDocument = isAndroidWorkspace
+    ? collection.document
+    : withoutEdgeLinks(collection.document, collection.original_url);
+  const plainText = derivePlainText(shownDocument).trim();
+  // A sentence or two gets the whole page: large type, and the meadow closing it off below.
+  const isShort = !isAndroidWorkspace && !isEditing && plainText !== '' &&
+    Array.from(plainText).length <= SENTENCE_MAX && collection.attachments.length === 0;
+
   return (
     <div>
       <div className="sp-detail-bar">
@@ -1742,7 +1767,11 @@ export function CollectionDetailView({
       )}
 
       {/* Reading / editing card: body and source first */}
-      <article className="sp-card sp-detail-card">
+      <article
+        className={`sp-card sp-detail-card ${isEditing ? 'is-editing' : ''}`}
+        data-short={isShort || undefined}
+      >
+        <div className="qy-detail-main">
         <div className="sp-detail-meta">
           <time dateTime={collection.created_at}>{formatDateTime(collection.created_at)}</time>
           {collection.updated_at !== collection.created_at && (
@@ -1762,7 +1791,7 @@ export function CollectionDetailView({
             {!(
               collection.original_url &&
               isTextJustTheLink(derivePlainText(collection.document), collection.original_url)
-            ) && <SafeDocumentView document={collection.document} />}
+            ) && <SafeDocumentView document={shownDocument} />}
             <ImageNotes collection={collection} />
 
 
@@ -2041,6 +2070,10 @@ export function CollectionDetailView({
           </section>
         )}
 
+        {!isAndroidWorkspace && <CollectionThreadTimeline collection={collection} />}
+        </div>
+
+        <div className="qy-detail-side">
         {/* Intent */}
         {!isEditing && collection.intent && (
           <section className="sp-section">
@@ -2584,20 +2617,7 @@ export function CollectionDetailView({
                       )}
                     </div>
                   )}
-                  {/* The server returns phrases only while they still apply to this content. */}
-                  {!collection.ai_excluded &&
-                    collection.organization.content_version === collection.content_version &&
-                    (collection.organization.search_phrases?.length ?? 0) > 0 && (
-                    <div className="sp-org-summary-card">
-                      <div>
-                        <div className="sp-org-field-label">找回用的说法</div>
-                        <p className="sp-org-field-value sp-break-anywhere">
-                          {collection.organization.search_phrases?.join('、')}
-                        </p>
-                        <p className="sp-help">搜索时，这些说法也能找到这条收藏。</p>
-                      </div>
-                    </div>
-                  )}
+                  {isAndroidWorkspace && searchPhrases}
                 </div>
               )}
             </details>
@@ -2610,7 +2630,9 @@ export function CollectionDetailView({
           />
         </section>
 
-        <CollectionThreadTimeline collection={collection} />
+        {isAndroidWorkspace && <CollectionThreadTimeline collection={collection} />}
+
+        {!isAndroidWorkspace && searchPhrases}
 
         {/* Secondary / collapsed extractions and revisions */}
         <section className="sp-section sp-section--quiet">
@@ -2645,6 +2667,7 @@ export function CollectionDetailView({
             </div>
           </details>
         </section>
+        </div>
       </article>
 
       <Modal open={revisionsOpen} title="内容修订历史" onClose={() => setRevisionsOpen(false)}>

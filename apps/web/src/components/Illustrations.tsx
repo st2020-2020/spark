@@ -8,12 +8,12 @@ function Star({ x, y, scale = 1, className }: { x: number; y: number; scale?: nu
   return <path d={STAR} transform={`translate(${x} ${y}) scale(${scale})`} className={className} />;
 }
 
-/** A glass jar keeping a spark; small sparks drift toward it when `animated`. */
-export function JarScene({ animated = false, className = '' }: { animated?: boolean; className?: string }) {
+/** A glass jar keeping a spark; the Android workspace still uses it for empty states. */
+export function JarScene({ className = '' }: { className?: string }) {
   return (
     <svg
       viewBox="0 0 220 170"
-      className={`sp-art ${animated ? 'sp-art--animated' : ''} ${className}`}
+      className={`sp-art ${className}`}
       aria-hidden="true"
       focusable="false"
     >
@@ -26,18 +26,10 @@ export function JarScene({ animated = false, className = '' }: { animated?: bool
       <Star x={110} y={108} scale={1.9} className="sp-art-spark" />
       <circle cx="127" cy="88" r="3.2" className="sp-art-spark" />
       <circle cx="94" cy="128" r="2.4" className="sp-art-spark" />
-      <g className="sp-art-drift sp-art-drift--1">
-        <Star x={40} y={58} scale={0.9} className="sp-art-spark" />
-      </g>
-      <g className="sp-art-drift sp-art-drift--2">
-        <Star x={182} y={44} scale={0.7} className="sp-art-primary-soft" />
-      </g>
-      <g className="sp-art-drift sp-art-drift--3">
-        <circle cx="176" cy="104" r="4" className="sp-art-spark" />
-      </g>
-      <g className="sp-art-drift sp-art-drift--4">
-        <circle cx="34" cy="116" r="3" className="sp-art-primary-soft" />
-      </g>
+      <Star x={40} y={58} scale={0.9} className="sp-art-spark" />
+      <Star x={182} y={44} scale={0.7} className="sp-art-primary-soft" />
+      <circle cx="176" cy="104" r="4" className="sp-art-spark" />
+      <circle cx="34" cy="116" r="3" className="sp-art-primary-soft" />
     </svg>
   );
 }

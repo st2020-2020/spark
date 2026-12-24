@@ -7,12 +7,15 @@ import { getFriendlyErrorMessage, isApiErrorCode } from '../api/errors';
 import { CollectionCard } from '../components/CollectionCard';
 import { CollectionComposer, type ComposerDraftSnapshot } from '../components/CollectionComposer';
 import { DeleteProjectConfirmModal } from '../components/DeleteProjectConfirmModal';
+import { Sprig } from '../components/JournalArt';
 import { Modal } from '../components/Modal';
+import { NoteGallery, ViewSwitch } from '../components/NoteGallery';
 import { PageHeader } from '../components/PageHeader';
-import { EmptyState, ErrorBanner, LoadingState } from '../components/StateBlocks';
+import { EmptyState, ErrorBanner, LoadMore, LoadingState } from '../components/StateBlocks';
 import { useApi } from '../context/ApiContext';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
+import { isAndroidWorkspace } from '../lib/androidWorkspace';
 import { captureAuthSession, isSameAuthSession, type AuthSessionSnapshot } from '../lib/authSession';
 import {
   isDraftMeaningful,
@@ -23,7 +26,10 @@ import {
 } from '../lib/drafts';
 import { contentTypeLabels, formatRelativeTime, projectStateLabel } from '../lib/format';
 import { generateIdempotencyKey } from '../lib/idempotency';
+import { useListView } from '../lib/listView';
+import { layoutList } from '../lib/noteLayout';
 import { projectToneClass } from '../lib/projectTone';
+import { useReadingPane } from '../lib/readingPane';
 import { removeSidebarPinnedId } from '../lib/sidebarPrefs';
 
 export function ProjectDetailPage() {
@@ -33,6 +39,8 @@ export function ProjectDetailPage() {
   const { user } = useAuth();
   const { pushToast } = useToast();
   const queryClient = useQueryClient();
+  const [view, setView] = useListView();
+  const reading = Boolean(useReadingPane()?.openId);
 
   const [params, setParams] = useSearchParams();
   const typeFilter = (params.get('type') ?? '') as CollectionType | '';
@@ -390,13 +398,30 @@ export function ProjectDetailPage() {
   if (!project) return null;
 
   const hits = collectionsQuery.data?.pages.flatMap((p) => p.items) ?? [];
+  const searching = Boolean(debouncedKeyword);
+  // Matches are read one by one, and beside an open note the list is a plain column.
+  const gallery = !isAndroidWorkspace && view === 'gallery' && !searching && !reading;
+  const layouts = isAndroidWorkspace || searching
+    ? undefined
+    : layoutList(hits.map((hit) => hit.collection), collectionsQuery.hasNextPage);
+  const renderHit = (hit: (typeof hits)[number]) => (
+    <CollectionCard
+      key={hit.collection.id}
+      collection={hit.collection}
+      snippets={hit.snippets}
+      searchQuery={debouncedKeyword}
+      currentProjectId={project.id}
+      layout={layouts?.get(hit.collection.id)}
+    />
+  );
   // A project without material keeps its empty state; a failed overview only drops this row.
   const lastActivityAt = overviewQuery.data?.last_activity_at;
   const overview = lastActivityAt ? overviewQuery.data : undefined;
   const tagFilterListed = overview?.top_tags.some((tag) => tag.id === tagFilter) ?? false;
 
-  return (
-    <div>
+  // The same pieces in two frames: a tinted heading with the project's plant, or the plain page of the APK.
+  const toolbarTop = (
+    <>
       <div className="sp-detail-bar">
         <Link to="/projects" className="sp-btn--quiet sp-back-link">
           <ArrowLeft size={18} strokeWidth={2} aria-hidden="true" />
@@ -418,8 +443,10 @@ export function ProjectDetailPage() {
           </button>
         </div>
       </div>
-
-      <span className={`sp-tape sp-tape--header ${projectToneClass(project.id)}`} aria-hidden="true" />
+    </>
+  );
+  const title = (
+    <>
       <PageHeader
         title={project.name}
         badge={
@@ -432,25 +459,10 @@ export function ProjectDetailPage() {
           </span>
         }
       />
-
-      {(project.description || project.focus_points.length > 0) && (
-        <details className="sp-details sp-project-about">
-          <summary>项目说明与关注点</summary>
-          <div className="sp-project-about-body">
-            {project.description && <p className="sp-break-anywhere">{project.description}</p>}
-            {project.focus_points.length > 0 && (
-              <div className="sp-row">
-                {project.focus_points.map((fp) => (
-                  <span key={fp} className="sp-pill sp-pill--outline">
-                    {fp}
-                  </span>
-                ))}
-              </div>
-            )}
-          </div>
-        </details>
-      )}
-
+    </>
+  );
+  const overviewChips = (
+    <>
       {overview && lastActivityAt && (
         <section className="sp-project-overview" aria-label="项目概览">
           {overview.unread_count > 0 && (
@@ -495,6 +507,56 @@ export function ProjectDetailPage() {
           </button>
         </div>
       )}
+    </>
+  );
+  const heading = isAndroidWorkspace ? (
+    <>
+      {toolbarTop}
+      <span className={`sp-tape sp-tape--header ${projectToneClass(project.id)}`} aria-hidden="true" />
+      {title}
+
+      {(project.description || project.focus_points.length > 0) && (
+        <details className="sp-details sp-project-about">
+          <summary>项目说明与关注点</summary>
+          <div className="sp-project-about-body">
+            {project.description && <p className="sp-break-anywhere">{project.description}</p>}
+            {project.focus_points.length > 0 && (
+              <div className="sp-row">
+                {project.focus_points.map((fp) => (
+                  <span key={fp} className="sp-pill sp-pill--outline">
+                    {fp}
+                  </span>
+                ))}
+              </div>
+            )}
+          </div>
+        </details>
+      )}
+
+      {overviewChips}
+    </>
+  ) : (
+    <header className="qy-project-head">
+      {toolbarTop}
+      <div className="qy-project-intro">
+        <div>
+          {title}
+          {project.description && <p className="qy-project-about sp-break-anywhere">{project.description}</p>}
+          {project.focus_points.length > 0 && (
+            <ul className="qy-project-focus" aria-label="关注点">
+              {project.focus_points.map((fp) => <li key={fp}>{fp}</li>)}
+            </ul>
+          )}
+          {overviewChips}
+        </div>
+        <Sprig projectId={project.id} className="qy-sprig--large" />
+      </div>
+    </header>
+  );
+
+  return (
+    <div className={isAndroidWorkspace ? undefined : 'qy-project'}>
+      {heading}
 
       {project.state !== 'active' && (
         <div className="sp-banner sp-banner--info sp-spaced">
@@ -504,11 +566,13 @@ export function ProjectDetailPage() {
         </div>
       )}
 
-      <CollectionComposer
-        key={`${project.id}:${composerResetKey}`}
-        defaultProjectId={project.id}
-        draftSnapshotRef={composerSnapshotRef}
-      />
+      <div className="sp-project-composer">
+        <CollectionComposer
+          key={`${project.id}:${composerResetKey}`}
+          defaultProjectId={project.id}
+          draftSnapshotRef={composerSnapshotRef}
+        />
+      </div>
 
       <div className="sp-list-toolbar">
         <div className="sp-search-bar">
@@ -579,6 +643,9 @@ export function ProjectDetailPage() {
             <option key={value} value={value}>{label}</option>
           ))}
         </select>
+        {!isAndroidWorkspace && !searching && !reading && hits.length > 0 && (
+          <ViewSwitch view={view} onChange={setView} />
+        )}
       </div>
 
       {collectionsQuery.isLoading && <LoadingState message="正在加载关联收藏…" />}
@@ -592,17 +659,19 @@ export function ProjectDetailPage() {
         />
       )}
 
-      <div className="sp-note-list">
-        {hits.map((hit) => (
-          <CollectionCard
-            key={hit.collection.id}
-            collection={hit.collection}
-            snippets={hit.snippets}
-            searchQuery={debouncedKeyword}
-            currentProjectId={project.id}
-          />
-        ))}
-      </div>
+      {gallery ? (
+        <NoteGallery>
+          {hits.map((hit) => <div key={hit.collection.id} className="qy-tile">{renderHit(hit)}</div>)}
+        </NoteGallery>
+      ) : (
+        <div className="sp-note-list">{hits.map(renderHit)}</div>
+      )}
+      <LoadMore
+        hasNextPage={collectionsQuery.hasNextPage}
+        isFetching={collectionsQuery.isFetchingNextPage}
+        isError={collectionsQuery.isFetchNextPageError}
+        onLoad={() => void collectionsQuery.fetchNextPage()}
+      />
 
       <Modal open={editOpen} title="编辑项目" onClose={() => setEditOpen(false)}>
         <form onSubmit={handleEditSubmit} className="sp-stack sp-stack--loose">

@@ -1,6 +1,8 @@
 import { ExternalLink, Globe, Loader2, RefreshCw } from 'lucide-react';
 import type { LinkPreview } from '../api/types';
+import { isAndroidWorkspace } from '../lib/androidWorkspace';
 import { isValidHttpUrl } from '../lib/document';
+import { SiteSeal } from './JournalArt';
 
 function extractHost(url: string): string {
   try {
@@ -153,6 +155,7 @@ export function LinkPreviewCard({
 
     return (
       <div className={`sp-link-card sp-link-card--detail ${className}`.trim()}>
+        {!isAndroidWorkspace && <SiteSeal url={originalUrl} site={preview?.site_name} />}
         <div className="sp-link-card-head">
           <span className="sp-link-card-site sp-truncate">
             <Globe size={13} strokeWidth={2} aria-hidden="true" />

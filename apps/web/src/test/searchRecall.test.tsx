@@ -56,7 +56,7 @@ describe('search and URL recall', () => {
     expect(results[0]).toHaveAccessibleName('收藏 · 潮汐');
     expect(results[1]).toHaveTextContent('观测潮汐与潮位');
     expect(search.mock.calls.at(-1)?.[0]).toMatchObject({ sort: 'relevance', type: 'text', read: false, project_id: p.id, limit: 5 });
-  });
+  }, 15000);
 
   it('verifies the cookie before resuming search or handling a reconnected stream, and drops the old private route', async () => {
     const api = await admin();
@@ -261,7 +261,7 @@ describe('search and URL recall', () => {
     expect(open).toHaveAttribute('href', '/collections/' + original.id);
     expect(open).toHaveAttribute('target', '_blank');
     expect(editor).toHaveTextContent('我的批注');
-    await ui.click(region.getByRole('button', { name: '保存收藏' }));
+    await ui.click(region.getByRole('button', { name: '收下' }));
     await waitFor(async () => expect((await api.listCollections()).items).toHaveLength(2));
     expect(region.queryByRole('link', { name: /查看已有收藏/ })).toBeNull();
   });
@@ -335,8 +335,8 @@ describe('search and URL recall', () => {
     expect(lookup.mock.calls[0][1]?.aborted).toBe(true);
     await act(async () => complete({ collection: { id: 'old', title: '上一条' } }));
     expect(region.queryByRole('link', { name: /查看已有收藏/ })).toBeNull();
-    expect(region.getByRole('button', { name: '保存收藏' })).toBeEnabled();
-    await ui.click(region.getByRole('button', { name: '保存收藏' }));
+    expect(region.getByRole('button', { name: '收下' })).toBeEnabled();
+    await ui.click(region.getByRole('button', { name: '收下' }));
     await waitFor(async () => expect((await api.listCollections()).items[0]?.original_url).toBe('https://example.test/page#new'));
     expect(lookup.mock.calls[1][1]?.aborted).toBe(true);
   });

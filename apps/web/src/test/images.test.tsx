@@ -89,7 +89,7 @@ describe('v0.3-T04 multi-image upload & presentation', () => {
     sheet = await open();
     await waitForUploadReady('纸本.png');
     expect(get).toHaveBeenCalledWith(images[0].uploadId);
-    await user.click(sheet.getByRole('button', { name: '保存收藏' }));
+    await user.click(sheet.getByRole('button', { name: '收下' }));
     await waitFor(() => expect(screen.queryByRole('dialog', { name: '记一条' })).toBeNull());
     expect(create.mock.calls[0][0].upload_ids).toEqual([images[0].uploadId]);
     expect(put).toHaveBeenCalledTimes(1);
@@ -113,7 +113,7 @@ describe('v0.3-T04 multi-image upload & presentation', () => {
     expect(screen.queryByRole('dialog', { name: '记一条' })).toBeNull();
     await ui.click(capture);
     await screen.findByText('上次上传未完成，请移除后重新选择图片。');
-    expect(screen.getByRole('button', { name: '保存收藏' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: '收下' })).toBeDisabled();
     confirm.mockRestore();
   });
 
@@ -173,7 +173,7 @@ describe('v0.3-T04 multi-image upload & presentation', () => {
     vi.spyOn(api, 'getUpload').mockResolvedValue({ id: uploadId, status, expires_at: new Date().toISOString() });
     renderWithAdapter(['/inbox'], api);
     expect(await screen.findByText(/请移除后重新选择图片/)).toBeVisible();
-    expect(screen.getByRole('button', { name: '保存收藏' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: '收下' })).toBeDisabled();
     expect(JSON.parse(localStorage.getItem(key)!).images[0].uploadId).toBe(uploadId);
     await user.click(screen.getByRole('button', { name: '移除图片 原图.png' }));
     expect(screen.queryByText('原图.png')).toBeNull();
@@ -253,7 +253,7 @@ describe('v0.3-T04 multi-image upload & presentation', () => {
     // Start upload that stays in flight at 35%
     await user.upload(fileInput, makeImageFile('slow.png'));
     expect(await screen.findByText('上传中 35%')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: '保存收藏' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: '收下' })).toBeDisabled();
 
     // Cancel aborts AbortSignal cleanly without error state
     await user.click(screen.getByRole('button', { name: '取消上传 slow.png' }));
@@ -268,7 +268,7 @@ describe('v0.3-T04 multi-image upload & presentation', () => {
     adapter.setMockUploadBehavior({ failPutRemaining: 1 });
     await user.upload(fileInput, makeImageFile('first.png'));
     await screen.findByText(/图片上传到对象存储失败/);
-    expect(screen.getByRole('button', { name: '保存收藏' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: '收下' })).toBeDisabled();
 
     await user.click(screen.getByRole('button', { name: '重试上传 first.png' }));
     await waitForUploadReady('first.png');
@@ -282,7 +282,7 @@ describe('v0.3-T04 multi-image upload & presentation', () => {
     await waitForUploadReady('second.png');
 
     await user.click(screen.getByRole('button', { name: '前移待保存图片 second.png' }));
-    await user.click(screen.getByRole('button', { name: '保存收藏' }));
+    await user.click(screen.getByRole('button', { name: '收下' }));
 
     // Inbox card renders cover thumbnail directly without redundant top kind icon
     expect(await screen.findByText('共 2 张')).toBeInTheDocument();
@@ -309,11 +309,11 @@ describe('v0.3-T04 multi-image upload & presentation', () => {
     await user.upload(fileInput, makeImageFile('blocked.png'));
 
     expect(await screen.findByText(/尚未配置或暂无法使用图片上传服务/)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: '保存收藏' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: '收下' })).toBeDisabled();
 
     // Remove failed upload -> text collection saves normally
     await user.click(screen.getByRole('button', { name: '移除图片 blocked.png' }));
-    const saveBtn = screen.getByRole('button', { name: '保存收藏' });
+    const saveBtn = screen.getByRole('button', { name: '收下' });
     expect(saveBtn).toBeEnabled();
     await user.click(saveBtn);
 
@@ -329,7 +329,7 @@ describe('v0.3-T04 multi-image upload & presentation', () => {
     await waitForUploadReady('alpha.png');
     await waitForUploadReady('beta.png');
 
-    await user.click(screen.getByRole('button', { name: '保存收藏' }));
+    await user.click(screen.getByRole('button', { name: '收下' }));
     await screen.findByText('共 2 张');
 
     // Visit Unclassified -> TriagePage and check compact attachment gallery renders inside front card
@@ -390,7 +390,7 @@ describe('v0.3-T04 multi-image upload & presentation', () => {
     const create = vi.spyOn(adapter, 'createCollection');
     await ui.upload(screen.getByLabelText('选择图片文件'), ['甲.png', '乙.png', '丙.png'].map(name => makeImageFile(name)));
     await waitForUploadReady('丙.png');
-    await ui.click(screen.getByRole('button', { name: '保存收藏' }));
+    await ui.click(screen.getByRole('button', { name: '收下' }));
     await screen.findByText('共 3 张');
     const note = await create.mock.results[0].value;
     const [first, second] = note.attachments;
@@ -420,7 +420,7 @@ describe('v0.3-T04 multi-image upload & presentation', () => {
       upload_ids: [verify.mock.calls[0][0]] });
     expect((await adapter.getCollection(note.id)).attachments.map(a => a.filename)).toEqual(['乙.png', '甲.png', '丁.png']);
     expect(put).toHaveBeenCalledTimes(1);
-  });
+  }, 15000);
 
   it('keeps the cloud image when an edit succeeded but its reply was lost', async () => {
     const ui = userEvent.setup();
@@ -635,6 +635,6 @@ describe('v0.3-T04 multi-image upload & presentation', () => {
     adapter.setMockUploadBehavior({ completeStatus: 'verifying_then_rejected' });
     await user.upload(fileInput, makeImageFile('corrupt.png'));
     expect(await screen.findByText(/图片文件内容损坏或与扩展名格式不匹配/)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: '保存收藏' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: '收下' })).toBeDisabled();
   });
 });

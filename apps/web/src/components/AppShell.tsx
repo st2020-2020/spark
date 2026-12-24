@@ -54,6 +54,7 @@ import {
   togglePinnedWithMeta,
   type SidebarPrefs,
 } from '../lib/sidebarPrefs';
+import { useWideReading } from '../lib/readingPane';
 import { BrandLink, SparkGlyph } from './Brand';
 import { CommandPalette } from './CommandPalette';
 import { SidebarCustomizePopover } from './SidebarCustomizePopover';
@@ -379,6 +380,7 @@ export function AppShell({
   // The part before "@" is enough to recognise the account; the full address is in the tooltip.
   const accountName = user?.email?.split('@')[0] || '账号';
   const isInbox = location.pathname === '/inbox';
+  const roomy = useWideReading();
   const gallery = isGalleryRoute(location.pathname, location.search);
   const mobileWorkspace = isMobileHost();
   const localDraftsEntry = hasLocalDraftsEntry();
@@ -717,7 +719,8 @@ export function AppShell({
         <aside className="sp-sidebar" aria-label="主导航">
           <div className="sp-sidebar-top">
             <BrandLink className="sp-brand--sidebar" />
-            <ActivityCalendar key={user?.id} />
+            {/* Wide windows have it beside the inbox instead. */}
+            {(isAndroidWorkspace || !roomy) && <ActivityCalendar key={user?.id} />}
 
             <div className="sp-sidebar-actions">
               <button type="button" className="sp-capture-btn" onClick={handleQuickCapture}>

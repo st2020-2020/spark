@@ -25,7 +25,8 @@ import type {
 } from '../api/types';
 import { ApiError, getFriendlyErrorMessage, isApiErrorCode } from '../api/errors';
 import { AttachmentGallery } from '../components/AttachmentGallery';
-import { JarScene } from '../components/Illustrations';
+import { MeadowScene } from '../components/JournalArt';
+import { SENTENCE_MAX } from '../lib/noteLayout';
 import { LinkPreviewCard } from '../components/LinkPreviewCard';
 import { ProjectSuggestionEvidence } from '../components/ProjectSuggestionEvidence';
 import { ErrorBanner, LoadingState } from '../components/StateBlocks';
@@ -1268,7 +1269,7 @@ export function TriagePage() {
 
       {isCompleted && (
         <section className="sp-triage-done sp-card" aria-label="本轮整理完成">
-          <JarScene />
+          <MeadowScene />
           <h2 className="sp-triage-done-title">本轮整理完成</h2>
           <p className="sp-help">
             {processedCount > 0
@@ -1330,7 +1331,8 @@ export function TriagePage() {
               )}
 
               {bodyText && (
-                <p className="sp-triage-card-body sp-break-anywhere">{bodyText}</p>
+                <p className="sp-triage-card-body sp-break-anywhere"
+                  data-short={Array.from(bodyText).length <= SENTENCE_MAX || undefined}>{bodyText}</p>
               )}
 
               {originalUrl && (

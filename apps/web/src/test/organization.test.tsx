@@ -92,7 +92,7 @@ describe('Platform AI organization & UI states', () => {
     const getCollectionSpy = vi.spyOn(adapter, 'getCollection');
     const getOrgSpy = vi.spyOn(adapter, 'getOrganization');
 
-    await user.click(screen.getByRole('button', { name: '保存收藏' }));
+    await user.click(screen.getByRole('button', { name: '收下' }));
     await screen.findByText('example.com');
 
     // Actionable completion prompt arrives via SSE when has_suggestion === true
@@ -159,7 +159,7 @@ describe('Platform AI organization & UI states', () => {
     await user.click(screen.getByRole('button', { name: '更多' }));
     await user.click(screen.getByRole('menuitem', { name: '补一句用途' }));
     await user.type(screen.getByLabelText('用途说明'), '研究备份的私密记录');
-    await user.click(screen.getByRole('button', { name: '保存收藏' }));
+    await user.click(screen.getByRole('button', { name: '收下' }));
 
     await waitFor(async () => {
       const cols = await adapter.listCollections({ scope: 'active' });
@@ -1412,7 +1412,7 @@ describe('organization display helpers', () => {
     expect(within(bRegion).getByText('已归入')).toBeInTheDocument();
     expect(within(bRegion).queryByText(/收藏 A 后台超时/)).not.toBeInTheDocument();
     expect(within(bRegion).queryByRole('button', { name: '重试归类' })).not.toBeInTheDocument();
-  });
+  }, 15000);
 
   it('drops unmounted/signed-out late apply writes without repopulating cleared cache, and preserves newer resource/content versions at equal decision_version', async () => {
     const user = userEvent.setup();

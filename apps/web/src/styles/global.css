@@ -98,9 +98,6 @@ button:disabled {
     scroll-behavior: auto !important;
   }
 
-  /* Keep the drifting sparks visible at rest instead of ending on their faded keyframe. */
-  .sp-art-drift,
-  .sp-art-glow,
   .sp-note--fresh::after,
   .sp-page-stage,
   .sp-note-organizing-dot,
@@ -461,10 +458,6 @@ button:disabled {
   letter-spacing: -0.01em;
 }
 
-.sp-jar-spark {
-  fill: var(--sp-spark);
-}
-
 .sp-brand-mark {
   width: 32px;
   height: 32px;
@@ -476,14 +469,6 @@ button:disabled {
   justify-content: center;
   flex-shrink: 0;
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.06), 0 1px 2px rgba(var(--sp-shadow-rgb), 0.18);
-}
-
-.sp-brand-mark--lg {
-  width: 52px;
-  height: 52px;
-  border-radius: 16px;
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08), 0 10px 30px color-mix(in srgb, var(--sp-primary) 28%, transparent),
-    0 2px 6px rgba(var(--sp-shadow-rgb), 0.2);
 }
 
 /* ==========================================================================
@@ -3484,45 +3469,6 @@ a.sp-tape:hover {
 .sp-art-tape { fill: var(--sp-spark); opacity: 0.9; }
 .sp-art-lens { fill: color-mix(in srgb, var(--sp-accent) 70%, transparent); stroke: var(--sp-fg-soft); stroke-width: 4; }
 .sp-art-handle { fill: none; stroke: var(--sp-primary); stroke-width: 9; stroke-linecap: round; }
-
-@keyframes sp-drift {
-  0% {
-    opacity: 0;
-    transform: translate(0, 0);
-  }
-  20%,
-  70% {
-    opacity: 1;
-  }
-  100% {
-    opacity: 0;
-    transform: translate(var(--dx), var(--dy));
-  }
-}
-
-@keyframes sp-glow {
-  0%,
-  100% {
-    opacity: 0.35;
-  }
-  50% {
-    opacity: 0.6;
-  }
-}
-
-.sp-art--animated .sp-art-drift {
-  transform-box: fill-box;
-  animation: sp-drift 5.5s ease-in-out infinite;
-}
-
-.sp-art--animated .sp-art-drift--1 { --dx: 34px; --dy: 26px; animation-delay: 0s; }
-.sp-art--animated .sp-art-drift--2 { --dx: -38px; --dy: 30px; animation-delay: 1.4s; }
-.sp-art--animated .sp-art-drift--3 { --dx: -34px; --dy: 4px; animation-delay: 2.8s; }
-.sp-art--animated .sp-art-drift--4 { --dx: 36px; --dy: -8px; animation-delay: 4.1s; }
-
-.sp-art--animated .sp-art-glow {
-  animation: sp-glow 4.5s ease-in-out infinite;
-}
 
 /* Classification tray attached under a card (待归类) */
 .sp-classify-group {

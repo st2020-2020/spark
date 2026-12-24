@@ -1,0 +1,173 @@
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { MemoryRouter } from 'react-router-dom';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { AppProviders, AppRoutes } from '../App';
+import type { CollectionSummary } from '../api/types';
+import { createDocumentFromPlainText, derivePlainText, withoutEdgeLinks } from '../lib/document';
+import { layoutDay, layoutList, layoutText, ownText } from '../lib/noteLayout';
+import { createTestAdapter } from '../test-adapter/mockServer';
+
+beforeAll(() => {
+  if (typeof Range !== 'undefined' && !Range.prototype.getClientRects) {
+    Range.prototype.getClientRects = () => [] as unknown as DOMRectList;
+    Range.prototype.getBoundingClientRect = () => new DOMRect();
+  }
+});
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  localStorage.clear();
+});
+
+let serial = 0;
+function note(excerpt: string, minute = 0, extra: Partial<CollectionSummary> = {}): CollectionSummary {
+  serial += 1;
+  return {
+    id: `note-${serial}`, display_title: excerpt.split('\n')[0], excerpt, content_types: ['text'],
+    projects: [], tags: [], organization_status: 'not_requested', resource_version: 1, has_suggestion: false,
+    created_at: new Date(2026, 11, 24, 12, 0).toISOString().replace(/T.*/, `T12:${String(minute).padStart(2, '0')}:00Z`),
+    updated_at: '2026-12-24T12:00:00Z', attachment_count: 0, follow_up_count: 0, thread_id: `note-${serial}`,
+    ...extra,
+  } as CollectionSummary;
+}
+
+const SENTENCE = '采访提纲开头别从履历问起，先问他最近一次改主意。';
+const LONG = '这一条写得比较长，不会被当成一句话来排，也不会用上便笺的底色，因为它已经超过了四十八个字的上限，只按正文大小排出来。';
+
+describe('how a note is set', () => {
+  it('follows length and line breaks without changing the words', () => {
+    expect(layoutText('')).toMatchObject({ kind: 'link' });
+    expect(layoutText('买桐油')).toEqual({ kind: 'sentence', lead: '买桐油', rest: '' });
+    expect(layoutText('字'.repeat(48))).toMatchObject({ kind: 'sentence' });
+    expect(layoutText('字'.repeat(49))).toEqual({ kind: 'passage', lead: '', rest: '字'.repeat(49) });
+    expect(layoutText('〜ざるを得ない\n不得不。\n台风停了船。')).toEqual({
+      kind: 'headword', lead: '〜ざるを得ない', rest: '不得不。\n台风停了船。',
+    });
+    // A finished first sentence is prose, not a headword.
+    expect(layoutText('船停了。\n改明天走。').kind).toBe('sentence');
+    const opening = '站在草坡上往回看，海是灰的，草反而亮。';
+    const rest = '以后拍照不用非等出太阳，薄云天颜色更耐看，人也不眯眼，拍完走回港口正好赶上下午那班船。';
+    expect(layoutText(opening + rest)).toEqual({ kind: 'passage', lead: opening, rest });
+  });
+
+  it('drops the source address only where it opens or closes the text', () => {
+    const original_url = 'https://a.example/x';
+    expect(ownText({ excerpt: original_url, original_url })).toBe('');
+    expect(ownText({ excerpt: `先看这篇\n${original_url}`, original_url })).toBe('先看这篇');
+    expect(ownText({ excerpt: `看 ${original_url} 的第二节`, original_url })).toBe(`看 ${original_url} 的第二节`);
+    expect(ownText({ excerpt: '另见 https://b.example', original_url })).toBe('另见 https://b.example');
+    const doc = createDocumentFromPlainText(`先看这篇\n${original_url}`);
+    expect(derivePlainText(withoutEdgeLinks(doc, original_url)).trim()).toBe('先看这篇');
+    expect(withoutEdgeLinks(doc, 'https://b.example')).toBe(doc);
+  });
+
+  it('gathers a few words jotted within minutes into one list', () => {
+    const jotted = [note('找小周借电钻', 12), note('买桐油', 10)];
+    expect([...layoutDay(jotted).values()].map((l) => [l.kind, l.run])).toEqual([['line', 'first'], ['line', 'last']]);
+    // Too far apart, or not the same project: they stay notes of their own.
+    expect([...layoutDay([note('找小周借电钻', 30), note('买桐油', 10)]).values()].map((l) => l.kind))
+      .toEqual(['sentence', 'sentence']);
+    const inProject = note('找小周借电钻', 12, { projects: [{ project_id: 'p', name: 'P', decision: 'manual' }] as never });
+    expect([...layoutDay([inProject, note('买桐油', 10)]).values()].map((l) => l.kind)).toEqual(['sentence', 'sentence']);
+  });
+
+  it('spaces out coloured slips and never recolours them for a newer note', () => {
+    const day = [5, 4, 3, 2, 1, 0].map((n) => note(SENTENCE, n * 9));
+    const papers = [...layoutDay(day).values()].map((l) => Boolean(l.paper));
+    expect(papers).toEqual([false, false, true, false, false, true]);
+    const before = layoutDay(day);
+    const after = layoutDay([note(SENTENCE, 58), ...day]);
+    for (const { id } of day) expect(after.get(id)).toEqual(before.get(id));
+    // Links, pictures and long notes stay plain; a day still loading waits.
+    expect([...layoutDay([note(LONG), note(SENTENCE, 0, { cover_attachment_id: 'a' }),
+      note(SENTENCE, 0, { original_url: 'https://a.example' })]).values()].some((l) => l.paper)).toBe(false);
+    expect([...layoutDay(day, true).values()].some((l) => l.paper)).toBe(false);
+  });
+
+  it('keeps the distance across days in lists without day headings', () => {
+    const on = (day: number) => ({ created_at: `2026-12-${day}T12:00:00Z` });
+    const layouts = [...layoutList([note(SENTENCE, 0, on(24)), note(SENTENCE, 0, on(23)), note(SENTENCE, 0, on(22)),
+      note(SENTENCE, 0, on(21))]).values()];
+    expect(layouts.map((l) => Boolean(l.paper))).toEqual([true, false, false, true]);
+  });
+});
+
+async function openInbox(texts: string[]) {
+  const api = createTestAdapter();
+  await api.login({ email: 'admin@spark.local', password: 'SparkAdmin1234!' });
+  for (const text of texts) {
+    await api.createCollection({ id: crypto.randomUUID(), document: createDocumentFromPlainText(text), intent: '',
+      upload_ids: [], tag_ids: [], project_ids: [] }, crypto.randomUUID());
+    // Lists sort by creation time, which the adapter keeps to the millisecond.
+    await new Promise((resolve) => setTimeout(resolve, 3));
+  }
+  render(<MemoryRouter initialEntries={['/inbox']}><AppProviders api={api}><AppRoutes /></AppProviders></MemoryRouter>);
+  await screen.findByRole('heading', { name: '收件箱' });
+  await waitFor(() => expect(screen.getAllByRole('article')).toHaveLength(texts.length));
+  return { api, user: userEvent.setup() };
+}
+
+describe('the inbox pages', () => {
+  it('opens each line of a list as its own note, and unties the list for selecting', async () => {
+    const { user } = await openInbox(['买桐油', '找小周借电钻']);
+    const lines = screen.getAllByRole('article');
+    expect(lines.map((line) => line.dataset.run)).toEqual(['first', 'last']);
+    expect(within(lines[1]).getByRole('link', { name: '查看详情：买桐油' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: '选择多条' }));
+    expect(screen.getAllByRole('article').map((line) => line.dataset.run)).toEqual([undefined, undefined]);
+    await user.click(screen.getByRole('checkbox', { name: '选择「买桐油」' }));
+    expect(screen.getByRole('checkbox', { name: '选择「找小周借电钻」' })).not.toBeChecked();
+  });
+
+  it('shows the day total from the server and hides it while a filter is on', async () => {
+    const { user } = await openInbox([SENTENCE, LONG]);
+    expect(await screen.findByText(/今天收下了 2 条/)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: '未读' }));
+    expect(screen.queryByText(/今天收下了/)).toBeNull();
+  });
+
+  it('remembers 画报 per account and keeps notes in time order there', async () => {
+    const { user } = await openInbox([LONG, SENTENCE, '最后写的一条']);
+    await user.click(screen.getByRole('button', { name: '画报' }));
+    const words = screen.getAllByRole('article').map((article) => article.textContent);
+    expect(words[0]).toContain('最后写的一条');
+    expect(words[2]).toContain(LONG);
+    expect(screen.queryByRole('heading', { name: /^今天/ })).toBeNull();
+    expect(Object.entries({ ...localStorage }).filter(([key]) => key.startsWith('spark:list-view:')))
+      .toEqual([[expect.any(String), 'gallery']]);
+  });
+
+  it('moves the calendar beside the inbox on wide windows', async () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: query === '(min-width: 1280px)', media: query, addEventListener() {}, removeEventListener() {},
+    }));
+    await openInbox([SENTENCE]);
+    const beside = within(screen.getByRole('complementary', { name: '手帐侧页' }));
+    expect(beside.getByRole('region', { name: '灵光日历' })).toBeInTheDocument();
+    expect(await beside.findByRole('link', { name: '逐条归入项目' })).toHaveAttribute('href', '/unclassified/triage');
+    expect(within(screen.getByRole('complementary', { name: '主导航' })).queryByRole('region', { name: '灵光日历' })).toBeNull();
+  });
+});
+
+describe('the project page', () => {
+  it('loads notes past the first page', async () => {
+    const api = createTestAdapter();
+    await api.login({ email: 'admin@spark.local', password: 'SparkAdmin1234!' });
+    const project = await api.createProject({ name: '阳台改造', description: '', focus_points: [] }, 'p');
+    for (let i = 0; i < 32; i += 1) {
+      await api.createCollection({ id: crypto.randomUUID(), document: createDocumentFromPlainText(`第 ${i} 条，凑够一页还多出两条的笔记`),
+        intent: '', upload_ids: [], tag_ids: [], project_ids: [project.id] }, `n${i}`);
+    }
+    render(
+      <MemoryRouter initialEntries={[`/projects/${project.id}`]}>
+        <AppProviders api={api}><AppRoutes /></AppProviders>
+      </MemoryRouter>,
+    );
+    const user = userEvent.setup();
+    await waitFor(() => expect(screen.getAllByRole('article')).toHaveLength(30));
+    await user.click(screen.getByRole('button', { name: '加载更多' }));
+    await waitFor(() => expect(screen.getAllByRole('article')).toHaveLength(32));
+  });
+});

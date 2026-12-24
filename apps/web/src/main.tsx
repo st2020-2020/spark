@@ -7,6 +7,7 @@ import './styles/tokens.css';
 import './styles/global.css';
 import './styles/revisit.css';
 import './styles/capture.css';
+import './styles/qingye.css';
 import './styles/android-workspace.css';
 import './styles/android-gallery.css';
 
@@ -14,6 +15,9 @@ import './styles/android-gallery.css';
 if (isAndroidWorkspace) {
   document.documentElement.setAttribute('data-android-workspace', '');
   document.title = '灵光';
+} else {
+  // The APK workspace keeps its own look; everything in qingye.css hangs off this attribute.
+  document.documentElement.setAttribute('data-qingye', '');
 }
 initAppearance();
 
