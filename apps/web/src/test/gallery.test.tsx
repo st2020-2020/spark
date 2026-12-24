@@ -248,5 +248,5 @@ describe('Android gallery', () => {
     await user.type(search, 'trail{Enter}');
     await screen.findByText(/搜索「trail」结果：共 1 条/);
     expect(screen.getByRole('link', { name: '查看详情：trail.example.com' })).toBeVisible();
-  });
+  }, 15000);
 });

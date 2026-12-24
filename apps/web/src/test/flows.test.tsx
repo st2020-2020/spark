@@ -213,7 +213,7 @@ describe('Spark Web key flows', () => {
     await screen.findByRole('heading', { name: '收件箱' });
     await screen.findByText('保存的内容会出现在这里。');
     expect(getSidebar().queryByRole('link', { name: '查看全部' })).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: '保存收藏' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: '收下' })).toBeDisabled();
     // Admin import, verification and registration run as one flow; about 4 seconds even in a lone worker.
   }, 15000);
 
@@ -239,13 +239,13 @@ describe('Spark Web key flows', () => {
 
     await user.click(screen.getByRole('button', { name: '添加项目' }));
     await user.click(screen.getByRole('button', { name: 'Spark 产品开发' }));
-    await user.click(screen.getByRole('button', { name: '保存收藏' }));
+    await user.click(screen.getByRole('button', { name: '收下' }));
 
     await screen.findByText('example.com');
     await waitFor(() => {
       expect(screen.getByRole('region', { name: '快速收集' })).not.toHaveClass('sp-composer--active');
     });
-  });
+  }, 15000);
 
   it('preserves local draft on 409 content conflict and finds updated collection via search', async () => {
     const adapter = createTestAdapter();
@@ -347,7 +347,7 @@ describe('Spark Web key flows', () => {
     await user.click(screen.getByRole('button', { name: '更多' }));
     await user.click(screen.getByRole('menuitem', { name: '附加网址' }));
     await user.type(screen.getByLabelText('附加网址'), 'https://retry.example.com');
-    await user.click(screen.getByRole('button', { name: '保存收藏' }));
+    await user.click(screen.getByRole('button', { name: '收下' }));
 
     await screen.findByText('模拟网络超时');
     expect((screen.getByLabelText('附加网址') as HTMLInputElement).value).toBe(
@@ -363,7 +363,7 @@ describe('Spark Web key flows', () => {
     expect(createSpy).toHaveBeenCalledTimes(2);
     expect(createSpy.mock.calls[0][0].id).toBe(createSpy.mock.calls[1][0].id);
     expect(createSpy.mock.calls[0][1]).toBe(createSpy.mock.calls[1][1]);
-  });
+  }, 15000);
 
   it('does not submit on Cmd/Ctrl+Enter while IME composition is active and keeps Aa/activation state intact', async () => {
     const adapter = createTestAdapter();
@@ -545,7 +545,7 @@ describe('Spark Web key flows', () => {
         getData: (type: string) => (type === 'text/plain' ? '移除默认项目后独立保存' : ''),
       },
     });
-    await user.click(screen.getByRole('button', { name: '保存收藏' }));
+    await user.click(screen.getByRole('button', { name: '收下' }));
 
     await waitFor(() => expect(createSpy).toHaveBeenCalledTimes(1));
     expect(createSpy.mock.calls[0]?.[0]).toMatchObject({

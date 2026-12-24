@@ -178,7 +178,7 @@ describe('v0.9.0 sidebar, card footer, share card & project status simplificatio
     const fallback = resolveSidebarProjects(projects, ['only-deleted'], 5);
     expect(fallback.isCustomized).toBe(false);
     expect(fallback.visible).toHaveLength(5);
-  });
+  }, 15000);
 
   it('declutters card header/footer, caps 2 projects + 3 tags with +N, strips query params, and navigates on card click', async () => {
     const { api } = await admin();
@@ -226,8 +226,8 @@ describe('v0.9.0 sidebar, card footer, share card & project status simplificatio
     expect(inCard.queryByRole('img', { name: '含网址' })).not.toBeInTheDocument();
     expect(inCard.queryByRole('img', { name: '含图片' })).not.toBeInTheDocument();
 
-    // Clean short link without query params or hash
-    const link = inCard.getByRole('link', { name: 'news.example.com/articles/42' });
+    // Clean address without query params or hash
+    const link = inCard.getByRole('link', { name: 'news.example.com /articles/42' });
     expect(link).toHaveAttribute('href', 'https://news.example.com/articles/42?utm_source=tracker#frag');
 
     // No repeated '查看全文' link

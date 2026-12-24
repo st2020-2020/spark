@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { isAndroidWorkspace } from '../lib/androidWorkspace';
 import { BrandLockup } from './Brand';
-import { JarScene } from './Illustrations';
+import { MeadowScene } from './JournalArt';
 
 function AuthLandscape() {
   return (
@@ -51,8 +51,8 @@ export function AuthLayout({
           </div>
           {isAndroidWorkspace ? <AuthLandscape /> : (
             <>
-              <JarScene animated className="sp-auth-art" />
-              <p className="sp-auth-tagline">把一闪而过的念头，先装进瓶子里。</p>
+              <MeadowScene className="sp-auth-art" />
+              <p className="sp-auth-tagline">把一闪而过的念头，先收进手帐里。</p>
               <p className="sp-auth-tagline-sub">记下文字和网址，归到正在做的项目，需要时再找回来。</p>
             </>
           )}

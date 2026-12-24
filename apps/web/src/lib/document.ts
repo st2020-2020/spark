@@ -311,6 +311,19 @@ export function isTextJustTheLink(text: string | undefined, url: string | undefi
   return link !== '' && normalize(text) === link;
 }
 
+/** The document without opening or closing paragraphs that only repeat the note's own address. */
+export function withoutEdgeLinks(doc: SparkDocument, url: string | undefined): SparkDocument {
+  const isLink = (block: SparkDocument['content']['content'][number] | undefined) =>
+    block?.type === 'paragraph' && isTextJustTheLink(
+      (block.content ?? []).map((node) => (node.type === 'text' ? node.text : '\n')).join(''), url);
+  const blocks = [...doc.content.content];
+  while (isLink(blocks[0])) blocks.shift();
+  while (isLink(blocks[blocks.length - 1])) blocks.pop();
+  return blocks.length === doc.content.content.length
+    ? doc
+    : { ...doc, content: { ...doc.content, content: blocks } };
+}
+
 export function createDocumentFromPlainText(text: string): SparkDocument {
   const paragraphs = text.split(/\r?\n/);
   const content: Paragraph[] =

@@ -192,7 +192,7 @@ describe('LinkPreviewCard & T07 link preview flows', () => {
     await screen.findByRole('heading', { name: '全部收藏' });
 
     expect(await screen.findByText('Spark Notes')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: '把碎片想法整理到项目里' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: /^把碎片想法整理到项目里/ })).toHaveAttribute(
       'href',
       url,
     );

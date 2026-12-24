@@ -23,6 +23,7 @@ import {
   useBeforeUnloadWarning,
   type CollectionDraft,
 } from '../lib/drafts';
+import { isAndroidWorkspace } from '../lib/androidWorkspace';
 import { extractDomain } from '../lib/format';
 import {
   followUpDraftScope,
@@ -42,6 +43,8 @@ import { UploadQueueTray } from './UploadQueueTray';
 
 // The invite is a suggestion, not a setting: once dismissed on this browser it stays out of
 // the composer, and Settings keeps the way in.
+/** The APK workspace keeps its icon button and that button's name. */
+const SAVE_LABEL = isAndroidWorkspace ? '保存收藏' : '收下';
 const AI_INVITE_DISMISSED_KEY = 'spark:ai-invite-dismissed:';
 
 function isAiInviteDismissed(userId: string): boolean {
@@ -1074,11 +1077,11 @@ export function CollectionComposer({
                   ? '图片传完后自动保存'
                   : saveMutation.isPending
                     ? '正在保存收藏'
-                    : '保存收藏'
+                    : SAVE_LABEL
               }
               aria-busy={saveMutation.isPending || saveWhenUploaded}
               data-tooltip={
-                saveWhenUploaded ? '图片传完后自动保存' : shortcutHintText('保存收藏', 'Enter')
+                saveWhenUploaded ? '图片传完后自动保存' : shortcutHintText(SAVE_LABEL, 'Enter')
               }
               data-tooltip-placement="right"
               disabled={saveDisabled}
@@ -1094,7 +1097,7 @@ export function CollectionComposer({
                 </span>
               ) : (
                 <span key="idle" className={sendIconSwappedRef.current ? 'sp-icon-swap' : undefined}>
-                  <ArrowUp size={19} strokeWidth={2.4} aria-hidden="true" />
+                  {isAndroidWorkspace ? <ArrowUp size={19} strokeWidth={2.4} aria-hidden="true" /> : SAVE_LABEL}
                 </span>
               )}
             </button>

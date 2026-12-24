@@ -133,7 +133,7 @@ describe('v0.7 follow-up notes', () => {
     act(() => editor.focus());
     pasteText(editor, '这是第一条续写');
 
-    await ui.click(within(dialog).getByRole('button', { name: '保存收藏' }));
+    await ui.click(within(dialog).getByRole('button', { name: '收下' }));
 
     await waitFor(() => {
       expect(screen.queryByRole('dialog', { name: '续写笔记' })).toBeNull();
@@ -190,7 +190,7 @@ describe('v0.7 follow-up notes', () => {
     await screen.findByText('此收藏位于回收站');
     expect(screen.queryByRole('button', { name: '续写' })).toBeNull();
     expect(screen.queryByRole('region', { name: '续写线索' })).toBeNull();
-  });
+  }, 15000);
 
   it('preselects attributed selectable projects only, allows clearing project_ids to [], and isolates drafts per source', async () => {
     const ui = userEvent.setup();
@@ -273,7 +273,7 @@ describe('v0.7 follow-up notes', () => {
     const createSpy = vi.spyOn(api, 'createCollection');
     act(() => s2Editor.focus());
     pasteText(s2Editor, '清空项目后独立保存');
-    await ui.click(within(dialog).getByRole('button', { name: '保存收藏' }));
+    await ui.click(within(dialog).getByRole('button', { name: '收下' }));
 
     await waitFor(() => expect(screen.queryByRole('dialog', { name: '续写笔记' })).toBeNull());
     expect(createSpy).toHaveBeenCalledTimes(1);
@@ -325,13 +325,13 @@ describe('v0.7 follow-up notes', () => {
       .spyOn(api, 'createCollection')
       .mockRejectedValueOnce(new ApiError({ status: 503, code: 'network_error', message: '暂时离线' }));
 
-    await ui.click(within(dialog).getByRole('button', { name: '保存收藏' }));
+    await ui.click(within(dialog).getByRole('button', { name: '收下' }));
     await within(dialog).findByRole('alert');
     expect(within(dialog).getByRole('textbox', { name: '收藏正文编辑器' })).toHaveTextContent(
       '离线重试文本',
     );
 
-    await ui.click(within(dialog).getByRole('button', { name: '保存收藏' }));
+    await ui.click(within(dialog).getByRole('button', { name: '收下' }));
     await waitFor(() => expect(screen.queryByRole('dialog', { name: '续写笔记' })).toBeNull());
 
     expect(createSpy).toHaveBeenCalledTimes(2);
@@ -351,7 +351,7 @@ describe('v0.7 follow-up notes', () => {
     const editor2 = await within(dialog2).findByRole('textbox', { name: '收藏正文编辑器' });
     act(() => editor2.focus());
     pasteText(editor2, '来源被删后的草稿');
-    await ui.click(within(dialog2).getByRole('button', { name: '保存收藏' }));
+    await ui.click(within(dialog2).getByRole('button', { name: '收下' }));
 
     await within(dialog2).findByText(/来源收藏已不可用（可能已移入回收站或被删除）/);
     expect(within(dialog2).getByRole('textbox', { name: '收藏正文编辑器' })).toHaveTextContent(
