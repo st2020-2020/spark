@@ -4,6 +4,10 @@
 
 2026-11-19 生产 Worker 重启恢复修复已通过 OrbStack 隔离演练。使用生产 Compose、独立 Docker 守护进程和空测试库，第一次重启后 PostgreSQL、API 和 Worker 均恢复健康。主动停止 Worker 后再次重启，PostgreSQL 和 API 恢复健康，Worker 保持停止；显式启动后恢复健康。
 
+## 2026-12-24 Web v0.21.0 晴野改版候选
+
+[Web v0.21](releases/v0.21.md) 已完成前端开发。Web 类型检查、34 个文件共 362 项测试通过；普通网页、Android 随包工作区与桌面前端均能构建，Android 产物只含原有四份字体，不含晴野样式与水彩。用内存测试适配器核对了 360 至 1920 像素、四套配色、浅色与深色，没有横向溢出，打开和关闭阅读区时所读笔记的位置不变。以上只代表界面表现，尚未在 OrbStack 真实后端、Android 与 macOS 设备上验证。[验证与限制](releases/v0.21.md#5-测试与验收)
+
 ## 2026-12-22 Android v0.5.0 暖纸画廊本地候选
 
 [Android v0.5](releases/android-v0.5.md) 已完成本地构建。Web 类型检查、33 个文件共 352 项测试和生产构建通过，普通网页产物无 WOFF2。Android Prod Debug 的 112 项 JVM 测试通过，包含 WebView 读取实际随包字体的 200 响应和 `font/woff2` 校验。Lint 为 0 错误、65 条警告，主要为依赖版本提示。
