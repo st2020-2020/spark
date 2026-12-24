@@ -588,7 +588,7 @@
   background-image:
     linear-gradient(90deg, var(--qy-journal), transparent 56%),
     linear-gradient(0deg, var(--qy-journal), transparent 25%),
-    url('./assets/qingye.webp');
+    url('../../../../assets/journal/qingye.webp');
   background-position: 50% 52%;
   background-repeat: no-repeat;
   background-size: cover;
@@ -604,7 +604,7 @@
   background-image:
     linear-gradient(90deg, var(--qy-journal), transparent 70%),
     linear-gradient(0deg, var(--qy-journal), transparent 48%),
-    linear-gradient(#162a46a6, #1c314b80), url('./assets/qingye.webp');
+    linear-gradient(#162a46a6, #1c314b80), url('../../../../assets/journal/qingye.webp');
 }
 .journal-inner {
   max-width: 1216px;
@@ -1068,7 +1068,7 @@
   height: 93px;
   margin: 1px 20px -21px 0;
   transform: rotate(9deg);
-  background: url('./assets/daisies.svg') center / contain no-repeat;
+  background: url('../../../../assets/journal/daisies.svg') center / contain no-repeat;
 }
 .book[data-plain='true'] .timeline .entry-body {
   min-height: 98px;

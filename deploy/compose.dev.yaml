@@ -50,6 +50,10 @@ services:
   web:
     build:
       context: ../apps/web
+      # Artwork shared by every client, outside the Web build context on purpose: widening the
+      # context to the repository root would also send data/ and .env files to the builder.
+      additional_contexts:
+        assets: ../assets
     environment:
       VITE_DEV_HOST: 0.0.0.0
       VITE_API_PROXY_TARGET: http://api:8080
