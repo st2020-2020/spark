@@ -4,7 +4,7 @@
 
 ## 构建与安装
 
-Android v0.4.2（`versionCode = 7`，基于 v0.19.0 仓库，线上服务为 v0.18.1）最低支持 Android 7.0（API 24），设备需安装可运行 Spark 网页的 Android System WebView。三个变体可以同机安装，各自保存登录状态与本机草稿。
+Android v0.5.0 本地候选（`versionCode = 8`）最低支持 Android 7.0（API 24），设备需安装可运行 Spark 网页的 Android System WebView。三个变体可以同机安装，各自保存登录状态与本机草稿。
 
 | 变体 | 包名 | 工作区与服务 |
 | --- | --- | --- |
@@ -50,6 +50,14 @@ adb install -r app/build/outputs/apk/dev/debug/app-dev-debug.apk
 正式版和体验版登录后默认打开「收藏」，展示未移入回收站的线上收藏。按「全部 / 图片 / 文字 / 链接」筛选，左右滑动或点缩略图切换，点标题查看详情。右上角可搜索全部收藏或切换网格，点网格中的一条返回单条浏览。
 
 底栏可切换「收藏 / 项目 / 标记」，右下角「记一条」用于收集。标记与网页端的同名「标记」标签双向互通，取消标记只移除这一条收藏上的标签。原「收件箱」和「本机草稿」从左上角「灵光」菜单进入。普通浏览器和加载开发站点的 `dev` 包不启用画廊。
+
+## 随包字体
+
+构建直接使用仓库内的字体，无需联网取字。Vite 仅在 `/_spark_apk/` 基址引入 [Android 字体样式](../web/src/styles/android-fonts.css)。字体输出到 `assets/` 单层目录，沿用随包工作区的资源白名单。Compose 从 [res/font](app/src/main/res/font/) 读取 TTF。
+
+- [Plus Jakarta Sans](https://github.com/google/fonts/tree/main/ofl/plusjakartasans) 2.071 使用 FontTools 固定为 500、600、700，保留拉丁字母、数字、常用符号和等宽数字特性。工作区用 WOFF2，原生端只取 500。
+- [霞鹜文楷 Lite](https://github.com/lxgw/LxgwWenKai-Lite) 1.530 Medium 经 FontTools 裁剪后改名为 Spark Journal。工作区包含 GB 2312 的 6,763 个汉字及全角标点，其他字形由系统补足。原生端仅收录「收藏到灵光」「本机草稿」「编辑草稿」「草稿箱是空的」「暂时连不上灵光」所需的字形，改这些标题时同步调整子集。用户输入的中文使用系统字体。
+- 两套字体的 [SIL OFL 1.1 授权与版权声明](app/src/main/assets/licenses/) 随 APK 分发。
 
 ## 原生分享和本机草稿
 

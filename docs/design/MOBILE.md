@@ -2,10 +2,10 @@
 
 | 项 | 内容 |
 | --- | --- |
-| 状态 | Android v0.4.2 正式包已签名，实体设备及生产账号联调待验收。iOS 为后续规划 |
-| 更新日期 | 2026-12-12 |
+| 状态 | Android v0.5.0 本地候选待设备验收。iOS 为后续规划 |
+| 更新日期 | 2026-12-22 |
 | 适用范围 | `apps/android/`、`apps/web/` 的移动宿主适配，以及规划中的 iOS 原生工程 |
-| 关联文档 | [产品需求](../PRODUCT.md)、[系统架构](../ARCHITECTURE.md)、[接口说明](API.md)、[数据设计](DATA.md)、[Web 交互设计](WEB.md)、[Web 视觉规范](WEB-VISUAL.md)、[决策记录](../DECISIONS.md)、[v0.7 计划](../releases/v0.7.md)、[Android v0.4](../releases/android-v0.4.md)、[OpenAPI](../../contracts/openapi.json) |
+| 关联文档 | [产品需求](../PRODUCT.md)、[系统架构](../ARCHITECTURE.md)、[接口说明](API.md)、[数据设计](DATA.md)、[Web 交互设计](WEB.md)、[Web 视觉规范](WEB-VISUAL.md)、[决策记录](../DECISIONS.md)、[v0.7 计划](../releases/v0.7.md)、[Android v0.5](../releases/android-v0.5.md)、[OpenAPI](../../contracts/openapi.json) |
 
 本文定义 Spark 移动端（Android 与 iOS）的长期架构选型、职责边界、平台中立桥接协议、原生收集引擎、离线草稿状态机、安全与鉴权演进、视觉对齐规范及分阶段实施路线，是移动端研发与 Web 宿主适配的唯一设计事实来源。
 
@@ -71,6 +71,8 @@
 
 - `/projects` 列表的状态、收藏数和最近加入时间优先同排，空间不足时按整项换行。七天内显示相对时间，更早显示月日，跨年保留年份。
 - `/inbox` 按 `scope=active` 分页展示线上收藏。可按全部、图片、文字、链接筛选，左右滑动或点缩略图切换，点标题进详情。右上角可搜索全部收藏或切换网格，选择网格项或系统返回可退出网格。
+- 单篇和双列网格优先展示封面。无图链接从 HTTP(S) 网址提取域名、路径，省去查询串、片段及重复网址，优先保留人工标题和笔记。短记展示标题与摘录。底部最多五个缩略图保留图片或域名、类型和短标题。仅展示已归类项目，缺省为「待归类」。
+- Android 抽屉中的「灵光小天空」用两行七列展示最近 14 天，光点大小表示收藏量，今天有独立外框。左右键逐日移动，上下键跨周；点日期筛选收件箱，点标题打开原有 12 周详情。
 - `/inbox?view=marked` 只展示当前账号带有「标记」标签的收藏。精确匹配标签名，排除已拒绝的关联；打开画廊不建标签，首次添加时才按需创建。修改前读取最新详情，按 `decision_version` 提交 `include` 或 `exclude`，取消只作用于当前收藏。网页端增删同一关联，应用刷新后可见。
 
 ---
@@ -243,7 +245,7 @@ stateDiagram-v2
 
 ## 7. 「灵光手帐」原生视觉与品牌对齐
 
-原生界面（启动页、分享底部弹窗、本机草稿箱、错误页）统一遵循 [WEB-VISUAL.md](WEB-VISUAL.md) 与 [tokens.css](../../apps/web/src/styles/tokens.css)：
+Android 分享卡、草稿箱和随包工作区以暖纸和墨夜为共同底色。四套配色保留各自主色，项目和域名使用相同顺序的六组渐变。展示标题采用[随包字体](../../apps/android/README.md#随包字体)，控件和元信息使用界面字体。分享卡在编辑区上方显示解析出的域名，原文完整保留。样式由 [Android 令牌](../../apps/android/app/src/main/java/cloud/stwqy/spark/core/designsystem/SparkTokens.kt) 和 [tokens.css](../../apps/web/src/styles/tokens.css) 的 Android 作用域维护。
 
 1. **四套配色 × 明暗模式令牌**：完整内置 `mint`（薄荷晨雾，默认）、`sea`（海盐蓝）、`matcha`（抹茶奶白）、`sakura`（樱花雾粉）的浅色与深色色值。启动时读取持久化缓存外观；`GET /api/v1/auth/session` 的 `user.palette`/`user.theme` 与 Web `syncAppearance` 消息实时同步。
 2. **六种项目纸胶带色**（与 `tokens.css` 完全一致）：
@@ -357,3 +359,4 @@ stateDiagram-v2
 | 2026-12-01 | Android v0.3.1 增加同源体验包、系统返回优先关闭浮层、草稿缺图补选与显式暂停发送。 |
 | 2026-12-11 | Android v0.4.0 正式包与体验包统一随包工作区，增加画廊与双向标记，更新原生与在线界面。[D-0031](../DECISIONS.md#d-0031-android-正式包与体验包随包交付工作区) |
 | 2026-12-12 | Android v0.4.1 同步衔笔雀，覆盖桌面、启动画面、原生界面和随包工作区。 |
+| 2026-12-22 | Android v0.5.0 统一纸面、字体、画廊和最近两周日历，保留原有桥接与数据流程。[版本范围](../releases/android-v0.5.md) |
