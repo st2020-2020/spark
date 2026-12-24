@@ -45,7 +45,7 @@ describe('Platform AI organization & UI states', () => {
     await loginAsAdmin(user);
 
     // Single aggregated SSE stream opened once authenticated shell mounts
-    expect(adapter.getOrganizationSubscriberCount()).toBe(1);
+    await waitFor(() => expect(adapter.getOrganizationSubscriberCount()).toBe(1));
     expect(subscribeSpy).toHaveBeenCalledTimes(1);
 
     // 1. Enable AI directly from the prominent Inbox composer entry -> opens consent modal -> switches to lightweight status
@@ -386,7 +386,7 @@ describe('Platform AI organization & UI states', () => {
     const listProjectsSpy = vi.spyOn(adapter, 'listProjects');
     renderApp([`/collections/${col.id}`], adapter);
     await screen.findByText('SSE 去重与重连补偿校验');
-    expect(adapter.getOrganizationSubscriberCount()).toBe(1);
+    await waitFor(() => expect(adapter.getOrganizationSubscriberCount()).toBe(1));
 
     // Wait for initial SSE ready sync to settle, then attach getCollection spy
     await waitFor(() => {
