@@ -73,6 +73,7 @@ import { captureAuthSession, isSameAuthSession, type AuthSessionSnapshot } from 
 import { confirmLeavingImageDraft, loadDraft, removeDraft, saveDraft, useBeforeUnloadWarning } from '../lib/drafts';
 import { toFollowUpSourceFromCollection } from '../lib/followUp';
 import { formatDateTime, formatRemainingTrashDays } from '../lib/format';
+import { journalDate } from '../lib/journal';
 import { generateIdempotencyKey } from '../lib/idempotency';
 import { projectToneClass } from '../lib/projectTone';
 import { RETURN_SCROLL_STATE } from '../lib/routeScroll';
@@ -1625,9 +1626,10 @@ export function CollectionDetailView({
     ? collection.document
     : withoutEdgeLinks(collection.document, collection.original_url);
   const plainText = derivePlainText(shownDocument).trim();
-  // A sentence or two gets the whole page: large type, and the meadow closing it off below.
-  const isShort = !isAndroidWorkspace && !isEditing && plainText !== '' &&
-    Array.from(plainText).length <= SENTENCE_MAX && collection.attachments.length === 0;
+  // Up to a short paragraph gets the whole page: large type, and the meadow closing it off below.
+  const plainLength = Array.from(plainText).length;
+  const shortKind = isAndroidWorkspace || isEditing || !plainLength || collection.attachments.length > 0 ? undefined
+    : plainLength <= SENTENCE_MAX ? 'sentence' : plainLength <= 180 ? 'passage' : undefined;
 
   return (
     <div>
@@ -1769,11 +1771,13 @@ export function CollectionDetailView({
       {/* Reading / editing card: body and source first */}
       <article
         className={`sp-card sp-detail-card ${isEditing ? 'is-editing' : ''}`}
-        data-short={isShort || undefined}
+        data-short={shortKind}
       >
         <div className="qy-detail-main">
         <div className="sp-detail-meta">
-          <time dateTime={collection.created_at}>{formatDateTime(collection.created_at)}</time>
+          <time dateTime={collection.created_at} title={formatDateTime(collection.created_at)}>
+            {(isAndroidWorkspace ? formatDateTime : journalDate)(collection.created_at)}
+          </time>
           {collection.updated_at !== collection.created_at && (
             <span>· 编辑于 {formatDateTime(collection.updated_at)}</span>
           )}
@@ -2181,7 +2185,9 @@ export function CollectionDetailView({
                     ) : (
                       <button
                         type="button"
-                        className={titleMatch ? "sp-btn sp-btn--sm" : "sp-btn sp-btn--sm sp-btn--primary"}
+                        className={`sp-btn sp-btn--sm ${titleMatch ? '' : 'sp-btn--primary'} ${
+                          filing.nextStep.kind === 'open_consent' ? 'qy-text-btn' : ''
+                        }`}
                         disabled={nextStepPending}
                         onClick={handleNextStepClick}
                       >

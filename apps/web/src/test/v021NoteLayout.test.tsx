@@ -5,6 +5,8 @@ import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { AppProviders, AppRoutes } from '../App';
 import type { CollectionSummary } from '../api/types';
 import { createDocumentFromPlainText, derivePlainText, withoutEdgeLinks } from '../lib/document';
+import { phrases } from '../components/PhraseText';
+import { journalDate } from '../lib/journal';
 import { layoutDay, layoutList, layoutText, ownText } from '../lib/noteLayout';
 import { createTestAdapter } from '../test-adapter/mockServer';
 
@@ -50,6 +52,23 @@ describe('how a note is set', () => {
     const opening = '站在草坡上往回看，海是灰的，草反而亮。';
     const rest = '以后拍照不用非等出太阳，薄云天颜色更耐看，人也不眯眼，拍完走回港口正好赶上下午那班船。';
     expect(layoutText(opening + rest)).toEqual({ kind: 'passage', lead: opening, rest });
+  });
+
+  it('ends lines of large type between words, never inside one', () => {
+    const text = '整理不是为了整齐，「下次」从七点到九点，那棵枇杷树，要 48 小时。\n买桐油';
+    const parts = phrases(text);
+    expect(parts.join('')).toBe(text);
+    for (const kept of ['整理', '整齐，', '「下次」', '九点，', '枇杷树，', '48 小时。']) {
+      expect(parts.some((part) => part.includes(kept)), kept).toBe(true);
+    }
+    expect(parts.length).toBeGreaterThan(8);
+    expect(phrases('')).toEqual(['']);
+  });
+
+  it('writes the date of a note out, with the year only when it is another one', () => {
+    const at = new Date(2026, 11, 18, 9, 5).toISOString();
+    expect(journalDate(at, new Date(2026, 11, 24))).toBe('12月18日，星期五 09:05');
+    expect(journalDate(at, new Date(2027, 0, 2))).toBe('2026年12月18日，星期五 09:05');
   });
 
   it('drops the source address only where it opens or closes the text', () => {

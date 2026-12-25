@@ -68,6 +68,13 @@ export function formatClock(iso: string): string {
   return `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`;
 }
 
+/** 「12月18日，星期五 19:33」; the year only where it is not this one. */
+export function journalDate(iso: string, now = new Date()): string {
+  const date = new Date(iso);
+  const year = date.getFullYear() === now.getFullYear() ? '' : `${date.getFullYear()}年`;
+  return `${year}${date.getMonth() + 1}月${date.getDate()}日，星期${'日一二三四五六'[date.getDay()]} ${formatClock(iso)}`;
+}
+
 export function greeting(now = new Date()): string {
   const hour = now.getHours();
   if (hour < 5) return '夜深了';
