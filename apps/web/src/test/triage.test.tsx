@@ -708,6 +708,7 @@ describe('Triage mode (/unclassified/triage)', () => {
     // Refresh projects query & expand 更多项目 to expose all 51 projects
     adapter.emitMockOrganizationReady();
     await user.click(await screen.findByRole('button', { name: '更多项目' }));
+    await user.click(await screen.findByRole('button', { name: '加载更多项目' }));
 
     const allTapeBtns = await waitFor(() => {
       const btns = within(screen.getByRole('group', { name: '候选项目纸胶带' })).getAllByRole('button');

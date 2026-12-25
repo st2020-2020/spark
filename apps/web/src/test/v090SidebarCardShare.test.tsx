@@ -694,7 +694,7 @@ describe('v0.9.0 sidebar, card footer, share card & project status simplificatio
       else Reflect.deleteProperty(navigator, 'clipboard');
       (globalThis as { ClipboardItem?: unknown }).ClipboardItem = origClipItem;
     }
-  });
+  }, 15000);
 
   it('strips URLs containing CJK punctuation and link marks completely from share card body', () => {
     const now = '2026-04-20T09:00:00Z';

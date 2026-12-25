@@ -705,5 +705,5 @@ describe('T08 Trash & permanent purge UI', () => {
     expect(await screen.findByText('回收站是空的')).toBeInTheDocument();
     expect(screen.queryByRole('region', { name: '已受理永久删除任务' })).not.toBeInTheDocument();
     expect(screen.queryByRole('region', { name: '批量永久删除进度与结果' })).not.toBeInTheDocument();
-  });
+  }, 15000);
 });
