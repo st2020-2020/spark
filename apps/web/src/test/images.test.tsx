@@ -672,6 +672,21 @@ describe('pictures dropped beside the editor', () => {
     expect(screen.queryByText('ignored.png')).toBeNull();
   });
 
+  it('blocks files while the sidebar customization dialog covers the inbox', async () => {
+    const user = userEvent.setup();
+    const adapter = createTestAdapter();
+    await adapter.login({ email: 'admin@spark.local', password: 'SparkAdmin1234!' });
+    await adapter.createProject({ name: '图册', description: '', focus_points: [] }, 'create-album');
+    renderWithAdapter(['/inbox'], adapter);
+    const create = vi.spyOn(adapter, 'createUpload');
+    await user.click(await screen.findByRole('button', { name: '自定义常用项目' }));
+    const dialog = await screen.findByRole('dialog', { name: '自定义常用项目' });
+    expect(drop(dialog, 'private.png')).toEqual([false, false]);
+    await user.keyboard('{Escape}');
+    expect(create).not.toHaveBeenCalled();
+    expect(screen.queryByText('private.png')).toBeNull();
+  });
+
   it('leave dragged text to the browser', async () => {
     const user = userEvent.setup();
     await loginAsAdmin(user);
