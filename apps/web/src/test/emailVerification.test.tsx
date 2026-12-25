@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, expect, it, vi } from 'vitest';
 import { AppProviders, AppRoutes } from '../App';
@@ -107,4 +108,21 @@ it('keeps a failed reset editable and returns to login only after acceptance of 
   expect(reset).toHaveBeenCalledTimes(2);
   await expect(api.login({ email: 'admin@spark.local', password: 'SparkAdmin1234!' })).rejects.toThrow();
   await expect(api.login({ email: 'admin@spark.local', password: 'changed-password-123' })).resolves.toBeDefined();
+});
+
+it('takes only the digits of a pasted code', async () => {
+  const api = createTestAdapter();
+  open('/reset-password', api);
+  await screen.findByLabelText('邮箱');
+  change('邮箱', 'admin@spark.local');
+  fireEvent.click(button('发送验证码'));
+  await screen.findByText(/如果该邮箱已注册/);
+  const code = screen.getByLabelText('6 位验证码');
+  for (const pasted of ['123 456', ' 123456', '验证码 123456，10 分钟内有效', '１２３４５６']) {
+    change('6 位验证码', '');
+    await userEvent.click(code);
+    await userEvent.paste(pasted);
+    expect(code).toHaveValue('123456');
+    expect(code).toBeValid();
+  }
 });

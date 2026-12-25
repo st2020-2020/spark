@@ -41,6 +41,7 @@ import {
   notifyMobileAuthChanged,
   openMobileLocalDrafts,
 } from '../lib/mobileBridge';
+import { usePageImageDrop } from '../lib/pageImageDrop';
 import { projectToneClass } from '../lib/projectTone';
 import { useCollectionCounts } from '../lib/counts';
 import { formatShortcut, isTouchDevice } from '../lib/shortcuts';
@@ -438,6 +439,7 @@ export function AppShell({
   };
   const quickCaptureRef = useRef(handleQuickCapture);
   quickCaptureRef.current = handleQuickCapture;
+  usePageImageDrop(handleQuickCapture);
 
   // "N" opens quick capture from anywhere outside inputs; Cmd/Ctrl+K opens CommandPalette even while typing.
   useEffect(() => {
