@@ -192,6 +192,7 @@ export function InboxPage() {
           >
             <SlidersHorizontal size={16} strokeWidth={2} aria-hidden="true" />
           </button>
+          {!isAndroidWorkspace && items.length > 0 && !reading && <ViewSwitch view={view} onChange={setView} />}
         </div>
         )}
 
@@ -297,7 +298,6 @@ export function InboxPage() {
             </p>
           </div>
           <BirdMark />
-          {items.length > 0 && !reading && <ViewSwitch view={view} onChange={setView} />}
         </header>
 
         <div className="qy-spread">

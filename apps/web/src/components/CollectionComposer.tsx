@@ -647,6 +647,10 @@ export function CollectionComposer({
     Boolean(submitError) ||
     projectPickerOpen;
 
+  // At rest the box folds to one line; anything picked beyond the page's own project keeps it open.
+  const isIdle = !effectiveActivated && variant !== 'sheet' && !tagIds.length && !aiExcluded && !storageWarning &&
+    projectIds.every((id) => id === defaultProjectId);
+
   if (saveMutation.isPending || saveWhenUploaded || justSaved) sendIconSwappedRef.current = true;
   const saveDisabled =
     saveMutation.isPending || creatingTag || saveWhenUploaded ||
@@ -659,7 +663,7 @@ export function CollectionComposer({
   return (
     <section
       data-pending-images={hasLocalFiles || (storageWarning && isDirty) || undefined}
-      className={`sp-composer ${effectiveActivated ? 'sp-composer--active' : ''} ${
+      className={`sp-composer ${effectiveActivated ? 'sp-composer--active' : ''} ${isIdle ? 'sp-composer--idle' : ''} ${
         variant === 'sheet' ? 'sp-composer--sheet' : ''
       }`}
       aria-label="快速收集"

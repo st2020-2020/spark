@@ -42,6 +42,7 @@ import { formatClock, isJustCreated } from '../lib/journal';
 import { hasDistinctTitle, layoutText, ownText, type NoteLayout } from '../lib/noteLayout';
 import { projectToneClass } from '../lib/projectTone';
 import { ActionMenu } from './ActionMenu';
+import { PhraseText } from './PhraseText';
 import { AttachmentGallery } from './AttachmentGallery';
 import { Sprig } from './JournalArt';
 import { LinkPreviewCard } from './LinkPreviewCard';
@@ -487,6 +488,15 @@ export function CollectionCard({
       </CollectionLink>
     </>
   );
+  const unreadMark = (isUnread || justRead) && (
+    <span
+      className={`sp-unread-dot ${isUnread ? '' : 'is-read'}`}
+      role={isUnread ? 'img' : undefined}
+      aria-label={isUnread ? '未读' : undefined}
+      title={isUnread ? '未读' : undefined}
+      aria-hidden={isUnread ? undefined : 'true'}
+    />
+  );
   const statusMarks = (
     <>
       {hasUrl && !hasRenderedUrlBar && (
@@ -499,15 +509,7 @@ export function CollectionCard({
           <ImageIcon size={13} strokeWidth={2.2} aria-hidden="true" />
         </span>
       )}
-      {(isUnread || justRead) && (
-        <span
-          className={`sp-unread-dot ${isUnread ? '' : 'is-read'}`}
-          role={isUnread ? 'img' : undefined}
-          aria-label={isUnread ? '未读' : undefined}
-          title={isUnread ? '未读' : undefined}
-          aria-hidden={isUnread ? undefined : 'true'}
-        />
-      )}
+      {isAndroidWorkspace && unreadMark}
 
       {collection.organization_status === 'partial' && (
         <span className="sp-pill">{organizationStatusLabel('partial')}</span>
@@ -618,7 +620,7 @@ export function CollectionCard({
       )}
     </ActionMenu>
   );
-  const projectsAndTags = (
+  const projectChips = (
     <>
       {visibleProjects.map((p) => (
         <Link
@@ -648,7 +650,10 @@ export function CollectionCard({
           +{extraProjectsCount}
         </CollectionLink>
       )}
-
+    </>
+  );
+  const tagLinks = (
+    <>
       {visibleTags.map((t) => (
         <Link
           key={t.tag_id}
@@ -734,7 +739,7 @@ export function CollectionCard({
     const showHeading = showTitle && !(hasRenderedUrlBar && !text && !searchQuery &&
       collection.display_title.trim().replace(/^www\./, '') === strip);
     const toneProject = effectiveProjects[0]?.project_id;
-    const hasInfo = hasProjectsOrTags || Boolean(followUpCountText) || isUnread || justRead || showOrgStatus ||
+    const hasInfo = visibleTags.length > 0 || Boolean(followUpCountText) || showOrgStatus ||
       collection.organization_status === 'partial' || (hasImage && !hasRenderedThumbnails);
     const plain = Boolean(searchQuery) || (kind === 'passage' && (showHeading || !layout.lead));
     return (
@@ -746,8 +751,13 @@ export function CollectionCard({
         data-run={selection || searchQuery ? undefined : layout.run}
         data-time={timeStyle}
       >
-        <div className="qy-note-time">{timeRow}</div>
-        <span className={`qy-note-dot ${toneProject ? projectToneClass(toneProject) : ''}`} aria-hidden="true" />
+        <div className="qy-note-time">{timeRow}{unreadMark}</div>
+        {visibleProjects.length > 0 && <div className="qy-note-projects">{projectChips}</div>}
+        <span
+          className={`qy-note-dot ${isUnread ? 'is-unread' : ''} ${toneProject ? projectToneClass(toneProject) : ''}`}
+          title={isUnread ? '未读' : undefined}
+          aria-hidden="true"
+        />
         <div className="qy-note-content">
           {(showHeading || text) && (
             <div className="qy-note-words">
@@ -764,7 +774,7 @@ export function CollectionCard({
                     <HighlightText text={text} query={searchQuery} />
                   </p>
                 )}
-                {text && !plain && <p className="qy-lead">{layout.lead}</p>}
+                {text && !plain && <p className="qy-lead"><PhraseText text={layout.lead} /></p>}
                 {text && !plain && layout.rest && (
                   <p className="sp-note-body sp-note-body--clamped">{layout.rest}</p>
                 )}
@@ -780,7 +790,7 @@ export function CollectionCard({
         {coverPictures}
         {hasInfo && (
           <div className="qy-note-info">
-            {projectsAndTags}
+            {tagLinks}
             {followUpCount}
             {statusMarks}
           </div>
@@ -841,7 +851,7 @@ export function CollectionCard({
 
       {(hasProjectsOrTags || followUpCount) && (
         <div className="sp-note-footer">
-          {hasProjectsOrTags && <div className="sp-note-footer-meta">{projectsAndTags}</div>}
+          {hasProjectsOrTags && <div className="sp-note-footer-meta">{projectChips}{tagLinks}</div>}
           {followUpCount && <div className="sp-note-footer-actions">{followUpCount}</div>}
         </div>
       )}
