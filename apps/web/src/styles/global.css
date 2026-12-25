@@ -5112,7 +5112,7 @@ a.sp-pill:hover {
   transition: box-shadow var(--sp-dur-fast) var(--sp-ease-out), background-color var(--sp-dur-fast) var(--sp-ease-out);
 }
 
-.sp-editor-dropzone.is-drag-over {
+.sp-editor-dropzone:is(.is-drag-over, [data-drop-target]) {
   background: var(--sp-accent-bg, var(--sp-surface-muted));
   box-shadow: inset 0 0 0 2px var(--sp-primary);
 }

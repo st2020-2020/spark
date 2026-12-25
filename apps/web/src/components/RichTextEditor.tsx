@@ -32,6 +32,7 @@ import {
 } from '../lib/document';
 import { handleMenuKeyDown } from '../lib/menuKeyboard';
 import { useMobileBackLayer } from '../lib/mobileBack';
+import { useImageDropTarget } from '../lib/pageImageDrop';
 import { extractFilesFromDataTransfer } from '../lib/uploads';
 
 // Pasted HTML uses these same fixed schemas before any editor update is serialized.
@@ -113,6 +114,12 @@ export function RichTextEditor({
   onFocusChangeRef.current = onFocusChange;
   onToolbarInteractRef.current = onToolbarInteract;
   onFilesAddedRef.current = onFilesAdded;
+  const dropzoneRef = useRef<HTMLDivElement | null>(null);
+  useImageDropTarget(
+    dropzoneRef,
+    () => !disabled && Boolean(onFilesAddedRef.current),
+    (files) => onFilesAddedRef.current?.(files),
+  );
 
   const [isDragOver, setIsDragOver] = useState(false);
 
@@ -386,7 +393,7 @@ export function RichTextEditor({
   );
 
   return (
-    <div>
+    <div className="sp-editor">
       {serializeError && (
         <div className="sp-banner sp-banner--error sp-composer-notice">
           <span>{serializeError}</span>
@@ -394,6 +401,7 @@ export function RichTextEditor({
       )}
 
       <div
+        ref={dropzoneRef}
         className={`sp-editor-dropzone ${isDragOver ? 'is-drag-over' : ''}`}
         onPasteCapture={(e) => {
           if (disabled || !onFilesAddedRef.current) return;

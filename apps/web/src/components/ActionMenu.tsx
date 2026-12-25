@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { useMobileBackLayer } from '../lib/mobileBack';
 import { handleMenuKeyDown } from '../lib/menuKeyboard';
 import { SHEET_EXIT_MS, usePresence } from '../lib/motion';
 
 /**
  * A "more actions" button with its menu: a popover on wide screens, a bottom sheet on phones.
+ * The popover opens upwards when the window ends too soon below the button.
  * Closes on Escape (returning focus to the button), on an outside press, and when an item
  * calls `close`; arrow keys move between items.
  */
@@ -29,6 +30,15 @@ export function ActionMenu({
   const presence = usePresence(open, SHEET_EXIT_MS);
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const buttonRef = useRef<HTMLButtonElement | null>(null);
+  const menuRef = useRef<HTMLDivElement | null>(null);
+  const [upwards, setUpwards] = useState(false);
+  useLayoutEffect(() => {
+    const button = buttonRef.current?.getBoundingClientRect();
+    if (!open || !button || !menuRef.current) return;
+    const below = window.innerHeight - button.bottom;
+    // offsetHeight, because the opening animation is still scaling the menu.
+    setUpwards(menuRef.current.offsetHeight + 12 > below && button.top > below);
+  }, [open, presence.mounted]);
 
   const dismiss = useCallback(() => {
     const focusWasInside = wrapRef.current?.contains(document.activeElement);
@@ -87,7 +97,8 @@ export function ActionMenu({
             onClick={close}
           />
           <div
-            className={`sp-popover sp-popover--right sp-popover--sheet ${
+            ref={menuRef}
+            className={`sp-popover sp-popover--right sp-popover--sheet ${upwards ? 'sp-popover--above' : ''} ${
               presence.closing ? 'is-closing' : ''
             }`}
             role={presence.closing ? undefined : 'menu'}

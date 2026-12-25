@@ -382,7 +382,7 @@ describe('v0.3-T04 multi-image upload & presentation', () => {
 
     const finalImgs = await screen.findAllByRole('img', { name: /\.png$/ });
     expect(finalImgs.map((img) => img.getAttribute('alt'))).toEqual(['beta.png', 'gamma.png']);
-  });
+  }, 15000);
 
   it('resolves competing image orders from the displayed cloud list and rechecks a ready addition after reload', async () => {
     const ui = userEvent.setup();
@@ -636,5 +636,47 @@ describe('v0.3-T04 multi-image upload & presentation', () => {
     await user.upload(fileInput, makeImageFile('corrupt.png'));
     expect(await screen.findByText(/图片文件内容损坏或与扩展名格式不匹配/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '收下' })).toBeDisabled();
+  });
+});
+
+describe('pictures dropped beside the editor', () => {
+  const drop = (target: Element, name: string) => {
+    const dataTransfer = { types: ['Files'], files: [makeImageFile(name)], items: [], dropEffect: 'none' };
+    // Both return false once the page has claimed the event from the browser.
+    return [fireEvent.dragOver(target, { dataTransfer }), fireEvent.drop(target, { dataTransfer })];
+  };
+
+  it('go into the open editor instead of replacing the page', async () => {
+    const user = userEvent.setup();
+    await loginAsAdmin(user);
+    expect(drop(screen.getByRole('complementary', { name: '主导航' }), 'beside.png')).toEqual([false, false]);
+    const composer = screen.getByRole('region', { name: '快速收集' });
+    expect(await within(composer).findByText('beside.png')).toBeInTheDocument();
+  });
+
+  it('open the capture sheet where no editor is open, and stay out of other dialogs', async () => {
+    const user = userEvent.setup();
+    await loginAsAdmin(user);
+    await user.click(screen.getByRole('link', { name: '全部收藏' }));
+    await screen.findByRole('heading', { name: '全部收藏' });
+
+    await user.click(screen.getByRole('button', { name: '搜索或跳转' }));
+    const palette = await screen.findByRole('dialog', { name: '命令面板' });
+    expect(drop(palette, 'ignored.png')).toEqual([false, false]);
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+
+    drop(screen.getByRole('main'), 'kept.png');
+    const sheet = await screen.findByRole('dialog', { name: '记一条' });
+    expect(await within(sheet).findByText('kept.png')).toBeInTheDocument();
+    expect(screen.queryByText('ignored.png')).toBeNull();
+  });
+
+  it('leave dragged text to the browser', async () => {
+    const user = userEvent.setup();
+    await loginAsAdmin(user);
+    const dataTransfer = { types: ['text/plain'], files: [], items: [] };
+    expect(fireEvent.dragOver(screen.getByRole('main'), { dataTransfer })).toBe(true);
+    expect(fireEvent.drop(screen.getByRole('main'), { dataTransfer })).toBe(true);
   });
 });

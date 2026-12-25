@@ -6,6 +6,11 @@ import type { TestAdapter } from '../test-adapter/mockServer';
 
 type Purpose = VerificationRequest['purpose'];
 
+/** Codes get pasted with spaces, or together with the words around them; only the digits count. */
+function codeDigits(value: string): string {
+  return value.normalize('NFKC').replace(/\D/g, '').slice(0, 6);
+}
+
 export function useEmailVerification(purpose: Purpose) {
   const api = useApi();
   const request = useRef(0);
@@ -130,8 +135,8 @@ export function EmailVerificationFields({ verification: v, purpose, busy, clearE
       <div className="sp-field">
         <label htmlFor="verify-code" className="sp-label">{purpose === 'register' ? '6 位邮箱验证码' : '6 位验证码'}</label>
         <input id="verify-code" type="text" className="sp-input sp-mono" inputMode="numeric" autoComplete="one-time-code"
-          pattern="[0-9]{6}" maxLength={6} placeholder="6 位数字" required disabled={busy || v.sending || !v.challenge || v.expired}
-          value={v.expired ? '' : v.code} onChange={(e) => { clearError(); v.setCode(e.target.value); }} />
+          pattern="[0-9]{6}" placeholder="6 位数字" required disabled={busy || v.sending || !v.challenge || v.expired}
+          value={v.expired ? '' : v.code} onChange={(e) => { clearError(); v.setCode(codeDigits(e.target.value)); }} />
       </div>
     </>
   );
