@@ -12,19 +12,46 @@ const GAP = 34;
  */
 export function NoteGallery({ children }: { children: ReactNode }) {
   const ref = useRef<HTMLDivElement | null>(null);
+  const previous = useRef<{ width: number; tiles: HTMLElement[] }>({ width: -1, tiles: [] });
 
   useLayoutEffect(() => {
     const grid = ref.current;
     if (!grid || typeof ResizeObserver === 'undefined') return;
-    const fit = (tile: Element) => {
-      const note = tile.firstElementChild;
-      if (note) (tile as HTMLElement).style.gridRowEnd = `span ${Math.ceil((note.getBoundingClientRect().height + GAP) / ROW)}`;
+    const tiles = Array.from(grid.children) as HTMLElement[];
+    const fit = () => {
+      // Completing a day can add paper to earlier notes. Keep their columns
+      // and recompute only the row positions until the width or order changes.
+      const width = grid.clientWidth;
+      const last = previous.current;
+      const append = last.width === width && last.tiles.every((tile, i) => tile === tiles[i]);
+      if (!append) {
+        // Clear both coordinates. Even a fixed row shared by two notes would
+        // force a second column when switching to a single-column screen.
+        for (const tile of tiles) {
+          tile.style.gridColumnStart = '';
+          tile.style.gridRowStart = '';
+        }
+      }
+      const columns = getComputedStyle(grid).gridTemplateColumns.split(' ').length;
+      const next = Array<number>(columns).fill(1);
+      const spans = tiles.map((tile) => {
+        const height = tile.firstElementChild?.getBoundingClientRect().height ?? 0;
+        return Math.ceil((height + GAP) / ROW);
+      });
+      tiles.forEach((tile, i) => {
+        const pinned = Number(tile.style.gridColumnStart);
+        const column = pinned > 0 && pinned <= columns ? pinned - 1 : next.indexOf(Math.min(...next));
+        tile.style.gridColumnStart = String(column + 1);
+        tile.style.gridRowStart = String(next[column]);
+        tile.style.gridRowEnd = `span ${spans[i]}`;
+        next[column] += spans[i];
+      });
+      previous.current = { width, tiles };
     };
-    const observer = new ResizeObserver((entries) => {
-      for (const { target } of entries) if (target.parentElement) fit(target.parentElement);
-    });
-    for (const tile of grid.children) {
-      fit(tile);
+    fit();
+    const observer = new ResizeObserver(fit);
+    observer.observe(grid);
+    for (const tile of tiles) {
       if (tile.firstElementChild) observer.observe(tile.firstElementChild);
     }
     return () => observer.disconnect();

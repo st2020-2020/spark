@@ -51,10 +51,11 @@ export function ownText(note: Pick<CollectionSummary, 'excerpt' | 'original_url'
   }
 }
 
-export function layoutText(text: string): NoteLayout {
+export function layoutText(text: string, hasTitle = false): NoteLayout {
   const lines = text.split('\n').map((line) => line.trim()).filter(Boolean);
   if (!lines.length) return { kind: 'link', lead: '', rest: '' };
   const total = length(lines.join(''));
+  if (hasTitle && total > SENTENCE_MAX) return { kind: 'passage', lead: '', rest: text };
   if (
     lines.length > 1 && total <= 120 &&
     length(lines[0]) <= HEADWORD_MAX && !/[。！？!?，,；;、…]$/u.test(lines[0])
@@ -99,7 +100,7 @@ function canTint(note: CollectionSummary, layout: NoteLayout): boolean {
  */
 export function layoutDay(notes: CollectionSummary[], partial = false): Map<string, NoteLayout> {
   if (!notes.length) return new Map();
-  const layouts = notes.map((note) => layoutText(ownText(note)));
+  const layouts = notes.map((note) => layoutText(ownText(note), hasDistinctTitle(note)));
 
   for (let start = 0; start < notes.length;) {
     let end = start + 1;

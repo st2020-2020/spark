@@ -6,6 +6,7 @@ import { AppProviders, AppRoutes } from '../App';
 import type { CollectionSummary } from '../api/types';
 import { createDocumentFromPlainText, derivePlainText, withoutEdgeLinks } from '../lib/document';
 import { phrases } from '../components/PhraseText';
+import { NoteGallery } from '../components/NoteGallery';
 import { journalDate } from '../lib/journal';
 import { layoutDay, layoutList, layoutText, ownText } from '../lib/noteLayout';
 import { createTestAdapter } from '../test-adapter/mockServer';
@@ -52,6 +53,17 @@ describe('how a note is set', () => {
     const opening = '站在草坡上往回看，海是灰的，草反而亮。';
     const rest = '以后拍照不用非等出太阳，薄云天颜色更耐看，人也不眯眼，拍完走回港口正好赶上下午那班船。';
     expect(layoutText(opening + rest)).toEqual({ kind: 'passage', lead: opening, rest });
+  });
+
+  it('gives a distinct title priority over a short first line only above 48 characters', () => {
+    const title = { display_title: '沿途记录' };
+    const short = note('晨光\n' + '字'.repeat(46), 2, title);
+    const long = note('晨光\n' + '字'.repeat(47), 1, title);
+    const untitled = note(long.excerpt!);
+    const layouts = layoutDay([short, long, untitled]);
+    expect(layouts.get(short.id)?.kind).toBe('headword');
+    expect(layouts.get(long.id)).toMatchObject({ kind: 'passage', lead: '', rest: long.excerpt });
+    expect(layouts.get(untitled.id)?.kind).toBe('headword');
   });
 
   it('ends lines of large type between words, never inside one', () => {
@@ -129,6 +141,29 @@ async function openInbox(texts: string[]) {
 }
 
 describe('the inbox pages', () => {
+  it('keeps earlier gallery columns when the next page changes note heights', () => {
+    vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
+    const columns = vi.spyOn(window, 'getComputedStyle').mockReturnValue({ gridTemplateColumns: '320px 320px' } as CSSStyleDeclaration);
+    const gallery = (heights: number[]) => (
+      <NoteGallery>
+        {heights.map((height, i) => (
+          <div key={i}><article ref={(el) => {
+            if (el) el.getBoundingClientRect = () => new DOMRect(0, 0, 320, height);
+          }}>{i}</article></div>
+        ))}
+      </NoteGallery>
+    );
+    try {
+      const { container, rerender } = render(gallery([60, 80, 40]));
+      const positions = () => Array.from(container.querySelectorAll('article'), (el) => el.parentElement!.style.gridColumnStart);
+      expect(positions()).toEqual(['1', '2', '1']);
+      rerender(gallery([160, 80, 40, 80]));
+      expect(positions()).toEqual(['1', '2', '1', '2']);
+    } finally {
+      columns.mockRestore();
+    }
+  });
+
   it('opens each line of a list as its own note, and unties the list for selecting', async () => {
     const { user } = await openInbox(['买桐油', '找小周借电钻']);
     const lines = screen.getAllByRole('article');

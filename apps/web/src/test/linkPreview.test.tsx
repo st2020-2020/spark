@@ -197,6 +197,7 @@ describe('LinkPreviewCard & T07 link preview flows', () => {
       url,
     );
     expect(screen.getByText('列表卡片里的两行摘要预览文本。')).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'spark-notes.test' })).not.toBeInTheDocument();
 
     // Cover attachment + count badge rendered on list card without detail fetch
     expect(screen.getByText('共 2 张')).toBeInTheDocument();

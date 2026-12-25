@@ -730,14 +730,16 @@ export function CollectionCard({
 
   if (!isAndroidWorkspace) {
     const text = ownText(collection);
-    const layout = givenLayout ?? layoutText(text);
+    const layout = givenLayout ?? layoutText(text, showTitle);
     // Search shows the text as it was written, with its matches marked.
     const kind = searchQuery ? 'passage' : layout.kind;
-    // A link's own title is already on its strip.
-    const strip = (collection.link_preview?.source_title?.trim() || extractDomain(collection.original_url) || '')
-      .replace(/^www\./, '');
-    const showHeading = showTitle && !(hasRenderedUrlBar && !text && !searchQuery &&
-      collection.display_title.trim().replace(/^www\./, '') === strip);
+    // The API's fallback title stays the hostname even after a preview arrives.
+    const linkOnly = hasRenderedUrlBar && !text && !searchQuery;
+    const heading = collection.display_title.trim().replace(/^www\./, '');
+    const showHeading = showTitle && !(linkOnly && (
+      heading === extractDomain(collection.original_url)?.replace(/^www\./, '') ||
+      heading === collection.link_preview?.source_title?.trim().replace(/^www\./, '')
+    ));
     const toneProject = effectiveProjects[0]?.project_id;
     const hasInfo = visibleTags.length > 0 || Boolean(followUpCountText) || showOrgStatus ||
       collection.organization_status === 'partial' || (hasImage && !hasRenderedThumbnails);
