@@ -4,7 +4,7 @@ import type {
   Project,
   ProjectAssociation,
 } from '../api/types';
-import { derivePlainText } from './document';
+import { derivePlainText, inspectSparkDocumentSupport } from './document';
 
 export interface FollowUpSource {
   id: string;
@@ -31,7 +31,8 @@ export function toFollowUpSourceFromSummary(collection: CollectionSummary): Foll
 }
 
 export function toFollowUpSourceFromCollection(collection: Collection): FollowUpSource {
-  const plain = derivePlainText(collection.document).trim();
+  const support = inspectSparkDocumentSupport(collection.document);
+  const plain = support.supported ? derivePlainText(support.document).trim() : '';
   return {
     id: collection.id,
     displayTitle: collection.display_title,

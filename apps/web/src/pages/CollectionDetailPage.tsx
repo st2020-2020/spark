@@ -62,6 +62,7 @@ import {
   extractFirstHttpUrl,
   countUnicodeChars,
   derivePlainText,
+  inspectSparkDocumentSupport,
   isTextJustTheLink,
   isValidHttpUrl,
   withoutEdgeLinks,
@@ -374,6 +375,10 @@ export function CollectionDetailView({
   }, [needsDraftRevision, revisionsQuery.data, editDraft?.baseContentVersion]);
 
   const collection = collectionQuery.data;
+  const documentText = useMemo(() => {
+    const support = inspectSparkDocumentSupport(collection?.document);
+    return support.supported ? derivePlainText(support.document).trim() : null;
+  }, [collection?.document]);
 
   const matchedUrlExtraction = useMemo(() => {
     if (!collection || collection.deleted_at || !collection.original_url) return null;
@@ -681,7 +686,7 @@ export function CollectionDetailView({
   };
 
   const startEditing = async (col: Collection) => {
-    if (openingImageDraft.current) return;
+    if (openingImageDraft.current || documentText === null) return;
     const restored = loadDraft<EditDraft>(userId, editDraftScope);
     if (restored.error) { pushToast({ message: restored.error, tone: 'error' }); return; }
     verifyImageWrite.current = false;
@@ -708,6 +713,7 @@ export function CollectionDetailView({
         openingImageDraft.current = false;
       }
     }
+    if (checkedImages && !inspectSparkDocumentSupport(col.document).supported) return;
     const fresh = draftFromCollection(col);
     let draft = restored.data ? { ...restored.data,
       base: restored.data.base ?? (restored.data.baseContentVersion === col.content_version ? fresh.base : undefined),
@@ -1622,10 +1628,11 @@ export function CollectionDetailView({
       </div>
     </div>
   );
-  const shownDocument = isAndroidWorkspace
+  // Preserve unknown nodes for SafeDocumentView. Only supported documents can be reformatted.
+  const shownDocument = isAndroidWorkspace || documentText === null || !collection.original_url
     ? collection.document
     : withoutEdgeLinks(collection.document, collection.original_url);
-  const plainText = derivePlainText(shownDocument).trim();
+  const plainText = shownDocument === collection.document ? documentText ?? '' : derivePlainText(shownDocument).trim();
   // Up to a short paragraph gets the whole page: large type, and the meadow closing it off below.
   const plainLength = Array.from(plainText).length;
   const shortKind = isAndroidWorkspace || isEditing || !plainLength || collection.attachments.length > 0 ? undefined
@@ -1649,7 +1656,7 @@ export function CollectionDetailView({
                 <span className="sp-collapse-label">续写</span>
               </button>
             )}
-            {!isEditing && (
+            {!isEditing && documentText !== null && (
               <button type="button" className="sp-btn--quiet" onClick={() => startEditing(collection)}>
                 <Pencil size={16} strokeWidth={2} aria-hidden="true" />
                 <span className="sp-collapse-label">编辑</span>
@@ -1664,7 +1671,7 @@ export function CollectionDetailView({
             >
               {(close) => (
                 <>
-                  {!isEditing && (
+                  {!isEditing && documentText !== null && (
                     <button
                       type="button"
                       role="menuitem"
@@ -1721,7 +1728,7 @@ export function CollectionDetailView({
         )}
       </div>
 
-      {sharing && !isInTrash && <ShareCard key={collection.id} collection={collection} onClose={() => setSharing(false)} />}
+      {sharing && !isInTrash && documentText !== null && <ShareCard key={collection.id} collection={collection} onClose={() => setSharing(false)} />}
       {isInTrash && (
         <div className="sp-stack sp-trash-notice">
           <div className="sp-banner sp-banner--warning" role="status">
@@ -1794,7 +1801,7 @@ export function CollectionDetailView({
             {/* A body that is only the saved link is already shown by the link card below. */}
             {!(
               collection.original_url &&
-              isTextJustTheLink(derivePlainText(collection.document), collection.original_url)
+              documentText !== null && isTextJustTheLink(documentText, collection.original_url)
             ) && <SafeDocumentView document={shownDocument} />}
             <ImageNotes collection={collection} />
 
@@ -2088,7 +2095,7 @@ export function CollectionDetailView({
           </section>
         )}
         {/* No empty "尚未填写" block: offer the one useful action instead. */}
-        {!isEditing && !isInTrash && !collection.intent && (
+        {!isEditing && !isInTrash && !collection.intent && documentText !== null && (
           <button
             type="button"
             className="sp-btn--quiet sp-btn--sm sp-intent-add"
@@ -2176,6 +2183,7 @@ export function CollectionDetailView({
                 {filing.ledgerBlockedNote && <p className="sp-help">{filing.ledgerBlockedNote}</p>}
                 {!webArchiveConfirmOpen &&
                   !webArchiveRecoveryConfirmOpen &&
+                  (filing.nextStep.kind !== 'edit_collection' || documentText !== null) &&
                   filing.nextStep.kind !== 'none' && (
                   <div className="sp-filing-actions">
                     {filing.nextStep.kind === 'create_project_link' ? (
@@ -2279,7 +2287,7 @@ export function CollectionDetailView({
                   标题：{collection.manual_title?.trim() || '（无）'}
                 </p>
                 <p className="sp-help sp-break-anywhere">
-                  选文/正文：{derivePlainText(collection.document).trim() || '（无）'}
+                  选文/正文：{documentText === null ? '当前版本无法预览' : documentText || '（无）'}
                 </p>
                 <p className="sp-help sp-break-anywhere">
                   用途：{collection.intent.trim() || '（无）'}
@@ -2340,7 +2348,7 @@ export function CollectionDetailView({
                   标题：{collection.manual_title?.trim() || '（无）'}
                 </p>
                 <p className="sp-help sp-break-anywhere">
-                  选文/正文：{derivePlainText(collection.document).trim() || '（无）'}
+                  选文/正文：{documentText === null ? '当前版本无法预览' : documentText || '（无）'}
                 </p>
                 <p className="sp-help sp-break-anywhere">
                   用途：{collection.intent.trim() || '（无）'}

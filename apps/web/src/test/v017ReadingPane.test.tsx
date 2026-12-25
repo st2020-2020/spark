@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import type { SparkDocument } from '../api/types';
@@ -81,6 +81,36 @@ const address = () => screen.getByTestId('address').textContent;
 const card = (title: string) => screen.getByRole('article', { name: title });
 
 describe('v0.17 wide reading pane', () => {
+  it('keeps an image dropped on the composer toolbar out of the pane editor', async () => {
+    const adapter = await signedInAdapter();
+    const note = await saveNote(adapter, '编辑中的收藏');
+    const ui = userEvent.setup();
+    renderAt(`/inbox?note=${note.id}`, adapter);
+    const pane = await screen.findByRole('region', { name: '阅读区：编辑中的收藏' });
+    await ui.click(await within(pane).findByRole('button', { name: '编辑' }));
+    await within(pane).findByLabelText('选择新增图片');
+    const composer = screen.getByRole('region', { name: '快速收集' });
+    const button = within(composer).getByLabelText('添加图片');
+    const file = new File(['image'], '只在左边.png', { type: 'image/png' });
+    fireEvent.drop(button, { dataTransfer: { types: ['Files'], files: [file], items: [] } });
+    await screen.findByText(file.name);
+    expect(within(composer).queryByText(file.name)).not.toBeNull();
+    expect(within(pane).queryByText(file.name)).toBeNull();
+  });
+
+  it('keeps unknown document blocks readable instead of laying them out as paragraphs', async () => {
+    const adapter = await signedInAdapter();
+    const note = await saveNote(adapter, '兼容笔记');
+    const document = { schema_version: 1, content: { type: 'doc', content: [
+      { type: 'codeBlock', content: [{ type: 'text', text: 'const note = 1' }] },
+    ] } } as unknown as SparkDocument;
+    vi.spyOn(adapter, 'getCollection').mockResolvedValue({ ...note, document });
+    renderAt(`/collections/${note.id}`, adapter);
+    expect(await screen.findByText(/暂不支持的块级节点/)).toBeVisible();
+    expect(screen.getByText(/const note = 1/)).toBeVisible();
+    expect(screen.queryByRole('button', { name: '编辑' })).toBeNull();
+  });
+
   it('opens a note beside the list and steps through notes with the keyboard', async () => {
     const adapter = await signedInAdapter();
     const older = await saveNote(adapter, '较早的笔记');

@@ -43,6 +43,15 @@ function systemBack() {
 }
 
 describe('Android gallery', () => {
+  it('leaves file drops outside the editor to the Android host', async () => {
+    await setup();
+    const gallery = screen.getByRole('region', { name: '收藏画廊' });
+    const file = new File(['image'], 'android.png', { type: 'image/png' });
+    const dataTransfer = { types: ['Files'], files: [file], items: [] };
+    expect(fireEvent.drop(gallery, { dataTransfer })).toBe(true);
+    expect(screen.queryByRole('dialog', { name: '记一条' })).toBeNull();
+  });
+
   it('keeps a useful title, project and excerpt without repeating the saved URL', async () => {
     const url = 'https://github.com/winter/field-notes?ref=reading#chapter';
     const { user } = await setup([], async api => {
