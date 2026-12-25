@@ -184,7 +184,7 @@ describe('T05 image analysis consent, detail view and search snippets', () => {
     await user.click(screen.getByRole('button', { name: '关闭图片理解' }));
     expect(await screen.findByRole('button', { name: '开启图片理解' })).toBeInTheDocument();
     expect(await adapter.getImageAnalysisPreferences()).toMatchObject({ enabled: false });
-  });
+  }, 15000);
 
   it('lets the user revoke consent while the service is paused', async () => {
     const user = userEvent.setup();

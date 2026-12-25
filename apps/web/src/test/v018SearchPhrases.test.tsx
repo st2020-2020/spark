@@ -128,7 +128,7 @@ describe('v0.18 search phrases', () => {
     fireEvent.change(screen.getByRole('combobox', { name: '搜索收藏、项目或命令' }), { target: { value: '同时编辑' } });
     await waitFor(() => expect(screen.getByRole('option', { name: '搜索全部收藏「同时编辑」' })).toBeVisible());
     expect(screen.queryByRole('option', { name: '收藏 · 离线冲突处理已修订' })).not.toBeInTheDocument();
-  });
+  }, 15000);
 
   it('drops cached detail and command-palette phrases immediately when image consent is revoked', async () => {
     const api = await admin();

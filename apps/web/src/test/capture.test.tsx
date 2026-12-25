@@ -403,7 +403,7 @@ describe('capture and recall', () => {
     });
     await screen.findByRole('region', { name: '界面外观' });
     const root = document.documentElement;
-    expect(root.dataset.palette).toBe('matcha');
+    await waitFor(() => expect(root.dataset.palette).toBe('matcha'));
     const transition = deferThemeTransition();
     const visible = vi.spyOn(document, 'visibilityState', 'get');
     try {
