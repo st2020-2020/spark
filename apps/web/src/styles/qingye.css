@@ -8,6 +8,16 @@
  * Handwriting is for dates, titles and short notes; reading text and controls use the system face.
  */
 
+/* A nonzero duration leaves grid sizes at their old values during the layout
+   measurement that keeps the selected card in place when the pane toggles. */
+@media (prefers-reduced-motion: reduce) {
+  [data-qingye] *,
+  [data-qingye] *::before,
+  [data-qingye] *::after {
+    transition: none !important;
+  }
+}
+
 /* ---------- Tokens ---------- */
 :root[data-qingye] {
   --sp-bg: #fffdf8;
@@ -608,7 +618,7 @@
 [data-qingye][data-mode="dark"] .qy-sprig { filter: brightness(0.82) saturate(0.85); }
 
 /* A few words each, minutes apart: one ruled list, still separate notes. */
-[data-qingye] .qy-note[data-run] { --qy-lead: 20px; grid-template-rows: 51px auto; padding-block: 0; }
+[data-qingye] .qy-note[data-run] { --qy-lead: 20px; grid-template-rows: minmax(51px, auto) auto; padding-block: 0; }
 [data-qingye] .qy-note[data-run="first"] { padding-top: 6px; }
 [data-qingye] .qy-note[data-run="last"] { padding-bottom: 34px; }
 [data-qingye] .qy-note[data-run] .qy-note-time { height: 50px; }
@@ -658,7 +668,7 @@
   [data-qingye] .qy-note-actions .sp-note-more-btn { opacity: 1; }
 }
 
-[data-qingye] .qy-note[data-run] .qy-note-info { grid-row: 1; grid-column: 3; justify-self: end; align-self: center; margin: 0; }
+[data-qingye] .qy-note[data-run] .qy-note-info { margin: 0; }
 [data-qingye] .qy-note[data-run] .qy-note-actions { top: 0; bottom: auto; height: 49px; padding-left: 28px; background: linear-gradient(90deg, transparent, var(--sp-bg) 24px); }
 [data-qingye] .qy-note[data-run="first"] .qy-note-actions { top: 6px; }
 
@@ -697,32 +707,31 @@
 [data-qingye] .qy-link-text { flex: 1; min-width: 0; }
 [data-qingye] .qy-link-out { flex: none; color: var(--sp-muted); }
 
-[data-qingye] .qy-link-title {
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
+[data-qingye] .qy-link-text > .qy-link-title,
+[data-qingye] .qy-link-meta > span {
+  display: block;
   overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+[data-qingye] .qy-link-title {
   font-family: var(--qy-hand);
   font-size: 19px;
   font-weight: 500;
-  line-height: 1.45;
-  overflow-wrap: anywhere;
-  text-wrap: balance;
+  line-height: 1.35;
 }
 
 [data-qingye] .qy-link-title--address { font-family: var(--sp-font-sans); font-size: 15px; font-weight: 600; }
-[data-qingye] .qy-link-site { display: block; font-size: var(--sp-text-sm); color: var(--sp-muted); }
-
-[data-qingye] .qy-link-summary {
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-  margin-top: 6px;
-  font-size: var(--sp-text-ui);
-  line-height: 1.65;
-  color: var(--sp-fg-soft);
+[data-qingye] .qy-link-meta {
+  display: flex;
+  gap: 10px;
+  color: var(--sp-muted);
+  font-size: var(--sp-text-sm);
+  line-height: 1.5;
 }
+[data-qingye] .qy-link-site { flex: none; max-width: 100%; }
+[data-qingye] .qy-link-summary { color: var(--sp-fg-soft); }
 
 /* Pictures are prints taped to the page. */
 [data-qingye] .qy-note .sp-note-cover {
@@ -905,8 +914,8 @@
   [data-qingye] .is-open .qy-note .qy-link { padding: 0; gap: 11px; background: none; box-shadow: none; }
   [data-qingye] .is-open .qy-note-words + .qy-link { margin-top: 8px; }
   [data-qingye] .is-open .qy-note .qy-seal { width: 30px; height: 30px; border-radius: 6px; font-size: 17px; box-shadow: none; }
-  [data-qingye] .is-open .qy-note .qy-link-title { font-size: 15px; -webkit-line-clamp: 1; }
-  [data-qingye] .is-open .qy-note .qy-link :is(.qy-link-site, .qy-link-summary) { display: none; }
+  [data-qingye] .is-open .qy-note .qy-link-title { font-size: 15px; }
+  [data-qingye] .is-open .qy-note .qy-link-meta { display: none; }
   [data-qingye] .is-open .qy-note .sp-note-cover { width: 64px; margin: 0 0 0 10px; padding: 3px; transform: none; }
   [data-qingye] .is-open .qy-note .sp-note-cover::before { content: none; }
   [data-qingye] .is-open .qy-note .sp-note-cover-count { display: none; }
@@ -1321,8 +1330,7 @@
   [data-qingye] .qy-note[data-run] .qy-note-time { height: 46px; margin: 0 0 0 12px; }
   [data-qingye] .qy-note[data-run] .qy-lead { line-height: 46px; }
   [data-qingye] .qy-note[data-run] .qy-note-projects { height: 26px; margin: 0 12px 0 0; }
-  [data-qingye] .qy-note[data-run] .qy-note-info { grid-area: info; justify-self: start; margin: 0; }
-  [data-qingye] .qy-note[data-run]:not([data-run="last"]) .qy-note-info { grid-area: content; justify-self: end; }
+  [data-qingye] .qy-note[data-run] .qy-note-info { padding-right: 0; }
   [data-qingye] .qy-note[data-run] .qy-note-actions { top: 0; bottom: auto; height: 46px; padding: 0; background: none; }
 
   [data-qingye] .qy-link { padding: 12px 16px 12px 12px; gap: 13px; }
@@ -1358,6 +1366,7 @@
   [data-qingye] .qy-gallery :is(.qy-note-time, .qy-note-projects) { margin: 0; }
   [data-qingye] .qy-gallery .sp-note-follow-up-btn { display: none; }
   [data-qingye] .qy-gallery .qy-link { flex-direction: column; align-items: flex-start; }
+  [data-qingye] .qy-gallery .qy-link-text { max-width: 100%; }
   [data-qingye] .qy-gallery .qy-note .sp-note-cover { width: auto; }
 }
 

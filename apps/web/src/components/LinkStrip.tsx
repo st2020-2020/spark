@@ -23,8 +23,10 @@ export function LinkStrip({ url, preview, summary = false }: {
       <SiteSeal url={url} site={site} />
       <span className="qy-link-text">
         <span className={`qy-link-title${title ? '' : ' qy-link-title--address'}`}>{title || domain}</span>
-        <span className="qy-link-site">{pending ? '正在获取网页信息' : title ? site || domain : path}</span>
-        {about && <span className="qy-link-summary">{about}</span>}
+        <span className="qy-link-meta">
+          <span className="qy-link-site">{pending ? '正在获取网页信息' : title ? site || domain : path}</span>
+          {about && <span className="qy-link-summary">{about}</span>}
+        </span>
       </span>
       <ArrowUpRight size={16} strokeWidth={2} className="qy-link-out" aria-hidden="true" />
     </a>
