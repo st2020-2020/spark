@@ -83,7 +83,11 @@ export function ActionMenu({
         aria-haspopup="menu"
         aria-expanded={open}
         aria-label={label}
-        onClick={() => setOpen((value) => !value)}
+        onClick={(event) => {
+          // WebKit can leave focus on the parent card. Arrow keys must target this menu.
+          if (!open) event.currentTarget.focus({ preventScroll: true });
+          setOpen((value) => !value);
+        }}
       >
         {trigger}
       </button>

@@ -406,6 +406,7 @@ export function ProjectDetailPage() {
     : layoutList(hits.map((hit) => hit.collection), collectionsQuery.hasNextPage);
   const renderHit = (hit: (typeof hits)[number]) => (
     <CollectionCard
+      gallery={gallery}
       key={hit.collection.id}
       collection={hit.collection}
       snippets={hit.snippets}

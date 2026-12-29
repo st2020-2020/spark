@@ -193,6 +193,32 @@ describe('the inbox pages', () => {
       .toEqual([[expect.any(String), 'gallery']]);
   });
 
+  it('keeps short notes separate in the gallery and selects them without following links', async () => {
+    const { user } = await openInbox(['买桐油', '找小周借电钻', 'https://example.com/checklist']);
+    await user.click(screen.getByRole('button', { name: '画报' }));
+    const [link, first, second] = screen.getAllByRole('article');
+    const page = within(link).getByTitle('https://example.com/checklist');
+    expect(page).toHaveAttribute('href', 'https://example.com/checklist');
+    expect(page.closest('[inert]')).toBeNull();
+    for (const card of [first, second]) {
+      expect(card.dataset.run).toBeUndefined();
+      expect(within(card).getByRole('button', { name: '更多操作' })).toBeInTheDocument();
+    }
+    await user.click(screen.getByRole('button', { name: '选择多条' }));
+    expect(within(link).queryByRole('button', { name: '更多操作' })).toBeNull();
+    link.focus();
+    await user.keyboard(' ');
+    const checkbox = within(link).getByRole('checkbox');
+    expect(checkbox).toBeChecked();
+    // jsdom does not implement native inert focus navigation.
+    expect(page.closest('[inert]')).not.toBeNull();
+    expect(within(link).queryByRole('link', { name: /^查看详情/ })).toBeNull();
+    first.focus();
+    await user.keyboard('{Enter}');
+    expect(within(first).getByRole('checkbox')).toBeChecked();
+    expect(within(second).getByRole('checkbox')).not.toBeChecked();
+  });
+
   it('moves the calendar beside the inbox on wide windows', async () => {
     vi.stubGlobal('matchMedia', (query: string) => ({
       matches: query === '(min-width: 1280px)', media: query, addEventListener() {}, removeEventListener() {},

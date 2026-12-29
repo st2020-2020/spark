@@ -3,9 +3,6 @@ import { LayoutGrid, Rows3 } from 'lucide-react';
 import { useSegmentIndicator } from '../lib/motion';
 import type { ListView } from '../lib/listView';
 
-const ROW = 8;
-const GAP = 34;
-
 /**
  * Columns filled in reading order: every note takes the next free spot, so the page, the
  * keyboard and screen readers all follow time, and a further page never moves earlier notes.
@@ -21,7 +18,7 @@ export function NoteGallery({ children }: { children: ReactNode }) {
     const fit = () => {
       // Completing a day can add paper to earlier notes. Keep their columns
       // and recompute only the row positions until the width or order changes.
-      const width = grid.clientWidth;
+      const width = grid.getBoundingClientRect().width;
       const last = previous.current;
       const append = last.width === width && last.tiles.every((tile, i) => tile === tiles[i]);
       if (!append) {
@@ -30,31 +27,43 @@ export function NoteGallery({ children }: { children: ReactNode }) {
         for (const tile of tiles) {
           tile.style.gridColumnStart = '';
           tile.style.gridRowStart = '';
+          tile.style.removeProperty('--qy-offset');
         }
       }
-      const columns = getComputedStyle(grid).gridTemplateColumns.split(' ').length;
-      const next = Array<number>(columns).fill(1);
-      const spans = tiles.map((tile) => {
-        const height = tile.firstElementChild?.getBoundingClientRect().height ?? 0;
-        return Math.ceil((height + GAP) / ROW);
-      });
-      tiles.forEach((tile, i) => {
-        const pinned = Number(tile.style.gridColumnStart);
-        const column = pinned > 0 && pinned <= columns ? pinned - 1 : next.indexOf(Math.min(...next));
-        tile.style.gridColumnStart = String(column + 1);
-        tile.style.gridRowStart = String(next[column]);
-        tile.style.gridRowEnd = `span ${spans[i]}`;
-        next[column] += spans[i];
-      });
+      const style = getComputedStyle(grid);
+      const columns = style.gridTemplateColumns.split(' ').length;
+      // A single shared row with measured offsets. Thousands of tiny grid
+      // tracks eventually hit Firefox's line limit and pile up older pages.
+      // One column (and browsers without ResizeObserver) use normal flow.
+      if (columns > 1) {
+        const gap = parseFloat(style.columnGap) || 0;
+        const next = Array<number>(columns).fill(0);
+        const heights = tiles.map((tile) => tile.firstElementChild?.getBoundingClientRect().height ?? 0);
+        tiles.forEach((tile, i) => {
+          const pinned = Number(tile.style.gridColumnStart);
+          const column = pinned > 0 && pinned <= columns ? pinned - 1 : next.indexOf(Math.min(...next));
+          tile.style.gridColumnStart = String(column + 1);
+          tile.style.gridRowStart = '1';
+          tile.style.setProperty('--qy-offset', `${next[column]}px`);
+          next[column] += heights[i] + gap;
+        });
+      }
       previous.current = { width, tiles };
     };
     fit();
-    const observer = new ResizeObserver(fit);
+    // A refit can change the gallery's own height. Don't write to an
+    // observed box while the browser is delivering resize notifications.
+    let frame = 0;
+    const observer = new ResizeObserver(() => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(fit);
+    });
     observer.observe(grid);
-    for (const tile of tiles) {
-      if (tile.firstElementChild) observer.observe(tile.firstElementChild);
-    }
-    return () => observer.disconnect();
+    for (const tile of tiles) observer.observe(tile);
+    return () => {
+      observer.disconnect();
+      cancelAnimationFrame(frame);
+    };
   }, [children]);
 
   return <div ref={ref} className="qy-gallery">{children}</div>;

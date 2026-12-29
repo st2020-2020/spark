@@ -126,6 +126,7 @@ export function InboxPage() {
   const asideOpen = !isAndroidWorkspace && wide && !reading;
   const renderCard = (col: (typeof items)[number], timeStyle: 'clock' | 'relative') => (
     <CollectionCard
+      gallery={gallery}
       key={col.id}
       collection={col}
       timeStyle={timeStyle}
