@@ -5435,6 +5435,13 @@ a.sp-pill:hover {
   right: 8px;
 }
 
+@media (max-width: 767px) {
+  .sp-lightbox-nav {
+    width: 44px;
+    height: 44px;
+  }
+}
+
 @media (max-width: 639px) {
   .sp-upload-list {
     grid-template-columns: minmax(0, 1fr);

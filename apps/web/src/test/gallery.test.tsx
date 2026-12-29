@@ -258,4 +258,80 @@ describe('Android gallery', () => {
     await screen.findByText(/搜索「trail」结果：共 1 条/);
     expect(screen.getByRole('link', { name: '查看详情：trail.example.com' })).toBeVisible();
   }, 15000);
+
+  it('shows multi-image count badges and a non-interactive grid marked indicator', async () => {
+    const { user, api } = await setup(['普通笔记'], async adapter => {
+      const uploadIds: string[] = [];
+      for (const name of ['图一.png', '图二.png']) {
+        const file = new File(['png-bytes'], name, { type: 'image/png' });
+        const upload = await adapter.createUpload({ filename: file.name, mime_type: 'image/png', size_bytes: file.size }, name);
+        await adapter.uploadFileBytes(upload, file);
+        await adapter.completeUpload(upload.id);
+        uploadIds.push(upload.id);
+      }
+      const mark = await adapter.createTag({ name: '标记' }, 'mark-tag');
+      await adapter.createCollection({
+        id: crypto.randomUUID(), manual_title: '双图手记', document: EMPTY_DOCUMENT,
+        intent: '', upload_ids: uploadIds, tag_ids: [mark.id], project_ids: [],
+      }, 'two-images');
+    });
+    const article = await screen.findByRole('article', { name: '双图手记' });
+    expect(within(article).getByText('1 / 2')).toBeVisible();
+    await user.click(screen.getByRole('button', { name: '切换为网格' }));
+    const grid = within(await screen.findByRole('group', { name: '网格浏览' }));
+    expect(grid.getAllByRole('button')).toHaveLength(2);
+    expect(grid.getByText('2 图')).toBeVisible();
+    expect(grid.getByLabelText('已标记')).toBeVisible();
+    expect((await api.listCollections()).items).toHaveLength(2);
+  });
+
+  it('omits the redundant gallery return link on detail pages and hides keyboard shortcuts in settings', async () => {
+    const { user } = await setup(['雨夜摘录']);
+    await user.click(await screen.findByRole('link', { name: '查看详情：雨夜摘录' }));
+    await screen.findByRole('button', { name: '编辑' });
+    expect(screen.getByRole('link', { name: '返回' })).toBeVisible();
+    expect(screen.queryByRole('link', { name: '返回收藏画廊' })).toBeNull();
+    await user.click(screen.getByRole('link', { name: '返回' }));
+    await screen.findByRole('region', { name: '收藏画廊' });
+    await user.click(screen.getByRole('button', { name: '灵光，更多导航' }));
+    const drawer = within(await screen.findByRole('dialog', { name: '导航菜单' }));
+    expect(drawer.queryByRole('button', { name: '搜索或跳转' })).toBeNull();
+    await user.click(drawer.getByRole('link', { name: /设置与会话/ }));
+    await screen.findByRole('heading', { name: '设置' });
+    expect(screen.queryByRole('region', { name: '键盘快捷键' })).toBeNull();
+  });
+
+  it('switches and dismisses the attachment lightbox with pointer swipes', async () => {
+    const { user } = await setup([], async adapter => {
+      const uploadIds: string[] = [];
+      for (const name of ['a.png', 'b.png']) {
+        const file = new File(['png-bytes'], name, { type: 'image/png' });
+        const upload = await adapter.createUpload({ filename: file.name, mime_type: 'image/png', size_bytes: file.size }, name);
+        await adapter.uploadFileBytes(upload, file);
+        await adapter.completeUpload(upload.id);
+        uploadIds.push(upload.id);
+      }
+      await adapter.createCollection({
+        id: crypto.randomUUID(), manual_title: '光影', document: EMPTY_DOCUMENT,
+        intent: '', upload_ids: uploadIds, tag_ids: [], project_ids: [],
+      }, 'lightbox-col');
+    });
+    await user.click(await screen.findByRole('link', { name: '查看详情：光影' }));
+    await user.click(await screen.findByRole('button', { name: '放大查看图片 a.png' }));
+    let dialog = await screen.findByRole('dialog', { name: '图片预览 a.png' });
+    const stageOf = (el: HTMLElement) => el.querySelector('.sp-lightbox-stage') as HTMLElement;
+    const swipe = async (target: HTMLElement, x1: number, y1: number, x2: number, y2: number) => {
+      await user.pointer([
+        { keys: '[TouchA>]', target, coords: { clientX: x1, clientY: y1 } },
+        { pointerName: 'TouchA', target, coords: { clientX: x2, clientY: y2 } },
+        { keys: '[/TouchA]', target },
+      ]);
+    };
+    await swipe(stageOf(dialog), 240, 200, 120, 200);
+    dialog = await screen.findByRole('dialog', { name: '图片预览 b.png' });
+    await swipe(stageOf(dialog), 120, 200, 240, 200);
+    dialog = await screen.findByRole('dialog', { name: '图片预览 a.png' });
+    await swipe(stageOf(dialog), 180, 180, 180, 300);
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: /图片预览/ })).toBeNull());
+  });
 });

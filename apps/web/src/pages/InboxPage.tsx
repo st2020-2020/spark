@@ -24,7 +24,7 @@ import { useOrganizationEvents } from '../context/OrganizationEventsContext';
 import { isAndroidWorkspace } from '../lib/androidWorkspace';
 import { greeting, groupByDay, todayLine } from '../lib/journal';
 import { useListView } from '../lib/listView';
-import { dayScenery, layoutDay, layoutList, type NoteLayout } from '../lib/noteLayout';
+import { dayScenery, layoutDay, layoutList } from '../lib/noteLayout';
 import { useReadingPane, useWideReading } from '../lib/readingPane';
 
 export function InboxPage() {
@@ -89,7 +89,6 @@ export function InboxPage() {
   const gallery = !isAndroidWorkspace && view === 'gallery' && !reading;
   const hasMore = collectionsQuery.hasNextPage;
   const layouts = useMemo(() => {
-    if (isAndroidWorkspace) return new Map<string, NoteLayout>();
     if (gallery) return layoutList(items, hasMore);
     return new Map(dayGroups.flatMap((group, i) =>
       [...layoutDay(group.items, hasMore && i === dayGroups.length - 1)]));

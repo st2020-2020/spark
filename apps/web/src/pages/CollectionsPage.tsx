@@ -1,7 +1,6 @@
 import { MoreProjectChoices, useProjectChoices } from '../components/ProjectChoices';
 import { contentTypeLabels } from '../lib/format';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { isAndroidWorkspace } from '../lib/androidWorkspace';
 import { useFlipList, useSegmentIndicator } from '../lib/motion';
 import { layoutList } from '../lib/noteLayout';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
@@ -138,7 +137,7 @@ export function CollectionsPage() {
   const activeProjectName = projects.find((p) => p.id === projectId)?.name;
   const hasFilters = Boolean(debouncedQ || tagId || projectId || typeFilter || readFilter || withinFilter);
   const hits = listOrSearchQuery.data?.pages.flatMap((p) => p.items) ?? [];
-  const layouts = isAndroidWorkspace || debouncedQ
+  const layouts = debouncedQ
     ? undefined
     : layoutList(hits.map((hit) => hit.collection), listOrSearchQuery.hasNextPage);
   const listRef = useRef<HTMLDivElement | null>(null);

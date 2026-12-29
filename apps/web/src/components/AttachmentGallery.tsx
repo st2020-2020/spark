@@ -25,6 +25,7 @@ export function AttachmentGallery({
   const exitTimerRef = useRef<number | null>(null);
   const dialogRef = useRef<HTMLDivElement | null>(null);
   const prevFocusedRef = useRef<HTMLElement | null>(null);
+  const swipeRef = useRef<{ id: number; x: number; y: number } | null>(null);
   useMobileBackLayer(activeIndex !== null || renderedIndex !== null, () => setActiveIndex(null));
 
   useEffect(() => {
@@ -172,7 +173,28 @@ export function AttachmentGallery({
               </button>
             </div>
 
-            <div className="sp-lightbox-stage">
+            <div
+              className="sp-lightbox-stage"
+              onPointerDown={(e) => {
+                if (e.button !== 0 || (e.target as HTMLElement | null)?.closest('button, a')) return;
+                swipeRef.current = { id: e.pointerId, x: e.clientX, y: e.clientY };
+              }}
+              onPointerUp={(e) => {
+                const start = swipeRef.current;
+                if (!start || start.id !== e.pointerId) return;
+                swipeRef.current = null;
+                const dx = e.clientX - start.x;
+                const dy = e.clientY - start.y;
+                if (sorted.length > 1 && Math.abs(dx) >= 48 && Math.abs(dx) > Math.abs(dy) * 1.2) {
+                  setActiveIndex((displayIndex + (dx < 0 ? 1 : sorted.length - 1)) % sorted.length);
+                } else if (dy >= 72 && dy > Math.abs(dx) * 1.4) {
+                  setActiveIndex(null);
+                }
+              }}
+              onPointerCancel={() => {
+                swipeRef.current = null;
+              }}
+            >
               {sorted.length > 1 && (
                 <button
                   type="button"

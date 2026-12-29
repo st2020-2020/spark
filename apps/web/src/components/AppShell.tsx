@@ -381,6 +381,7 @@ export function AppShell({
   // The part before "@" is enough to recognise the account; the full address is in the tooltip.
   const accountName = user?.email?.split('@')[0] || '账号';
   const isInbox = location.pathname === '/inbox';
+  const isCollectionDetail = /^\/collections\/[^/]+/.test(location.pathname);
   const roomy = useWideReading();
   const gallery = isGalleryRoute(location.pathname, location.search);
   const mobileWorkspace = isMobileHost();
@@ -668,7 +669,7 @@ export function AppShell({
   };
 
   return (
-    <div className={`sp-app-root${gallery ? ' gallery-root' : ''}${hideSubpageTopbar ? ' sp-app-root--android-subpage' : ''}`}>
+    <div className={`sp-app-root${gallery ? ' gallery-root' : ''}${isAndroidWorkspace && isCollectionDetail ? ' sp-app-root--detail' : ''}${hideSubpageTopbar ? ' sp-app-root--android-subpage' : ''}`}>
       {api.isTestAdapter && (
         <div className="sp-adapter-banner" role="status">
           <span>测试适配器模式（仅本地内存模拟，非真实后端；邮件 / 模型未连接真实服务）</span>
@@ -677,8 +678,10 @@ export function AppShell({
 
       {/* Top bar for tablet (menu + drawer) and phone (brand + status), hidden on desktop. */}
       {isAndroidWorkspace ? (
-        <GalleryHeader gallery={gallery} openMenu={() => setDrawerOpen(true)} expanded={drawerOpen}
-          suggestions={pendingSuggestionsCount} />
+        !isCollectionDetail && (
+          <GalleryHeader gallery={gallery} openMenu={() => setDrawerOpen(true)} expanded={drawerOpen}
+            suggestions={pendingSuggestionsCount} />
+        )
       ) : <header className="sp-topbar">
         <div className="sp-topbar-inner">
           <div className="sp-topbar-start">
@@ -944,14 +947,16 @@ export function AppShell({
 
             <ActivityCalendar key={user?.id} sky={isAndroidWorkspace} onNavigate={() => setDrawerOpen(false)} />
 
-            <button
-              type="button"
-              className="sp-nav-link sp-nav-link--command"
-              onClick={() => openCommandPalette('')}
-            >
-              <Search size={16} strokeWidth={2} aria-hidden="true" />
-              <span>搜索或跳转</span>
-            </button>
+            {!isAndroidWorkspace && (
+              <button
+                type="button"
+                className="sp-nav-link sp-nav-link--command"
+                onClick={() => openCommandPalette('')}
+              >
+                <Search size={16} strokeWidth={2} aria-hidden="true" />
+                <span>搜索或跳转</span>
+              </button>
+            )}
 
             {renderPrimaryNav('drawer')}
             {renderSpaceSection(true)}
