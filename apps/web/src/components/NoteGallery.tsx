@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, type ReactNode } from 'react';
-import { LayoutGrid, Rows3 } from 'lucide-react';
+import { LayoutGrid, List, Rows3 } from 'lucide-react';
 import { useSegmentIndicator } from '../lib/motion';
 import type { ListView } from '../lib/listView';
 
@@ -74,13 +74,17 @@ export function ViewSwitch({ view, onChange }: { view: ListView; onChange: (next
   useSegmentIndicator(ref, view);
   return (
     <div ref={ref} className="sp-segmented qy-view-switch" role="group" aria-label="排列方式">
-      <button type="button" className="sp-segmented-btn" aria-pressed={view === 'timeline'} onClick={() => onChange('timeline')}>
+      <button type="button" className="sp-segmented-btn" title="时间线" aria-pressed={view === 'timeline'} onClick={() => onChange('timeline')}>
         <Rows3 size={15} strokeWidth={2} aria-hidden="true" />
         <span>时间线</span>
       </button>
-      <button type="button" className="sp-segmented-btn" aria-pressed={view === 'gallery'} onClick={() => onChange('gallery')}>
+      <button type="button" className="sp-segmented-btn" title="画报" aria-pressed={view === 'gallery'} onClick={() => onChange('gallery')}>
         <LayoutGrid size={15} strokeWidth={2} aria-hidden="true" />
         <span>画报</span>
+      </button>
+      <button type="button" className="sp-segmented-btn" title="清单" aria-pressed={view === 'compact'} onClick={() => onChange('compact')}>
+        <List size={15} strokeWidth={2} aria-hidden="true" />
+        <span>清单</span>
       </button>
     </div>
   );

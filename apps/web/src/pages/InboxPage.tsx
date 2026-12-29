@@ -87,12 +87,14 @@ export function InboxPage() {
   const showFilterBar = filtersActive || items.length > 0;
   // Beside an open note the list is a plain column to pick from.
   const gallery = !isAndroidWorkspace && view === 'gallery' && !reading;
+  const compact = !isAndroidWorkspace && view === 'compact';
   const hasMore = collectionsQuery.hasNextPage;
   const layouts = useMemo(() => {
+    if (compact) return;
     if (gallery) return layoutList(items, hasMore);
     return new Map(dayGroups.flatMap((group, i) =>
       [...layoutDay(group.items, hasMore && i === dayGroups.length - 1)]));
-  }, [items, dayGroups, gallery, hasMore]);
+  }, [items, dayGroups, gallery, compact, hasMore]);
   // Totals come from the server: what has loaded so far would undercount the last day.
   const countOf = (day: string) =>
     filtersActive ? undefined : thisMonth.data?.days.find((d) => d.date === day)?.count;
@@ -126,11 +128,11 @@ export function InboxPage() {
   const asideOpen = !isAndroidWorkspace && wide && !reading;
   const renderCard = (col: (typeof items)[number], timeStyle: 'clock' | 'relative') => (
     <CollectionCard
-      gallery={gallery}
+      view={compact ? 'compact' : gallery ? 'gallery' : 'timeline'}
       key={col.id}
       collection={col}
       timeStyle={timeStyle}
-      layout={layouts.get(col.id)}
+      layout={layouts?.get(col.id)}
       selection={
         selection.active
           ? { selected: selection.selectedIds.has(col.id), onToggle: () => selection.toggle(col.id) }
@@ -312,7 +314,7 @@ export function InboxPage() {
                 {items.map((col) => <div key={col.id} className="qy-tile">{renderCard(col, 'relative')}</div>)}
               </NoteGallery>
             ) : (
-              <div className="sp-journal" ref={journalRef}>
+              <div className="sp-journal" ref={journalRef} data-compact={compact || undefined}>
                 {dayGroups.map((group, index) => {
                   const { stamp } = group;
                   const first = new Date(group.items[0].created_at);
@@ -324,7 +326,7 @@ export function InboxPage() {
                         data-flip-key={`day:${stamp.key}`}
                         data-flip-measure="parent"
                         className="qy-day-head"
-                        data-scenery={index > 0 ? dayScenery(first) : undefined}
+                        data-scenery={!compact && index > 0 ? dayScenery(first) : undefined}
                         aria-label={stamp.label}
                       >
                         <span aria-hidden="true">{stamp.relative || `${stamp.month}${stamp.day}日`}</span>

@@ -193,6 +193,30 @@ describe('the inbox pages', () => {
       .toEqual([[expect.any(String), 'gallery']]);
   });
 
+  it('scans one title per note without previews, and preserves the selected notes across views', async () => {
+    const { user } = await openInbox(['沿河散步', 'https://example.com/routes']);
+    await user.click(screen.getByRole('button', { name: '清单' }));
+    expect(screen.getByRole('button', { name: '清单', pressed: true })).toBeInTheDocument();
+    expect(Object.keys(localStorage).filter((key) => key.startsWith('spark:list-view:')).map((key) => localStorage.getItem(key)))
+      .toEqual(['compact']);
+    const [link, noteCard] = screen.getAllByRole('article');
+    expect(within(link).getByRole('img', { name: '含网址' })).toBeInTheDocument();
+    expect(within(link).getByRole('heading')).toHaveTextContent('example.com');
+    expect(within(link).getAllByRole('link').every((a) => a.getAttribute('href')?.startsWith('/collections/'))).toBe(true);
+    expect(within(noteCard).getByRole('heading')).toHaveTextContent('沿河散步');
+    await user.click(within(link).getByRole('button', { name: '更多操作' }));
+    expect(screen.getByRole('menuitem', { name: '续写' })).toBeInTheDocument();
+    await user.keyboard('{Escape}');
+    await user.click(screen.getByRole('button', { name: '选择多条' }));
+    link.focus();
+    await user.keyboard(' ');
+    expect(within(link).getByRole('checkbox')).toHaveAccessibleDescription(/example.com\/routes/);
+    expect(within(link).getByRole('checkbox')).toBeChecked();
+    expect(within(link).queryByRole('link')).toBeNull();
+    await user.click(screen.getByRole('button', { name: '画报' }));
+    expect(within(screen.getAllByRole('article')[0]).getByRole('checkbox')).toBeChecked();
+  });
+
   it('keeps short notes separate in the gallery and selects them without following links', async () => {
     const { user } = await openInbox(['买桐油', '找小周借电钻', 'https://example.com/checklist']);
     await user.click(screen.getByRole('button', { name: '画报' }));

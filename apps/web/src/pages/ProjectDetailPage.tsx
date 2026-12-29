@@ -402,12 +402,13 @@ export function ProjectDetailPage() {
   // Matches are read one by one, and beside an open note the list is a plain column.
   const galleryFrame = !isAndroidWorkspace && view === 'gallery' && !reading;
   const gallery = galleryFrame && !searching;
-  const layouts = searching
+  const compact = !isAndroidWorkspace && view === 'compact' && !searching;
+  const layouts = searching || compact
     ? undefined
     : layoutList(hits.map((hit) => hit.collection), collectionsQuery.hasNextPage);
   const renderHit = (hit: (typeof hits)[number]) => (
     <CollectionCard
-      gallery={gallery}
+      view={compact ? 'compact' : gallery ? 'gallery' : 'timeline'}
       key={hit.collection.id}
       collection={hit.collection}
       snippets={hit.snippets}

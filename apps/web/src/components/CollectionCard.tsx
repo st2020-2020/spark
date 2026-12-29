@@ -15,6 +15,7 @@ import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   CornerDownRight,
+  FileText,
   Image as ImageIcon,
   Link2,
   Mail,
@@ -41,6 +42,7 @@ import {
 } from '../lib/format';
 import { formatClock, isJustCreated } from '../lib/journal';
 import { hasDistinctTitle, layoutText, ownText, type NoteLayout } from '../lib/noteLayout';
+import type { ListView } from '../lib/listView';
 import { projectToneClass } from '../lib/projectTone';
 import { ActionMenu } from './ActionMenu';
 import { PhraseText } from './PhraseText';
@@ -97,7 +99,7 @@ export function CollectionCard({
   flipKey,
   selection,
   currentProjectId,
-  gallery = false,
+  view = 'timeline',
   layout: givenLayout,
 }: {
   collection: CollectionSummary;
@@ -112,8 +114,7 @@ export function CollectionCard({
   selection?: { selected: boolean; onToggle: () => void; disabled?: boolean };
   /** The project whose page lists this card; its chip is left out of the footer. */
   currentProjectId?: string;
-  /** A standalone print, without a timeline margin or shared run of short notes. */
-  gallery?: boolean;
+  view?: ListView;
   /** How the list set this note; a card on its own works it out from its text. */
   layout?: NoteLayout;
 }) {
@@ -465,7 +466,7 @@ export function CollectionCard({
     }
   };
 
-  // The same pieces in two arrangements: the journal on the Web, slips in the APK workspace.
+  // Keep selection and actions consistent across the different layouts.
   const selectionDescriptionId = useId();
   const selectingNote = Boolean(selection) && !isAndroidWorkspace;
   // Inert card links should not hide the differences between two notes with the same title.
@@ -518,20 +519,8 @@ export function CollectionCard({
       aria-hidden={isUnread ? undefined : 'true'}
     />
   );
-  const statusMarks = (
+  const organizationMark = (
     <>
-      {hasUrl && !hasRenderedUrlBar && (
-        <span className="sp-note-kind" role="img" aria-label="含网址" title="含网址">
-          <Link2 size={13} strokeWidth={2.2} aria-hidden="true" />
-        </span>
-      )}
-      {hasImage && !hasRenderedThumbnails && (
-        <span className="sp-note-kind" role="img" aria-label="含图片" title="含图片">
-          <ImageIcon size={13} strokeWidth={2.2} aria-hidden="true" />
-        </span>
-      )}
-      {isAndroidWorkspace && unreadMark}
-
       {collection.organization_status === 'partial' && (
         <span className="sp-pill">{organizationStatusLabel('partial')}</span>
       )}
@@ -557,6 +546,22 @@ export function CollectionCard({
             {organizationStatusLabel(collection.organization_status)}
           </span>
         ))}
+    </>
+  );
+  const statusMarks = (
+    <>
+      {hasUrl && !hasRenderedUrlBar && (
+        <span className="sp-note-kind" role="img" aria-label="含网址" title="含网址">
+          <Link2 size={13} strokeWidth={2.2} aria-hidden="true" />
+        </span>
+      )}
+      {hasImage && !hasRenderedThumbnails && (
+        <span className="sp-note-kind" role="img" aria-label="含图片" title="含图片">
+          <ImageIcon size={13} strokeWidth={2.2} aria-hidden="true" />
+        </span>
+      )}
+      {isAndroidWorkspace && unreadMark}
+      {organizationMark}
     </>
   );
   const followUpButton = !selection && (
@@ -751,7 +756,44 @@ export function CollectionCard({
     trashMutation.isPending ? 'is-leaving' : ''
   } ${selection ? 'is-selecting' : ''} ${selection?.selected ? 'is-selected' : ''} ${isReading ? 'is-reading' : ''}`;
 
+  if (!isAndroidWorkspace && view === 'compact') {
+    const project = visibleProjects[0];
+    const tag = visibleTags[0];
+    const domain = extractDomain(collection.original_url);
+    const previewTitle = collection.link_preview?.source_title?.trim();
+    const heading = collection.display_title.trim();
+    const title = (domain && heading === domain && previewTitle) || heading || ownText(collection) || domain || '无标题';
+    const Icon = hasImage ? ImageIcon : hasUrl ? Link2 : FileText;
+    const kind = hasImage ? (hasUrl ? '含图片和网址' : '含图片') : hasUrl ? '含网址' : '文字';
+    const meta = project?.name || (tag && '#' + tag.path);
+    return (
+      <article {...cardProps} className={`sp-note qy-brief ${stateClass}`}>
+        <div className="qy-brief-kind">
+          {unreadMark}
+          <Icon size={17} strokeWidth={1.8} role="img" aria-label={kind} />
+        </div>
+        <h3 className="qy-brief-title" title={title}>
+          {selectingNote ? title : (
+            <CollectionLink id={collection.id} state={detailState}>{title}</CollectionLink>
+          )}
+        </h3>
+        {meta && (
+          <span className={`qy-brief-meta ${project ? projectToneClass(project.project_id) : ''}`} title={meta}>
+            {project && <span className="sp-project-chip-dot" aria-hidden="true" />}
+            <span className="sp-truncate">{meta}</span>
+          </span>
+        )}
+        {(showOrgStatus || collection.organization_status === 'partial') && (
+          <div className="qy-brief-status" inert={selectingNote}>{organizationMark}</div>
+        )}
+        <div className="qy-brief-time">{timeRow}</div>
+        {moreMenu}
+      </article>
+    );
+  }
+
   if (!isAndroidWorkspace) {
+    const gallery = view === 'gallery';
     const text = ownText(collection);
     const layout = givenLayout ?? layoutText(text, showTitle);
     // Search shows the text as it was written, with its matches marked.
