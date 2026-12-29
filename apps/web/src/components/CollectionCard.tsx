@@ -6,6 +6,7 @@ import { CollectionLink, useRecordOpened } from './CollectionLink';
 import { useReadingPane } from '../lib/readingPane';
 import {
   useEffect,
+  useId,
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent,
@@ -465,6 +466,16 @@ export function CollectionCard({
   };
 
   // The same pieces in two arrangements: the journal on the Web, slips in the APK workspace.
+  const selectionDescriptionId = useId();
+  const selectingNote = Boolean(selection) && !isAndroidWorkspace;
+  // Inert card links should not hide the differences between two notes with the same title.
+  const selectionDescription = selectingNote && [
+    collection.excerpt,
+    collection.original_url !== collection.excerpt && collection.original_url,
+    collection.link_preview?.source_title,
+    ...visibleProjects.map((project) => project.name),
+    ...visibleTags.map((tag) => tag.path),
+  ].filter(Boolean).join('，');
   const timestamp = (
     <time dateTime={collection.created_at} title={formatDateTime(collection.created_at)}>
       {timeStyle === 'clock'
@@ -479,12 +490,14 @@ export function CollectionCard({
           type="checkbox"
           className="sp-note-select"
           aria-label={`选择「${collection.display_title}」`}
+          aria-describedby={selectionDescription ? selectionDescriptionId : undefined}
           checked={selection.selected}
           disabled={selection.disabled}
           onChange={selection.onToggle}
         />
       )}
-      {gallery && selection ? timestamp : (
+      {selectionDescription && <span id={selectionDescriptionId} hidden>{selectionDescription}</span>}
+      {selectingNote ? timestamp : (
         <CollectionLink
           id={collection.id}
           state={detailState}
@@ -711,7 +724,7 @@ export function CollectionCard({
     </div>
   );
   const coverPictures = hasRenderedThumbnails && (
-    <div className="sp-note-cover">
+    <div className="sp-note-cover" inert={selectingNote}>
       <AttachmentGallery
         attachments={effectiveAttachments}
         compact
@@ -729,6 +742,7 @@ export function CollectionCard({
     'aria-current': isReading ? ('true' as const) : undefined,
     'aria-busy': trashMutation.isPending || undefined,
     'aria-label': collection.display_title,
+    'aria-describedby': selectionDescription ? selectionDescriptionId : undefined,
     tabIndex: 0,
     onClick: handleCardClick,
     onKeyDown: handleCardKeyDown,
@@ -757,7 +771,7 @@ export function CollectionCard({
     const plain = Boolean(searchQuery) || (gallery && showHeading) ||
       (kind === 'passage' && (showHeading || !layout.lead));
     const body = (showHeading || text || snippetList || hasRenderedUrlBar) && (
-      <div className="qy-note-content">
+      <div className="qy-note-content" inert={selectingNote}>
         {(showHeading || text) && (
           <div className="qy-note-words">
             <div className="qy-note-text">
@@ -797,7 +811,7 @@ export function CollectionCard({
       </div>
     );
     const info = hasInfo && (
-      <div className="qy-note-info">
+      <div className="qy-note-info" inert={selectingNote}>
         {inlineProjects && projectChips}
         {tagLinks}
         {followUpCount}
@@ -815,7 +829,7 @@ export function CollectionCard({
       >
         {gallery ? (
           <>
-            <div className="qy-tile-body" inert={Boolean(selection)}>
+            <div className="qy-tile-body">
               {coverPictures}
               {body}
               {info}
@@ -825,7 +839,7 @@ export function CollectionCard({
         ) : (
           <>
             {time}
-            {!inlineProjects && visibleProjects.length > 0 && <div className="qy-note-projects">{projectChips}</div>}
+            {!inlineProjects && visibleProjects.length > 0 && <div className="qy-note-projects" inert={selectingNote}>{projectChips}</div>}
             <span
               className={`qy-note-dot ${isUnread ? 'is-unread' : ''} ${toneProject ? projectToneClass(toneProject) : ''}`}
               title={isUnread ? '未读' : undefined}

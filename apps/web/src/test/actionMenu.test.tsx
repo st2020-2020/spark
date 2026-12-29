@@ -49,3 +49,25 @@ it('keeps keyboard navigation with the menu when a pointer click leaves focus on
   await user.keyboard('{Escape}');
   expect(trigger).toHaveFocus();
 });
+
+it('closes on Tab without stealing focus, and restores focus after an action', async () => {
+  const user = userEvent.setup();
+  render(
+    <>
+      <ActionMenu label="更多操作" menuLabel="操作菜单" trigger="…" triggerClassName="">
+        {(close) => <button type="button" role="menuitem" onClick={close}>标为已读</button>}
+      </ActionMenu>
+      <button type="button">下一条</button>
+    </>,
+  );
+  const trigger = screen.getByRole('button', { name: '更多操作' });
+  await user.click(trigger);
+  await user.keyboard('{End}');
+  await user.tab();
+  expect(screen.getByRole('button', { name: '下一条' })).toHaveFocus();
+  expect(screen.queryByRole('menu')).toBeNull();
+  await user.click(trigger);
+  await user.keyboard('{Home}{Enter}');
+  expect(trigger).toHaveFocus();
+  expect(screen.queryByRole('menu')).toBeNull();
+});

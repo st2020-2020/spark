@@ -789,13 +789,17 @@
 /* ---------- 画报 ---------- */
 /* The journal has one reading measure. A gallery can use the rest of the
    page, leaving the calendar or project controls their own column. */
-[data-qingye] .sp-main-column:has(.qy-gallery) {
+[data-qingye] .sp-main-column:has(.qy-gallery, .qy-project[data-gallery]) {
   --qy-gutter: clamp(28px, 2.4vw, 44px);
   grid-template-columns: minmax(0, 1500px);
+  /* A percentage minimum can preserve the taller timeline's grid track in
+     WebKit, leaving an empty tail past the last tile and pagination. */
+  min-height: 0;
+  align-self: stretch;
 }
 
 @media (min-width: 1024px) {
-  [data-qingye] .sp-main-column:has(.qy-gallery) { padding-inline: clamp(32px, 2.6vw, 56px); }
+  [data-qingye] .sp-main-column:has(.qy-gallery, .qy-project[data-gallery]) { padding-inline: clamp(32px, 2.6vw, 56px); }
 }
 
 [data-qingye] .qy-spread:has(.qy-gallery) { gap: var(--qy-gutter); }
@@ -1216,6 +1220,7 @@
 
 /* The page already carries the plant. */
 [data-qingye] .qy-project .qy-note .qy-sprig { display: none; }
+[data-qingye] .qy-project .sp-search-bar > :is(svg, button) { flex-shrink: 0; }
 
 @media (min-width: 1200px) {
   [data-qingye] .sp-reading-layout:not(.is-open) .qy-project {
@@ -1225,7 +1230,7 @@
     align-items: start;
   }
 
-  [data-qingye] .sp-reading-layout:not(.is-open) .qy-project:has(.qy-gallery) {
+  [data-qingye] .sp-reading-layout:not(.is-open) .qy-project[data-gallery] {
     grid-template-columns: minmax(0, 1fr) clamp(244px, 19vw, 280px);
     column-gap: var(--qy-gutter);
   }

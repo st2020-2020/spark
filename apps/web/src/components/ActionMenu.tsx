@@ -33,17 +33,30 @@ export function ActionMenu({
   const menuRef = useRef<HTMLDivElement | null>(null);
   const [upwards, setUpwards] = useState(false);
   useLayoutEffect(() => {
-    const button = buttonRef.current?.getBoundingClientRect();
-    if (!open || !button || !menuRef.current) return;
-    const below = window.innerHeight - button.bottom;
-    // offsetHeight, because the opening animation is still scaling the menu.
-    setUpwards(menuRef.current.offsetHeight + 12 > below && button.top > below);
+    const button = buttonRef.current;
+    const menu = menuRef.current;
+    if (!open || !button || !menu) return;
+    const position = () => {
+      const rect = button.getBoundingClientRect();
+      const below = window.innerHeight - rect.bottom;
+      // Measure the full menu even when a short viewport already constrains it.
+      const above = Math.max(menu.offsetHeight, menu.scrollHeight) + 16 > below && rect.top > below;
+      setUpwards(above);
+      menu.style.setProperty('--sp-menu-room', `${Math.max(0, (above ? rect.top : below) - 16)}px`);
+    };
+    position();
+    window.addEventListener('resize', position);
+    window.addEventListener('scroll', position, true);
+    return () => {
+      window.removeEventListener('resize', position);
+      window.removeEventListener('scroll', position, true);
+    };
   }, [open, presence.mounted]);
 
   const dismiss = useCallback(() => {
     const focusWasInside = wrapRef.current?.contains(document.activeElement);
     setOpen(false);
-    if (focusWasInside) buttonRef.current?.focus();
+    if (focusWasInside) buttonRef.current?.focus({ preventScroll: true });
   }, []);
   useMobileBackLayer(presence.mounted, dismiss);
 
@@ -66,12 +79,17 @@ export function ActionMenu({
     };
   }, [open, dismiss]);
 
-  const close = () => setOpen(false);
-
   return (
     <div
       ref={wrapRef}
       className={`sp-action-menu ${wrapClassName ?? ''}`}
+      onBlur={(event) => {
+        const next = event.relatedTarget;
+        // Tab may leave the group. A WebKit pointer press may focus the enclosing card.
+        if (next instanceof Node && !event.currentTarget.contains(next) && !next.contains(event.currentTarget)) {
+          setOpen(false);
+        }
+      }}
       onKeyDown={(event) => {
         if (open) handleMenuKeyDown(event);
       }}
@@ -98,7 +116,7 @@ export function ActionMenu({
           <div
             className={`sp-sheet-scrim ${presence.closing ? 'is-closing' : ''}`}
             aria-hidden="true"
-            onClick={close}
+            onClick={dismiss}
           />
           <div
             ref={menuRef}
@@ -110,7 +128,7 @@ export function ActionMenu({
             inert={presence.closing || undefined}
             aria-label={menuLabel}
           >
-            {children(close)}
+            {children(dismiss)}
           </div>
         </>
       )}
