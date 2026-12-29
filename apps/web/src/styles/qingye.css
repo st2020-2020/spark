@@ -305,6 +305,12 @@
   [data-qingye] .qy-cover::before { top: -24px; width: 100vw; }
 }
 
+/* Use the actual row height in every inbox and project view. A percentage
+   minimum in WebKit can retain the previous taller list past pagination. */
+[data-qingye] .sp-main-column:has(.qy-cover, .qy-project) {
+  min-height: 0;
+  align-self: stretch;
+}
 [data-qingye] .sp-main-column:has(.qy-cover) { overflow-x: clip; }
 
 [data-qingye] .qy-cover > .qy-bird { display: none; }
@@ -414,7 +420,7 @@
 
 [data-qingye] .qy-view-switch { flex-shrink: 0; width: auto; padding: 3px; background: var(--sp-surface-muted); }
 [data-qingye] .sp-filter-bar .qy-view-switch { margin-left: 8px; }
-[data-qingye] .qy-view-switch .sp-segmented-btn { flex: none; height: 30px; min-height: 30px; padding: 0 11px; font-size: var(--sp-text-sm); }
+[data-qingye] .qy-view-switch .sp-segmented-btn { flex: none; justify-content: center; height: 30px; min-height: 30px; padding: 0 11px; font-size: var(--sp-text-sm); }
 [data-qingye] .qy-view-switch .sp-segmented-btn[aria-pressed="true"] { color: var(--sp-accent-fg); }
 
 /* The first day and the filters share a line. */
@@ -880,10 +886,6 @@
 [data-qingye] .sp-main-column:has(.qy-gallery, .qy-project[data-gallery]) {
   --qy-gutter: clamp(28px, 2.4vw, 44px);
   grid-template-columns: minmax(0, 1500px);
-  /* A percentage minimum can preserve the taller timeline's grid track in
-     WebKit, leaving an empty tail past the last tile and pagination. */
-  min-height: 0;
-  align-self: stretch;
 }
 
 @media (min-width: 1024px) {

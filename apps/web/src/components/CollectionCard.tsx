@@ -48,7 +48,7 @@ import { ActionMenu } from './ActionMenu';
 import { PhraseText } from './PhraseText';
 import { AttachmentGallery } from './AttachmentGallery';
 import { Sprig } from './JournalArt';
-import { LinkPreviewCard } from './LinkPreviewCard';
+import { formatShortUrl, LinkPreviewCard } from './LinkPreviewCard';
 import { LinkStrip } from './LinkStrip';
 import { HighlightText } from './StateBlocks';
 
@@ -88,6 +88,24 @@ function distinctSnippets(
     if (linkShown && isTextJustTheLink(text, collection.original_url)) return false;
     return !(excerpt.length <= 160 && excerpt.includes(text));
   });
+}
+
+// The API can use the host or the first 200 characters of a pasted URL
+// as a fallback title. A reading list needs a recognisable, query-free label.
+function briefLabel(note: CollectionSummary) {
+  const heading = note.display_title.trim();
+  const url = note.original_url;
+  if (!url || !isValidHttpUrl(url)) return { title: heading || ownText(note) || '无标题' };
+  const shortUrl = formatShortUrl(url);
+  const text = ownText(note);
+  const remark = text && url.startsWith(text) ? '' : text;
+  const domain = extractDomain(url);
+  const isFallback = !heading || heading === domain || isTextJustTheLink(heading, url) ||
+    (heading.startsWith('http') && url.startsWith(heading));
+  const title = isFallback
+    ? remark.split('\n', 1)[0] || note.link_preview?.source_title?.trim() || shortUrl
+    : heading;
+  return { title, remark, shortUrl };
 }
 
 export function CollectionCard({
@@ -467,12 +485,14 @@ export function CollectionCard({
   };
 
   // Keep selection and actions consistent across the different layouts.
+  const brief = !isAndroidWorkspace && view === 'compact' ? briefLabel(collection) : undefined;
+  const label = brief?.title ?? collection.display_title;
   const selectionDescriptionId = useId();
   const selectingNote = Boolean(selection) && !isAndroidWorkspace;
   // Inert card links should not hide the differences between two notes with the same title.
   const selectionDescription = selectingNote && [
-    collection.excerpt,
-    collection.original_url !== collection.excerpt && collection.original_url,
+    brief?.shortUrl ? brief.remark : collection.excerpt,
+    brief?.shortUrl || (collection.original_url !== collection.excerpt && collection.original_url),
     collection.link_preview?.source_title,
     ...visibleProjects.map((project) => project.name),
     ...visibleTags.map((tag) => tag.path),
@@ -490,7 +510,7 @@ export function CollectionCard({
         <input
           type="checkbox"
           className="sp-note-select"
-          aria-label={`选择「${collection.display_title}」`}
+          aria-label={`选择「${label}」`}
           aria-describedby={selectionDescription ? selectionDescriptionId : undefined}
           checked={selection.selected}
           disabled={selection.disabled}
@@ -503,7 +523,7 @@ export function CollectionCard({
           id={collection.id}
           state={detailState}
           className="sp-note-time-link"
-          aria-label={`查看详情：${collection.display_title}`}
+          aria-label={`查看详情：${label}`}
         >
           {timestamp}
         </CollectionLink>
@@ -746,7 +766,7 @@ export function CollectionCard({
     'data-flip-key': flipKey === null ? undefined : (flipKey ?? collection.id),
     'aria-current': isReading ? ('true' as const) : undefined,
     'aria-busy': trashMutation.isPending || undefined,
-    'aria-label': collection.display_title,
+    'aria-label': label,
     'aria-describedby': selectionDescription ? selectionDescriptionId : undefined,
     tabIndex: 0,
     onClick: handleCardClick,
@@ -756,13 +776,11 @@ export function CollectionCard({
     trashMutation.isPending ? 'is-leaving' : ''
   } ${selection ? 'is-selecting' : ''} ${selection?.selected ? 'is-selected' : ''} ${isReading ? 'is-reading' : ''}`;
 
-  if (!isAndroidWorkspace && view === 'compact') {
+  if (brief) {
     const project = visibleProjects[0];
+    const automatic = project?.decision === 'auto';
     const tag = visibleTags[0];
-    const domain = extractDomain(collection.original_url);
-    const previewTitle = collection.link_preview?.source_title?.trim();
-    const heading = collection.display_title.trim();
-    const title = (domain && heading === domain && previewTitle) || heading || ownText(collection) || domain || '无标题';
+    const { title, shortUrl } = brief;
     const Icon = hasImage ? ImageIcon : hasUrl ? Link2 : FileText;
     const kind = hasImage ? (hasUrl ? '含图片和网址' : '含图片') : hasUrl ? '含网址' : '文字';
     const meta = project?.name || (tag && '#' + tag.path);
@@ -772,15 +790,18 @@ export function CollectionCard({
           {unreadMark}
           <Icon size={17} strokeWidth={1.8} role="img" aria-label={kind} />
         </div>
-        <h3 className="qy-brief-title" title={title}>
+        <h3 className="qy-brief-title" title={shortUrl && shortUrl !== title ? title + ' · ' + shortUrl : title}>
           {selectingNote ? title : (
             <CollectionLink id={collection.id} state={detailState}>{title}</CollectionLink>
           )}
         </h3>
         {meta && (
-          <span className={`qy-brief-meta ${project ? projectToneClass(project.project_id) : ''}`} title={meta}>
+          <span className={`qy-brief-meta ${project ? projectToneClass(project.project_id) : ''}`}
+            title={automatic ? `自动归入 · ${meta}` : meta}>
             {project && <span className="sp-project-chip-dot" aria-hidden="true" />}
+            {automatic && <span className="sp-sr-only">自动归入 · </span>}
             <span className="sp-truncate">{meta}</span>
+            {automatic && <span aria-hidden="true">✦</span>}
           </span>
         )}
         {(showOrgStatus || collection.organization_status === 'partial') && (

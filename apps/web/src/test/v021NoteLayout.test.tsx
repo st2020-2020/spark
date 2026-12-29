@@ -125,7 +125,7 @@ describe('how a note is set', () => {
   });
 });
 
-async function openInbox(texts: string[]) {
+async function openInbox(texts: string[], summaries?: CollectionSummary[]) {
   const api = createTestAdapter();
   await api.login({ email: 'admin@spark.local', password: 'SparkAdmin1234!' });
   for (const text of texts) {
@@ -134,9 +134,10 @@ async function openInbox(texts: string[]) {
     // Lists sort by creation time, which the adapter keeps to the millisecond.
     await new Promise((resolve) => setTimeout(resolve, 3));
   }
+  if (summaries) vi.spyOn(api, 'listCollections').mockResolvedValue({ items: summaries });
   render(<MemoryRouter initialEntries={['/inbox']}><AppProviders api={api}><AppRoutes /></AppProviders></MemoryRouter>);
   await screen.findByRole('heading', { name: '收件箱' });
-  await waitFor(() => expect(screen.getAllByRole('article')).toHaveLength(texts.length));
+  await waitFor(() => expect(screen.getAllByRole('article')).toHaveLength(summaries?.length ?? texts.length));
   return { api, user: userEvent.setup() };
 }
 
@@ -215,6 +216,34 @@ describe('the inbox pages', () => {
     expect(within(link).queryByRole('link')).toBeNull();
     await user.click(screen.getByRole('button', { name: '画报' }));
     expect(within(screen.getAllByRole('article')[0]).getByRole('checkbox')).toBeChecked();
+  });
+
+  it('distinguishes links from the same site by remark, source title or path in compact mode', async () => {
+    const url = 'https://journal.example/river?token=demo#h';
+    const long = 'https://journal.example/forest?token=' + 'x'.repeat(210);
+    const { user } = await openInbox([], [
+      note(url + '\n适合散步的小路', 25, {
+        original_url: url, content_types: ['text', 'url'],
+        projects: [{ project_id: 'p', name: '周末路线', decision: 'auto' }],
+      }),
+      note('', 24, { original_url: url, display_title: 'journal.example', content_types: ['url'],
+        link_preview: { status: 'succeeded', source_title: '沿江步道' } }),
+      note(long.slice(0, 200), 23, { original_url: long, content_types: ['url'] }),
+      note('', 22, { original_url: url, display_title: 'journal.example', content_types: ['url'] }),
+    ]);
+    await user.click(screen.getByRole('button', { name: '清单' }));
+    const names = ['适合散步的小路', '沿江步道', 'journal.example/forest', 'journal.example/river'];
+    for (const name of names) {
+      const card = screen.getByRole('article', { name });
+      expect(within(card).getByRole('heading')).toHaveTextContent(name);
+      expect(within(card).getByRole('link', { name: '查看详情：' + name })).toBeInTheDocument();
+      expect(card).not.toHaveTextContent('token=');
+    }
+    expect(screen.getByTitle('自动归入 · 周末路线')).toHaveTextContent('自动归入');
+    await user.click(screen.getByRole('button', { name: '选择多条' }));
+    for (const name of names) {
+      expect(screen.getByRole('checkbox', { name: '选择「' + name + '」' })).not.toHaveAccessibleDescription(/token=/);
+    }
   });
 
   it('keeps short notes separate in the gallery and selects them without following links', async () => {
