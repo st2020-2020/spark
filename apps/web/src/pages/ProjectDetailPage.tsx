@@ -400,7 +400,8 @@ export function ProjectDetailPage() {
   const hits = collectionsQuery.data?.pages.flatMap((p) => p.items) ?? [];
   const searching = Boolean(debouncedKeyword);
   // Matches are read one by one, and beside an open note the list is a plain column.
-  const gallery = !isAndroidWorkspace && view === 'gallery' && !searching && !reading;
+  const galleryFrame = !isAndroidWorkspace && view === 'gallery' && !reading;
+  const gallery = galleryFrame && !searching;
   const layouts = searching
     ? undefined
     : layoutList(hits.map((hit) => hit.collection), collectionsQuery.hasNextPage);
@@ -556,7 +557,7 @@ export function ProjectDetailPage() {
   );
 
   return (
-    <div className={isAndroidWorkspace ? undefined : 'qy-project'}>
+    <div className={isAndroidWorkspace ? undefined : 'qy-project'} data-gallery={galleryFrame || undefined}>
       {heading}
 
       {project.state !== 'active' && (

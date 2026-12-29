@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { ChevronLeft, ChevronRight, X } from 'lucide-react';
 import type { Attachment } from '../api/types';
 import { formatBytes } from '../lib/format';
@@ -77,7 +78,15 @@ export function AttachmentGallery({
 
     const onKeyDown = (event: KeyboardEvent) => {
       if (closing) return;
-      if (event.key === 'Escape') {
+      if (event.key === 'Tab' && dialogRef.current) {
+        const buttons = dialogRef.current.querySelectorAll<HTMLButtonElement>('button:not(:disabled)');
+        const first = buttons[0], last = buttons[buttons.length - 1];
+        const edge = event.shiftKey ? first : last;
+        if (document.activeElement === edge || document.activeElement === dialogRef.current) {
+          event.preventDefault();
+          (event.shiftKey ? last : first)?.focus();
+        }
+      } else if (event.key === 'Escape') {
         event.preventDefault();
         event.stopPropagation();
         setActiveIndex(null);
@@ -137,7 +146,8 @@ export function AttachmentGallery({
         ))}
       </div>
 
-      {activeAttachment && displayIndex !== null && (
+      {/* A rotated print is a containing block for fixed descendants. Preview at viewport size. */}
+      {activeAttachment && displayIndex !== null && createPortal(
         <div
           className={`sp-lightbox-backdrop ${closing ? 'is-closing' : ''}`}
           role="presentation"
@@ -226,7 +236,8 @@ export function AttachmentGallery({
               )}
             </div>
           </div>
-        </div>
+        </div>,
+        document.body,
       )}
     </>
   );

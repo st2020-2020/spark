@@ -210,6 +210,7 @@ describe('the inbox pages', () => {
     await user.keyboard(' ');
     const checkbox = within(link).getByRole('checkbox');
     expect(checkbox).toBeChecked();
+    expect(checkbox).toHaveAccessibleDescription(/example.com\/checklist/);
     // jsdom does not implement native inert focus navigation.
     expect(page.closest('[inert]')).not.toBeNull();
     expect(within(link).queryByRole('link', { name: /^查看详情/ })).toBeNull();
@@ -217,6 +218,13 @@ describe('the inbox pages', () => {
     await user.keyboard('{Enter}');
     expect(within(first).getByRole('checkbox')).toBeChecked();
     expect(within(second).getByRole('checkbox')).not.toBeChecked();
+
+    await user.click(screen.getByRole('button', { name: '时间线' }));
+    const [row] = screen.getAllByRole('article');
+    expect(within(row).getByRole('checkbox')).toBeChecked();
+    expect(within(row).getByRole('checkbox')).toHaveAccessibleDescription(/example.com\/checklist/);
+    expect(within(row).queryByRole('link', { name: /^查看详情/ })).toBeNull();
+    expect(within(row).getByTitle('https://example.com/checklist').closest('[inert]')).not.toBeNull();
   });
 
   it('moves the calendar beside the inbox on wide windows', async () => {

@@ -1919,6 +1919,12 @@ button:disabled {
   position: relative;
 }
 
+.sp-action-menu > .sp-popover {
+  max-height: var(--sp-menu-room, calc(100dvh - 24px));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
 .sp-intent-add {
   margin-top: 14px;
 }
@@ -2720,6 +2726,7 @@ button:disabled {
 
   .sp-popover.sp-popover--sheet {
     position: fixed;
+    max-height: calc(100dvh - 16px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
     top: auto;
     left: 8px;
     right: 8px;
