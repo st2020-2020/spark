@@ -228,11 +228,16 @@ describe('the inbox pages', () => {
       }),
       note('', 24, { original_url: url, display_title: 'journal.example', content_types: ['url'],
         link_preview: { status: 'succeeded', source_title: '沿江步道' } }),
+      note(url + ' 河岸记事', 24, { original_url: url }),
+      note('散步计划 ' + url, 24, { original_url: url }),
+      note(url + ' 保留自己的题目', 24, { display_title: '日落路线', original_url: url }),
+      note(url.replace('/river', '/lake') + '。', 24, { original_url: url.replace('/river', '/lake') }),
+      note('看 ' + url + ' 第二段', 24, { original_url: url }),
       note(long.slice(0, 200), 23, { original_url: long, content_types: ['url'] }),
       note('', 22, { original_url: url, display_title: 'journal.example', content_types: ['url'] }),
     ]);
     await user.click(screen.getByRole('button', { name: '清单' }));
-    const names = ['适合散步的小路', '沿江步道', 'journal.example/forest', 'journal.example/river'];
+    const names = ['适合散步的小路', '沿江步道', '河岸记事', '散步计划', '日落路线', 'journal.example/lake', '看 journal.example/river 第二段', 'journal.example/forest', 'journal.example/river'];
     for (const name of names) {
       const card = screen.getByRole('article', { name });
       expect(within(card).getByRole('heading')).toHaveTextContent(name);
