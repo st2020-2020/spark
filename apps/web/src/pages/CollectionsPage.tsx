@@ -6,6 +6,10 @@ import { layoutList } from '../lib/noteLayout';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
 import { ListChecks, SlidersHorizontal, X } from 'lucide-react';
+import { isAndroidWorkspace } from '../lib/androidWorkspace';
+import { useReadingPane } from '../lib/readingPane';
+import { SavedFilters } from '../components/SavedFilters';
+import { WITHIN_OPTIONS } from '../lib/savedFilters';
 import { collectionFilters } from '../lib/collectionFilters';
 import { useAuth } from '../context/AuthContext';
 import { useRecentSearches } from '../lib/recentSearches';
@@ -17,11 +21,6 @@ import { EmptyState, ErrorBanner, LoadMore, LoadingState } from '../components/S
 import { useApi } from '../context/ApiContext';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
-const WITHIN_OPTIONS = [
-  { value: '7', label: '近 7 天' },
-  { value: '30', label: '近 30 天' },
-  { value: '365', label: '近一年' },
-] as const;
 
 export function CollectionsPage() {
   const api = useApi();
@@ -35,13 +34,15 @@ export function CollectionsPage() {
   const sort = searchParams.get('sort') === 'recent' ? 'recent' : 'relevance';
   const { user } = useAuth();
   const client = useQueryClient();
+  const reading = Boolean(useReadingPane()?.openId);
+  const [windowRevision, setWindowRevision] = useState(0);
   const withinFilter = WITHIN_OPTIONS.some((o) => o.value === searchParams.get('within'))
     ? (searchParams.get('within') as string)
     : '';
   // Fixed when the filter is chosen, so paging through results keeps the same window.
   const createdFrom = useMemo(
     () => (withinFilter ? new Date(Date.now() - Number(withinFilter) * DAY_MS).toISOString() : undefined),
-    [withinFilter],
+    [withinFilter, windowRevision],
   );
   const recent = useRecentSearches(user?.id ?? '');
   const shouldAutoFocusSearch = searchParams.get('focus') === 'search';
@@ -127,6 +128,19 @@ export function CollectionsPage() {
     setSearchParams(next, { replace: true, state: next.has('tag_id') ? location.state : null });
   };
 
+  function applySaved(next: URLSearchParams) {
+    const q = next.get('q') ?? '';
+    setInputQ(q);
+    setDebouncedQ(q);
+    setWindowRevision((v) => v + 1);
+    setSearchParams(next, { replace: true, state: null });
+    setFiltersOpen(false);
+  }
+
+  // Capture visible input even if the address bar is still waiting for debounce.
+  const visibleParams = new URLSearchParams(searchParams);
+  visibleParams.set('q', inputQ.trim());
+
   const clearAllFilters = () => {
     setInputQ('');
     setDebouncedQ('');
@@ -144,7 +158,7 @@ export function CollectionsPage() {
   useFlipList(listRef, hits.map((hit) => hit.collection.id).join('|'));
 
   return (
-    <div>
+    <div className={isAndroidWorkspace ? undefined : "qy-collections"}>
       <PageHeader
         title="全部收藏"
         showSearch
@@ -188,6 +202,10 @@ export function CollectionsPage() {
           </div>
         }
       />
+
+      {!isAndroidWorkspace && user && !selection.active && !reading && (
+        <SavedFilters key={user.id} userId={user.id} params={visibleParams} projects={projects} onApply={applySaved} />
+      )}
 
       {filtersOpen && (
         <div className="sp-filter-panel">

@@ -24,6 +24,97 @@ function note(api: TestAdapter, title: string, body: string, url?: string, proje
 }
 
 describe('search and URL recall', () => {
+  it('restores a named search after reopening and omits navigation state', async () => {
+    const api = await admin(), ui = userEvent.setup();
+    const project = await api.createProject({ name: '河流', description: '', focus_points: [] }, 'project');
+    await note(api, '西岸', '潮汐观测', undefined, [project.id]);
+    const search = vi.spyOn(api, 'searchCollections');
+    const first = mount(api, '/collections?q=潮汐&read=false&type=text&within=7&sort=recent&focus=search&project_id=' + project.id);
+    await screen.findByRole('article', { name: '西岸' });
+    await ui.click(screen.getByRole('button', { name: '保存筛选' }));
+    const modal = within(screen.getByRole('dialog', { name: '保存筛选' }));
+    expect(modal.getByText(/只保存在此浏览器/)).toBeVisible();
+    await ui.type(modal.getByRole('textbox', { name: '筛选名称' }), '  这周的河流  ');
+    await ui.click(modal.getByRole('button', { name: '保存' }));
+    await screen.findByRole('button', { name: '这周的河流', pressed: true });
+    const storageKey = Object.keys(localStorage).find(key => key.startsWith('spark:saved-filters:'))!;
+    expect(localStorage.getItem(storageKey)).not.toContain('focus');
+    first.unmount();
+    search.mockClear();
+    mount(api, '/collections');
+    await ui.click(await screen.findByRole('button', { name: '这周的河流', pressed: false }));
+    await screen.findByRole('article', { name: '西岸' });
+    expect(screen.getByRole('button', { name: '清除时间筛选' })).toBeVisible();
+    await ui.click(screen.getByRole('button', { name: '筛选' }));
+    expect(screen.getByRole('button', { name: '近 7 天', pressed: true })).toBeVisible();
+    expect(search.mock.calls.at(-1)?.[0]).toMatchObject({
+      q: '潮汐', read: false, type: 'text', project_id: project.id, sort: 'recent', cursor: undefined,
+      created_from: expect.any(String),
+    });
+    expect(screen.queryByRole('button', { name: '保存筛选' })).toBeNull();
+  });
+
+  it('only renames or removes saved filters on confirmation and keeps notes intact', async () => {
+    const api = await admin(), ui = userEvent.setup();
+    await note(api, '河岸', '带上相机');
+    mount(api, '/collections?type=text');
+    await ui.click(await screen.findByRole('button', { name: '保存筛选' }));
+    await ui.type(screen.getByLabelText('筛选名称'), '阅读{Enter}');
+    await ui.click(screen.getByRole('button', { name: '管理常用筛选' }));
+    await ui.click(screen.getByRole('button', { name: '改名：阅读' }));
+    const name = screen.getByRole('textbox', { name: '筛选名称' });
+    await ui.clear(name);
+    await ui.type(name, '文字笔记{Enter}');
+    await ui.click(await screen.findByRole('button', { name: '移除：文字笔记' }));
+    await ui.click(screen.getByRole('button', { name: '取消' }));
+    await ui.click(screen.getByRole('button', { name: '移除：文字笔记' }));
+    await ui.click(screen.getByRole('button', { name: '确认移除' }));
+    expect(screen.queryByRole('button', { name: '文字笔记' })).toBeNull();
+    expect(screen.getByRole('article', { name: '河岸' })).toBeInTheDocument();
+  });
+
+  it('keeps the entry open when local storage refuses the write', async () => {
+    const api = await admin(), ui = userEvent.setup();
+    mount(api, '/collections?within=30');
+    await ui.click(await screen.findByRole('button', { name: '保存筛选' }));
+    const name = screen.getByLabelText('筛选名称');
+    await ui.type(name, '本月灵感');
+    const original = Storage.prototype.setItem;
+    const storage = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, key, value) {
+      if (key.startsWith('spark:saved-filters:')) throw new Error('storage full');
+      original.call(this, key, value);
+    });
+    try {
+      await ui.click(screen.getByRole('button', { name: '保存' }));
+      expect(screen.getByRole('alert')).toHaveTextContent(/未能保存/);
+      expect(name).toHaveValue('本月灵感');
+      expect(screen.queryByRole('button', { name: '本月灵感' })).toBeNull();
+    } finally {
+      storage.mockRestore();
+    }
+  });
+
+
+  it('keeps a newer name from another tab and rejects duplicate names without changing filters', async () => {
+    const api = await admin(), ui = userEvent.setup();
+    mount(api, '/collections?read=false');
+    await ui.click(await screen.findByRole('button', { name: '保存筛选' }));
+    await ui.type(screen.getByLabelText('筛选名称'), '未读资料{Enter}');
+    await ui.selectOptions(screen.getByLabelText('按阅读状态筛选'), 'true');
+    await ui.click(await screen.findByRole('button', { name: '保存筛选' }));
+    await ui.type(screen.getByLabelText('筛选名称'), '未读资料{Enter}');
+    expect(await screen.findByText(/已有同名筛选/)).toBeVisible();
+    await ui.click(screen.getByRole('button', { name: '取消' }));
+    await ui.click(screen.getByRole('button', { name: '管理常用筛选' }));
+    await ui.click(screen.getByRole('button', { name: '移除：未读资料' }));
+    const key = Object.keys(localStorage).find(k => k.startsWith('spark:saved-filters:'))!;
+    const newer = JSON.stringify([{ query: 'read=false', name: '待回看' }]);
+    localStorage.setItem(key, newer);
+    await ui.click(screen.getByRole('button', { name: '确认移除' }));
+    expect(await screen.findByText(/另一页面已修改/)).toBeVisible();
+    expect(localStorage.getItem(key)).toBe(newer);
+  });
+
   it('ranks both entry points alike, keeps scoped snippets, and restarts pagination on sort changes', async () => {
     const api = await admin(), ui = userEvent.setup();
     const p = await api.createProject({ name: '水文', description: '', focus_points: [] }, 'project');
