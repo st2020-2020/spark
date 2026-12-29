@@ -79,8 +79,8 @@ export function AttachmentGallery({
     const onKeyDown = (event: KeyboardEvent) => {
       if (closing) return;
       if (event.key === 'Tab' && dialogRef.current) {
-        const buttons = dialogRef.current.querySelectorAll<HTMLButtonElement>('button:not(:disabled)');
-        const first = buttons[0], last = buttons[buttons.length - 1];
+        const controls = dialogRef.current.querySelectorAll<HTMLElement>('button:not(:disabled), a[href]');
+        const first = controls[0], last = controls[controls.length - 1];
         const edge = event.shiftKey ? first : last;
         if (document.activeElement === edge || document.activeElement === dialogRef.current) {
           event.preventDefault();

@@ -301,6 +301,35 @@ describe('Android gallery', () => {
     expect(screen.queryByRole('region', { name: '键盘快捷键' })).toBeNull();
   });
 
+  it('cycles keyboard focus through the original link inside a single-image preview', async () => {
+    const { user } = await setup([], async adapter => {
+      const file = new File(['png'], 'hill.png', { type: 'image/png' });
+      const upload = await adapter.createUpload({ filename: file.name, mime_type: 'image/png', size_bytes: file.size }, file.name);
+      await adapter.uploadFileBytes(upload, file);
+      await adapter.completeUpload(upload.id);
+      await adapter.createCollection({
+        id: crypto.randomUUID(), manual_title: '山间', document: EMPTY_DOCUMENT,
+        intent: '', upload_ids: [upload.id], tag_ids: [], project_ids: [],
+      }, 'single-image');
+    });
+    await user.click(await screen.findByRole('link', { name: '查看详情：山间' }));
+    const thumbnail = await screen.findByRole('button', { name: '放大查看图片 hill.png' });
+    await user.click(thumbnail);
+    const dialog = within(await screen.findByRole('dialog', { name: '图片预览 hill.png' }));
+    const close = dialog.getByRole('button', { name: '关闭图片预览' });
+    const original = await dialog.findByRole('link', { name: '在新标签打开原图' });
+    await user.tab();
+    expect(close).toHaveFocus();
+    await user.tab();
+    expect(original).toHaveFocus();
+    await user.tab();
+    expect(close).toHaveFocus();
+    await user.tab({ shift: true });
+    expect(original).toHaveFocus();
+    await user.keyboard('{Escape}');
+    expect(thumbnail).toHaveFocus();
+  });
+
   it('switches and dismisses the attachment lightbox with pointer swipes', async () => {
     const { user } = await setup([], async adapter => {
       const uploadIds: string[] = [];
