@@ -242,7 +242,11 @@ internal fun DraftEditor(ui: DraftUiState, model: DraftViewModel, dark: Boolean)
                         if (ui.canChoose) SparkChevronIcon(colors.muted, modifier = Modifier.graphicsLayer { rotationZ = -90f })
                     }
                     if (ids.isNotEmpty()) {
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        FlowRow(
+                            modifier = Modifier.padding(bottom = 10.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
                             SelectedLabels(
                                 ids, ui, kind, dark,
                                 remove = if (ui.canEdit) { { id -> model.toggleChoice(kind, id) } } else null,
@@ -285,19 +289,18 @@ internal fun DraftEditor(ui: DraftUiState, model: DraftViewModel, dark: Boolean)
             exit = shrinkVertically(sparkTween(SparkMotion.Fast, SparkMotion.EaseExit)) +
                 fadeOut(sparkTween(SparkMotion.Instant, SparkMotion.EaseExit)),
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                DraftTextField(
-                    text = ui.content.purpose,
-                    label = "补一句用途",
-                    readOnly = !ui.canEdit,
-                    minLines = 2,
-                    maxLines = 4,
-                ) { value, composing -> model.edit(ui.content.copy(purpose = value), composing) }
-                SparkDivider()
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(MaterialTheme.shapes.large)
+                    .background(colors.surface)
+                    .padding(horizontal = 16.dp, vertical = 4.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
                 DraftTextField(
                     text = ui.content.manualTitle,
                     label = "可选标题",
-                    textStyle = MaterialTheme.typography.titleLarge,
+                    textStyle = MaterialTheme.typography.titleMedium,
                     readOnly = !ui.canEdit,
                     singleLine = true,
                     error = !validTitle,
@@ -311,6 +314,14 @@ internal fun DraftEditor(ui: DraftUiState, model: DraftViewModel, dark: Boolean)
                         }
                     } else null,
                 ) { value, composing -> model.edit(ui.content.copy(manualTitle = value), composing) }
+                SparkDivider()
+                DraftTextField(
+                    text = ui.content.purpose,
+                    label = "补一句用途",
+                    readOnly = !ui.canEdit,
+                    minLines = 2,
+                    maxLines = 4,
+                ) { value, composing -> model.edit(ui.content.copy(purpose = value), composing) }
                 SparkDivider()
                 Row(
                     Modifier

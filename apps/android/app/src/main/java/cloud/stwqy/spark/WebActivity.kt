@@ -38,6 +38,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -397,6 +398,9 @@ class WebActivity : ComponentActivity() {
                         ) {
                             Card(
                                 modifier = Modifier.widthIn(max = 420.dp).fillMaxWidth(),
+                                shape = MaterialTheme.shapes.large,
+                                border = BorderStroke(1.dp, colors.border),
+                                elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
                                 colors = CardDefaults.cardColors(containerColor = colors.surface),
                             ) {
                                 Column(
@@ -515,10 +519,13 @@ class WebActivity : ComponentActivity() {
         }
         root.setBackgroundColor(changed.background)
         web?.setBackgroundColor(changed.background)
-        theme.applyStyle(
-            if (changed.dark) R.style.ThemeOverlay_Spark_Dialog_Dark else R.style.ThemeOverlay_Spark_Dialog_Light,
-            true,
-        )
+        val dialogOverlay = when (changed.palette) {
+            SparkPalette.MINT -> if (changed.dark) R.style.ThemeOverlay_Spark_Dialog_Dark else R.style.ThemeOverlay_Spark_Dialog_Light
+            SparkPalette.SEA -> if (changed.dark) R.style.ThemeOverlay_Spark_Dialog_Sea_Dark else R.style.ThemeOverlay_Spark_Dialog_Sea_Light
+            SparkPalette.MATCHA -> if (changed.dark) R.style.ThemeOverlay_Spark_Dialog_Matcha_Dark else R.style.ThemeOverlay_Spark_Dialog_Matcha_Light
+            SparkPalette.SAKURA -> if (changed.dark) R.style.ThemeOverlay_Spark_Dialog_Sakura_Dark else R.style.ThemeOverlay_Spark_Dialog_Sakura_Light
+        }
+        theme.applyStyle(dialogOverlay, true)
         WindowCompat.getInsetsController(window, root).apply {
             isAppearanceLightStatusBars = !changed.dark
             if (Build.VERSION.SDK_INT >= 26) isAppearanceLightNavigationBars = !changed.dark

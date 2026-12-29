@@ -13,6 +13,7 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -35,6 +36,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.BottomSheetDefaults
@@ -59,9 +61,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
@@ -94,6 +100,9 @@ import cloud.stwqy.spark.core.designsystem.sparkPressScale
 import cloud.stwqy.spark.core.designsystem.sparkTween
 import cloud.stwqy.spark.core.storage.DraftStatus
 import cloud.stwqy.spark.core.storage.DraftSummary
+import coil.compose.AsyncImage
+import coil.request.CachePolicy
+import coil.request.ImageRequest
 
 @Composable
 internal fun LocalDraftsScreen(ui: DraftUiState, model: LocalDraftsViewModel, dark: Boolean, onClose: () -> Unit) {
@@ -135,7 +144,9 @@ internal fun LocalDraftsScreen(ui: DraftUiState, model: LocalDraftsViewModel, da
                     enabled = canGoBack,
                     colors = IconButtonDefaults.iconButtonColors(containerColor = colors.surface),
                     interactionSource = backInteraction,
-                    modifier = Modifier.size(48.dp).sparkPressScale(backInteraction, enabled = canGoBack).semantics {
+                    modifier = Modifier.size(48.dp)
+                        .border(1.dp, colors.border, CircleShape)
+                        .sparkPressScale(backInteraction, enabled = canGoBack).semantics {
                         contentDescription = if (editing) "返回草稿箱" else "返回"
                     },
                 ) {
@@ -169,16 +180,24 @@ internal fun LocalDraftsScreen(ui: DraftUiState, model: LocalDraftsViewModel, da
                     ) { model.delete() }
                 } else if (!isEmptyList) {
                     val newInteraction = remember { MutableInteractionSource() }
-                    FilledIconButton(
-                        onClick = {
-                            SparkHaptics.tick(view)
-                            model.newDraft()
-                        },
-                        enabled = ui.initialized && !ui.busy,
-                        modifier = Modifier.size(48.dp).sparkPressScale(newInteraction, enabled = ui.initialized && !ui.busy),
-                        interactionSource = newInteraction,
-                        colors = IconButtonDefaults.filledIconButtonColors(containerColor = colors.fg, contentColor = colors.bg),
-                    ) { Icon(painterResource(R.drawable.ic_plus), "记一条") }
+                    Box(Modifier.size(48.dp)) {
+                        FilledIconButton(
+                            onClick = {
+                                SparkHaptics.tick(view)
+                                model.newDraft()
+                            },
+                            enabled = ui.initialized && !ui.busy,
+                            modifier = Modifier.size(48.dp).sparkPressScale(newInteraction, enabled = ui.initialized && !ui.busy),
+                            interactionSource = newInteraction,
+                            colors = IconButtonDefaults.filledIconButtonColors(containerColor = colors.fg, contentColor = colors.bg),
+                        ) { Icon(painterResource(R.drawable.ic_plus), "记一条") }
+                        Box(
+                            Modifier.align(Alignment.TopEnd)
+                                .padding(top = 11.dp, end = 11.dp)
+                                .size(5.dp)
+                                .background(if (dark) Color(0xFFFFD180) else Color(0xFFEF994D), CircleShape),
+                        )
+                    }
                 }
             }
             SparkDivider()
@@ -259,7 +278,7 @@ private fun DraftCatalogModal(ui: DraftUiState, model: LocalDraftsViewModel) {
             Surface(
                 modifier = Modifier.padding(24.dp).widthIn(max = 520.dp).fillMaxWidth().imePadding(),
                 shape = MaterialTheme.shapes.extraLarge,
-                color = colors.surface,
+                color = colors.bg,
             ) {
                 DraftCatalogPicker(ui, model, Modifier.padding(24.dp))
             }
@@ -440,10 +459,13 @@ private fun DraftRow(
     }
     val sky = SparkTokens.sky(link?.domain ?: row.projectIds.firstOrNull() ?: row.id, dark)
     val interaction = remember { MutableInteractionSource() }
+    val context = LocalContext.current
+    val cover = ui.rowCovers[row.id]
     Column(
         modifier.fillMaxWidth().padding(vertical = 6.dp)
             .shadow(2.dp, MaterialTheme.shapes.large, ambientColor = statusColors.shadowRgb, spotColor = statusColors.shadowRgb)
-            .background(colors.surface).padding(horizontal = 14.dp),
+            .clip(MaterialTheme.shapes.large)
+            .background(colors.surface),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth()
@@ -455,12 +477,29 @@ private fun DraftRow(
                     role = Role.Button,
                     onClickLabel = "编辑草稿",
                     onClick = { model.editDraft(row.id) },
-                ).padding(top = 16.dp, bottom = 12.dp),
+                ).padding(start = 14.dp, end = 14.dp, top = 16.dp, bottom = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(14.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(Modifier.size(58.dp).background(sky, MaterialTheme.shapes.medium), Alignment.Center) {
-                Icon(painterResource(icon), null, tint = colors.fg)
+            Box(Modifier.size(58.dp).clip(MaterialTheme.shapes.medium).background(sky), Alignment.Center) {
+                if (cover != null) {
+                    val request = remember(context, cover) {
+                        ImageRequest.Builder(context)
+                            .data(cover)
+                            .memoryCachePolicy(CachePolicy.DISABLED)
+                            .diskCachePolicy(CachePolicy.DISABLED)
+                            .build()
+                    }
+                    AsyncImage(
+                        model = request,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        error = painterResource(R.drawable.ic_photo),
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                } else {
+                    Icon(painterResource(icon), null, tint = colors.fg)
+                }
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
@@ -483,7 +522,7 @@ private fun DraftRow(
         }
         if (row.projectIds.isNotEmpty() || row.tagIds.isNotEmpty()) {
             Row(
-                Modifier.padding(start = 72.dp, bottom = 6.dp).horizontalScroll(rememberScrollState()),
+                Modifier.padding(start = 86.dp, end = 14.dp, bottom = 6.dp).horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 SelectedLabels(row.projectIds, ui, CatalogKind.PROJECT, dark)
@@ -491,11 +530,16 @@ private fun DraftRow(
             }
         }
         row.lastError?.let {
-            Text(it, color = statusColors.danger, style = MaterialTheme.typography.bodySmall)
+            Text(
+                it,
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp),
+                color = statusColors.danger,
+                style = MaterialTheme.typography.bodySmall,
+            )
         }
-        SparkDivider()
+        SparkDivider(Modifier.padding(horizontal = 14.dp))
         Row(
-            Modifier.fillMaxWidth().padding(vertical = 3.dp).heightIn(min = 48.dp),
+            Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 3.dp).heightIn(min = 48.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             FlowRow(

@@ -5,6 +5,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -83,7 +84,13 @@ internal fun DraftCatalogPicker(ui: DraftUiState, model: DraftViewModel, modifie
                 model.closePicker()
             }) { Text("完成") }
         }
-        Box(Modifier.fillMaxWidth().background(colors.bg, MaterialTheme.shapes.medium).padding(start = 14.dp, end = 4.dp)) {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .background(colors.surface, MaterialTheme.shapes.medium)
+                .border(1.dp, colors.border, MaterialTheme.shapes.medium)
+                .padding(start = 14.dp, end = 4.dp),
+        ) {
             DraftTextField(
                 text = picker.query,
                 label = "搜索${picker.kind.label}",

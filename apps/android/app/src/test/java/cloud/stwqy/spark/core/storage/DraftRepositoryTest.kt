@@ -23,6 +23,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.SQLiteMode
+import java.io.File
 import java.util.UUID
 
 @RunWith(RobolectricTestRunner::class)
@@ -233,6 +234,51 @@ class DraftRepositoryTest {
         assertTrue(repository.cachedTags(b.snapshot).isEmpty())
     }
 
+    @Test fun listSelectsFirstImportedAssetAsCoverPathAndExcludesIncompleteOnes(): Unit = runBlocking {
+        activate(a)
+        val draft = repository.create(a.snapshot, draftId, DraftContent("带图草稿"))
+        val importing = DraftAssetEntity(id(4), draftId, "$draftId/${id(4)}", "importing.png", "image/png", 10, 0, id(7),
+            uploadState = AssetUploadState.IMPORTING)
+        val failed = DraftAssetEntity(id(5), draftId, "$draftId/${id(5)}", "failed.png", "image/png", 10, 1, id(8),
+            uploadState = AssetUploadState.IMPORT_FAILED)
+        val second = DraftAssetEntity(id(6), draftId, "$draftId/${id(6)}", "second.png", "image/png", 10, 3, id(9),
+            uploadState = AssetUploadState.READY)
+        val first = DraftAssetEntity(id(10), draftId, "$draftId/${id(10)}", "first.png", "image/png", 10, 2, id(11),
+            uploadState = AssetUploadState.LOCAL)
+        listOf(importing, failed, second, first).forEach { database.assets().insert(it) }
+
+        val summary = repository.list(a.snapshot).single { it.id == draft.id }
+        assertEquals(first.localPath, summary.coverPath)
+
+        val emptyDraft = repository.create(a.snapshot, id(12), DraftContent("仅失败图片"))
+        database.assets().insert(
+            DraftAssetEntity(id(13), emptyDraft.id, "${emptyDraft.id}/${id(13)}", "bad.png", "image/png", 0, 0, id(14),
+                uploadState = AssetUploadState.IMPORT_FAILED),
+        )
+        assertNull(repository.list(a.snapshot).single { it.id == emptyDraft.id }.coverPath)
+    }
+
+    @Test fun coverFileResolvesValidLocalFilesAndRejectsInvalidPaths() {
+        val tempRoot = File(RuntimeEnvironment.getApplication().cacheDir, "media-cover-test-${UUID.randomUUID()}")
+        try {
+            val validAssetId = id(20)
+            val validPath = "$draftId/$validAssetId"
+            val target = File(tempRoot, validPath)
+            requireNotNull(target.parentFile).mkdirs()
+            target.writeBytes(byteArrayOf(1, 2, 3))
+            val storage = MediaStorage(tempRoot) { null }
+
+            assertEquals(target.absoluteFile, storage.coverFile(draftId, validPath))
+            assertNull(storage.coverFile(draftId, "$draftId/${id(21)}"))
+            assertNull(storage.coverFile(draftId, "${id(22)}/$validAssetId"))
+            assertNull(storage.coverFile(draftId, "../$validAssetId"))
+            assertNull(storage.coverFile("not-a-uuid", validPath))
+            assertNull(storage.coverFile(draftId, null))
+        } finally {
+            tempRoot.deleteRecursively()
+        }
+    }
+
     private suspend fun activate(account: VerifiedAccount) {
         repository.observeSession(account.snapshot)
         assertTrue(repository.rememberVerified(account))
@@ -252,5 +298,5 @@ class DraftRepositoryTest {
         SessionScope.fromCookie("spark_session=test-cookie-$cookie"),
     )
 
-    private fun id(number: Int) = "00000000-0000-4000-8000-00000000000$number"
+    private fun id(number: Int) = "00000000-0000-4000-8000-${number.toString().padStart(12, '0')}"
 }

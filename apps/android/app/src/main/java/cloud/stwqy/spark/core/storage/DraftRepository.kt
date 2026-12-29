@@ -92,7 +92,7 @@ class DraftRepository internal constructor(
             val current = sessionFor(snapshot) ?: return@withTransaction emptyList()
             drafts.list(current.scopes(), limit, offset).map {
                 DraftSummary(it.id, it.revision, it.preview, it.status, it.title,
-                    readIds(it.projectIdsJson), readIds(it.tagIdsJson), it.lastError, it.imageCount)
+                    readIds(it.projectIdsJson), readIds(it.tagIdsJson), it.lastError, it.imageCount, it.coverPath)
             }
         }
 
