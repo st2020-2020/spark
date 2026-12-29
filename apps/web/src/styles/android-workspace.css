@@ -239,8 +239,8 @@ html[data-android-workspace] .sp-activity-strip .sp-heatmap-cell {
   display: flex;
   align-items: end;
   position: relative;
-  min-height: 36px;
-  padding: 4px 6px;
+  min-height: 44px;
+  padding: 5px 6px;
   border-radius: var(--sp-radius-control);
   color: var(--gallery-muted);
   text-decoration: none;
@@ -256,8 +256,8 @@ html[data-android-workspace] .sp-activity-strip .sp-heatmap-cell[data-level]:not
 html[data-android-workspace] .sp-activity-strip [data-level]:not([data-level="0"])::before {
   content: '';
   position: absolute;
-  top: 17%;
-  right: 16%;
+  top: 14%;
+  right: 14%;
   width: 6px;
   height: 6px;
   border-radius: var(--sp-radius-pill);
@@ -700,9 +700,232 @@ html[data-android-workspace] .sp-picker-search.sp-input {
   border-radius: var(--sp-radius-pill);
 }
 
+html[data-android-workspace] .sp-toast-region {
+  left: var(--gallery-gutter);
+  right: var(--gallery-gutter);
+  bottom: calc(var(--sp-tabbar-h) + env(safe-area-inset-bottom) + 12px);
+  align-items: stretch;
+  max-width: 524px;
+  margin-inline: auto;
+}
+
 html[data-android-workspace] .sp-toast {
   border-radius: var(--sp-radius-control);
+  box-shadow: var(--sp-shadow-float);
+}
+
+html[data-android-workspace] .sp-bulk-bar {
+  bottom: calc(var(--sp-tabbar-h) + env(safe-area-inset-bottom) + 10px);
+}
+
+html[data-android-workspace] .sp-detail-bar {
+  position: sticky;
+  top: var(--sp-topbar-h);
+  z-index: 20;
+  margin: -16px calc(-1 * var(--gallery-gutter)) 16px;
+  padding: 10px var(--gallery-gutter);
+  min-height: 56px;
+}
+
+html[data-android-workspace] .sp-detail-bar:has(.sp-popover--sheet) {
+  z-index: 80;
+}
+
+html[data-android-workspace] .sp-detail-bar::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: var(--sp-bg-translucent);
+  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
+}
+
+html[data-android-workspace] .sp-detail-bar::after {
+  content: '';
+  position: absolute;
+  inset: auto var(--gallery-gutter) 0;
+  height: 1px;
+  background: var(--gallery-rule);
+  pointer-events: none;
+}
+
+html[data-android-workspace] .sp-back-link {
+  min-height: 44px;
+  margin-left: -6px;
+}
+
+html[data-android-workspace] .sp-select {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23685f54' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+}
+
+html[data-android-workspace][data-mode="dark"] .sp-select {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23b8b0a5' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+}
+
+html[data-android-workspace] .sp-android-bird-scene {
+  display: inline-grid;
+  place-items: center;
+  width: 84px;
+  height: 84px;
+  border-radius: 50%;
+  background: var(--gallery-sky-amber);
+  box-shadow: var(--sp-shadow-composer-rest);
+}
+
+html[data-android-workspace] .sp-android-bird-scene img {
+  width: 54px;
+  height: 54px;
+  object-fit: contain;
+}
+
+html[data-android-workspace][data-mode="dark"] .sp-android-bird-scene {
+  background: #e9dcb6;
+}
+
+html[data-android-workspace] .sp-detail-card[data-short="sentence"] .sp-richtext {
+  font-family: var(--sp-font-round);
+  font-size: clamp(24px, 6.8vw, 30px);
+  font-weight: 500;
+  line-height: 1.55;
+  text-wrap: balance;
+}
+
+html[data-android-workspace] .sp-detail-card[data-short="passage"] .sp-richtext {
+  font-family: var(--sp-font-round);
+  font-size: clamp(19px, 5vw, 22px);
+  font-weight: 500;
+  line-height: 1.8;
+}
+
+html[data-android-workspace] .sp-link-card--detail {
+  display: grid;
+  grid-template-columns: 48px minmax(0, 1fr);
+  gap: 2px 14px;
+  padding: 16px;
+  border: 0;
+  border-radius: var(--sp-radius-card);
+  background: var(--gallery-surface);
+  box-shadow: var(--sp-shadow-composer-rest);
+}
+
+html[data-android-workspace] .qy-seal {
+  width: 48px;
+  height: 48px;
+  border-radius: 12px;
+  display: grid;
+  place-items: center;
+  background: var(--sky);
+  color: var(--gallery-ink);
+  font-family: var(--sp-font-round);
+  font-size: 24px;
+  font-weight: 600;
+  grid-row: 1 / span 2;
+}
+
+html[data-android-workspace] .sp-link-card--detail > :not(.qy-seal, .sp-link-card-head, .sp-link-card-title) {
+  grid-column: 1 / -1;
+}
+
+html[data-android-workspace] .sp-note-lead {
+  margin: 4px 0 0;
+  font-family: var(--sp-font-round);
+  font-size: clamp(19px, 5vw, 22px);
+  font-weight: 500;
+  line-height: 1.55;
+  color: var(--gallery-ink);
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+
+html[data-android-workspace] .sp-note-lead--headword {
+  font-size: clamp(21px, 5.6vw, 25px);
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+html[data-android-workspace] .sp-note-lead--opening {
+  font-size: clamp(18px, 4.8vw, 20px);
+  margin-bottom: 4px;
+}
+
+html[data-android-workspace] .sp-note[data-paper] {
+  padding: 18px 16px;
+  margin-block: 10px;
+  border-radius: var(--sp-radius-card);
+  border-top: 0 !important;
+}
+
+html[data-android-workspace] .sp-note[data-paper="butter"] {
+  background: #fff3cc;
+}
+
+html[data-android-workspace] .sp-note[data-paper="sage"] {
+  background: #e8efdf;
+}
+
+html[data-android-workspace][data-mode="dark"] .sp-note[data-paper="butter"] {
+  background: #332b1c;
+}
+
+html[data-android-workspace][data-mode="dark"] .sp-note[data-paper="sage"] {
+  background: #232f25;
+}
+
+html[data-android-workspace] .sp-note[data-paper] + .sp-note {
+  border-top: 0;
+}
+
+html[data-android-workspace] .sp-lightbox-backdrop {
+  padding: 0;
+  background: rgba(15, 13, 11, 0.94);
+}
+
+html[data-android-workspace] .sp-lightbox-dialog {
+  width: 100%;
+  height: 100%;
+  max-height: 100dvh;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: #f5efe6;
   box-shadow: none;
+  padding: 14px var(--gallery-gutter) calc(16px + env(safe-area-inset-bottom));
+}
+
+html[data-android-workspace] .sp-lightbox-stage {
+  flex: 1;
+  touch-action: pinch-zoom;
+}
+
+html[data-android-workspace] .sp-lightbox-img {
+  max-height: 76dvh;
+  border-radius: var(--sp-radius-control);
+  background: transparent;
+}
+
+html[data-android-workspace] .sp-lightbox-meta .sp-strong {
+  color: #f5efe6;
+}
+
+html[data-android-workspace] .sp-lightbox-meta .sp-help {
+  color: rgba(245, 239, 230, 0.72);
+}
+
+html[data-android-workspace] .sp-lightbox-head .sp-icon-btn,
+html[data-android-workspace] .sp-lightbox-nav {
+  width: 44px;
+  height: 44px;
+  border: 0;
+  background: rgba(255, 253, 248, 0.14);
+  color: #f5efe6;
+  box-shadow: none;
+}
+
+html[data-android-workspace] .sp-lightbox-original {
+  background: rgba(255, 253, 248, 0.14);
+  border-color: rgba(255, 253, 248, 0.24);
+  color: #f5efe6;
 }
 
 html[data-android-workspace] .sp-skeleton-line {

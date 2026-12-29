@@ -807,8 +807,16 @@ export function CollectionCard({
     );
   }
 
+  const text = ownText(collection);
+  const layout = givenLayout ?? layoutText(text, showTitle);
+
   return (
-    <article {...cardProps} className={`sp-note ${stateClass}`}>
+    <article
+      {...cardProps}
+      className={`sp-note ${stateClass}`}
+      data-layout={!searchQuery ? layout.kind : undefined}
+      data-paper={!searchQuery ? layout.paper : undefined}
+    >
       <div className="sp-note-meta">
         {timeRow}
         {statusMarks}
@@ -829,15 +837,27 @@ export function CollectionCard({
         </h3>
       )}
 
-      {showExcerpt && collection.excerpt && (
-        <p className="sp-note-body sp-note-body--clamped">
-          {searchQuery ? (
+      {showExcerpt && (searchQuery ? (
+        collection.excerpt && (
+          <p className="sp-note-body sp-note-body--clamped">
             <HighlightText text={collection.excerpt} query={searchQuery} />
-          ) : (
-            collection.excerpt
-          )}
-        </p>
-      )}
+          </p>
+        )
+      ) : layout.kind === 'link' ? null : layout.kind === 'sentence' || layout.kind === 'line' ? (
+        <p className="sp-note-lead"><PhraseText text={layout.lead} /></p>
+      ) : layout.kind === 'headword' ? (
+        <>
+          <p className="sp-note-lead sp-note-lead--headword"><PhraseText text={layout.lead} /></p>
+          <p className="sp-note-body sp-note-body--clamped">{layout.rest}</p>
+        </>
+      ) : layout.lead && !showTitle ? (
+        <>
+          <p className="sp-note-lead sp-note-lead--opening"><PhraseText text={layout.lead} /></p>
+          <p className="sp-note-body sp-note-body--clamped">{layout.rest}</p>
+        </>
+      ) : text ? (
+        <p className="sp-note-body sp-note-body--clamped">{text}</p>
+      ) : null)}
 
       {snippetList}
 

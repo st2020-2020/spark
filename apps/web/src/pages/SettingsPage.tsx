@@ -23,6 +23,7 @@ import {
 } from '../lib/appearance';
 import { resolveSessionKind } from '../lib/devicePair';
 import { confirmLeavingImageDraft } from '../lib/drafts';
+import { isAndroidWorkspace } from '../lib/androidWorkspace';
 import { formatDateTime, formatDeviceLabel, formatYuan } from '../lib/format';
 import { formatShortcut } from '../lib/shortcuts';
 
@@ -335,11 +336,13 @@ export function SettingsPage() {
           )}
         </section>
 
-        <section className="sp-card" aria-label="键盘快捷键">
-          <h2 className="sp-card-title">键盘快捷键</h2>
-          <p><kbd>J</kbd> / <kbd>K</kbd> 选择下一条或上一条收藏。纸条获得焦点后，<kbd>Enter</kbd> 打开，<kbd>E</kbd> 编辑，<kbd>R</kbd> 切换已读。宽屏的阅读区打开时，<kbd>Esc</kbd> 关闭阅读区。</p>
-          <p><kbd>N</kbd> 记一条，<kbd>{formatShortcut('K')}</kbd> 打开命令面板，<kbd>{formatShortcut('Enter')}</kbd> 收下。编辑正文时用 <kbd>#</kbd> 选标签，<kbd>@</kbd> 选项目。</p>
-        </section>
+        {!isAndroidWorkspace && (
+          <section className="sp-card" aria-label="键盘快捷键">
+            <h2 className="sp-card-title">键盘快捷键</h2>
+            <p><kbd>J</kbd> / <kbd>K</kbd> 选择下一条或上一条收藏。纸条获得焦点后，<kbd>Enter</kbd> 打开，<kbd>E</kbd> 编辑，<kbd>R</kbd> 切换已读。宽屏的阅读区打开时，<kbd>Esc</kbd> 关闭阅读区。</p>
+            <p><kbd>N</kbd> 记一条，<kbd>{formatShortcut('K')}</kbd> 打开命令面板，<kbd>{formatShortcut('Enter')}</kbd> 收下。编辑正文时用 <kbd>#</kbd> 选标签，<kbd>@</kbd> 选项目。</p>
+          </section>
+        )}
       </div>
 
       <AIConsentModal open={aiConsentOpen} onClose={() => setAiConsentOpen(false)} />

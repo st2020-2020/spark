@@ -1,11 +1,12 @@
 /* The Activity applies system bars, cutouts and IME insets outside the WebView. */
-html[data-android-workspace] .sp-app-root {
+html[data-android-workspace]:root {
   --sp-topbar-h: 72px;
   --gallery-control: clamp(56px, 8dvh, 64px);
   --sp-tabbar-h: calc(var(--gallery-control) + 34px);
   --gallery-width: 720px;
   --gallery-gap: clamp(16px, 3.4dvh, 28px);
 }
+html[data-android-workspace] .sp-app-root--detail { --sp-topbar-h: 0px; }
 
 html[data-android-workspace] .gallery-root { --gallery-width: 524px; overflow-x: clip; }
 html[data-android-workspace] .sp-sidebar { display: none; }
@@ -435,12 +436,69 @@ html[data-android-workspace] .gallery-root .sp-workspace { padding-block: 0 var(
   border-radius: var(--sp-radius-card);
 }
 .gallery-grid .gallery-cover { aspect-ratio: 1.55; }
+.gallery-cover-count {
+  position: absolute;
+  top: 14px;
+  left: 14px;
+  z-index: 2;
+  padding: 4px 9px;
+  border-radius: var(--sp-radius-pill);
+  background: var(--gallery-glass);
+  color: var(--gallery-ink);
+  font-size: var(--sp-text-xs);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.3;
+  pointer-events: none;
+}
+.gallery-grid .gallery-cover-count {
+  top: 8px;
+  left: 8px;
+  padding: 2px 7px;
+  font-size: var(--gallery-fine-print);
+}
+.gallery-thumb-marked {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: var(--sp-radius-pill);
+  background: var(--sp-highlight-bg);
+  color: var(--gallery-ink);
+  pointer-events: none;
+}
+.gallery-unread-dot {
+  flex-shrink: 0;
+  width: 7px;
+  height: 7px;
+  border-radius: var(--sp-radius-pill);
+  background: var(--gallery-dot);
+}
+.gallery-meta-badge {
+  flex-shrink: 0;
+  padding: 2px 7px;
+  border-radius: var(--sp-radius-pill);
+  background: var(--gallery-wash);
+  color: var(--sp-accent-fg);
+  font-size: var(--gallery-fine-print);
+  font-weight: 600;
+  line-height: 1.4;
+  white-space: nowrap;
+}
 .gallery-grid .gallery-sky { min-height: 78px; gap: 10px; }
-.gallery-grid .gallery-sky::before { top: 56%; right: 12%; }
+.gallery-grid .gallery-sky::before { top: 26%; right: 9%; width: 11%; }
+html[data-android-workspace][data-mode="dark"] .gallery-grid .gallery-sky::before {
+  opacity: 0.42;
+  box-shadow: 0 0 18px 6px var(--gallery-glow);
+}
 .gallery-grid .gallery-source {
   font-size: var(--gallery-mini);
   letter-spacing: .025em;
-  max-width: 100%;
+  max-width: calc(100% - 26px);
   padding: 4px 7px;
 }
 .gallery-grid .gallery-source svg { display: none; }
@@ -484,6 +542,10 @@ html[data-android-workspace] .gallery-root .sp-workspace { padding-block: 0 var(
 .gallery-header :is(button,a):active, .gallery-nav :is(a, button):active, .gallery-filters button:active,
 .gallery-mark:active, .gallery-thumb:active { transform: scale(var(--sp-press-scale)); }
 @keyframes gallery-appear { from { opacity: .55; transform: translateY(4px); } }
+@keyframes gallery-enter-next { from { opacity: .45; transform: translateX(28px); } }
+@keyframes gallery-enter-prev { from { opacity: .45; transform: translateX(-28px); } }
+.gallery-feature[data-dir="next"] { animation-name: gallery-enter-next; }
+.gallery-feature[data-dir="prev"] { animation-name: gallery-enter-prev; }
 
 @media (max-width: 370px) {
   .gallery-filters button { padding-inline: 7px; font-size: var(--sp-text-ui); }
@@ -494,7 +556,7 @@ html[data-android-workspace] .gallery-root .sp-workspace { padding-block: 0 var(
   .gallery-meta { font-size: var(--sp-text-xs); }
 }
 @media (max-height: 710px) {
-  html[data-android-workspace] .sp-app-root { --sp-topbar-h: 58px; --gallery-gap: 16px; }
+  html[data-android-workspace]:root { --sp-topbar-h: 58px; --gallery-gap: 16px; }
   .gallery-filters { padding-block: 6px; }
   .gallery-feature { --inset: 16px; min-height: max(262px, calc(100dvh - 304px)); }
   .gallery-feature .gallery-description { -webkit-line-clamp: 2; }
@@ -513,7 +575,7 @@ html[data-android-workspace] .gallery-root .sp-workspace { padding-block: 0 var(
 @media (orientation: landscape) and (max-height: 530px) {
   .gallery-header { position: static; }
   .gallery-nav { position: static; margin: 20px auto; width: calc(100% - 2 * var(--gallery-gutter)); }
-  html[data-android-workspace] .sp-app-root { --sp-tabbar-h: 0px; }
+  html[data-android-workspace]:root { --sp-tabbar-h: 0px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .gallery-feature, .gallery-thumb, :is(.gallery-nav,.gallery-header,.gallery-page) :is(button,a) {

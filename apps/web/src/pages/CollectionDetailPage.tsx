@@ -1629,13 +1629,13 @@ export function CollectionDetailView({
     </div>
   );
   // Preserve unknown nodes for SafeDocumentView. Only supported documents can be reformatted.
-  const shownDocument = isAndroidWorkspace || documentText === null || !collection.original_url
+  const shownDocument = documentText === null || !collection.original_url
     ? collection.document
     : withoutEdgeLinks(collection.document, collection.original_url);
   const plainText = shownDocument === collection.document ? documentText ?? '' : derivePlainText(shownDocument).trim();
   // Up to a short paragraph gets the whole page: large type, and the meadow closing it off below.
   const plainLength = Array.from(plainText).length;
-  const shortKind = isAndroidWorkspace || isEditing || !plainLength || collection.attachments.length > 0 ? undefined
+  const shortKind = isEditing || !plainLength || collection.attachments.length > 0 ? undefined
     : plainLength <= SENTENCE_MAX ? 'sentence' : plainLength <= 180 ? 'passage' : undefined;
 
   return (

@@ -401,7 +401,7 @@ export function ProjectDetailPage() {
   const searching = Boolean(debouncedKeyword);
   // Matches are read one by one, and beside an open note the list is a plain column.
   const gallery = !isAndroidWorkspace && view === 'gallery' && !searching && !reading;
-  const layouts = isAndroidWorkspace || searching
+  const layouts = searching
     ? undefined
     : layoutList(hits.map((hit) => hit.collection), collectionsQuery.hasNextPage);
   const renderHit = (hit: (typeof hits)[number]) => (

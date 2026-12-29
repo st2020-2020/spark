@@ -8,32 +8,6 @@ function Star({ x, y, scale = 1, className }: { x: number; y: number; scale?: nu
   return <path d={STAR} transform={`translate(${x} ${y}) scale(${scale})`} className={className} />;
 }
 
-/** A glass jar keeping a spark; the Android workspace still uses it for empty states. */
-export function JarScene({ className = '' }: { className?: string }) {
-  return (
-    <svg
-      viewBox="0 0 220 170"
-      className={`sp-art ${className}`}
-      aria-hidden="true"
-      focusable="false"
-    >
-      <ellipse cx="110" cy="156" rx="64" ry="7" className="sp-art-shadow" />
-      <circle cx="110" cy="106" r="40" className="sp-art-glow" />
-      <rect x="70" y="62" width="80" height="92" rx="30" className="sp-art-glass" />
-      <rect x="84" y="48" width="52" height="18" rx="6" className="sp-art-glass" />
-      <rect x="79" y="32" width="62" height="19" rx="7" className="sp-art-primary" />
-      <path d="M86 84c-4 6-5 14-4 22" className="sp-art-shine" />
-      <Star x={110} y={108} scale={1.9} className="sp-art-spark" />
-      <circle cx="127" cy="88" r="3.2" className="sp-art-spark" />
-      <circle cx="94" cy="128" r="2.4" className="sp-art-spark" />
-      <Star x={40} y={58} scale={0.9} className="sp-art-spark" />
-      <Star x={182} y={44} scale={0.7} className="sp-art-primary-soft" />
-      <circle cx="176" cy="104" r="4" className="sp-art-spark" />
-      <circle cx="34" cy="116" r="3" className="sp-art-primary-soft" />
-    </svg>
-  );
-}
-
 /** Two notebooks with washi tape — for an empty project list. */
 export function NotebookScene({ className = '' }: { className?: string }) {
   return (

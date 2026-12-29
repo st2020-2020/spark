@@ -1,4 +1,5 @@
 import type { Collection } from '../api/types';
+import { isAndroidWorkspace } from './androidWorkspace';
 import { derivePlainText } from './document';
 
 export type ShareCardTemplate = 'paper' | 'midnight' | 'gallery' | 'quote';
@@ -77,9 +78,9 @@ export async function decodeThumbnail(blob: Blob): Promise<HTMLImageElement> {
 }
 
 const CANVAS_WIDTH = 1080;
-const SERIF_FONT = '"Songti SC", "STSong", "Noto Serif CJK SC", "Source Han Serif SC", Georgia, serif';
+const SERIF_FONT = '"Plus Jakarta Sans", "Spark Journal", "Songti SC", "STSong", "Noto Serif CJK SC", "Source Han Serif SC", Georgia, serif';
 const SANS_FONT = '-apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Noto Sans CJK SC", sans-serif';
-const ROUND_FONT = 'ui-rounded, "SF Pro Rounded", "PingFang SC", sans-serif';
+const ROUND_FONT = '"Plus Jakarta Sans", "Spark Journal", ui-rounded, "SF Pro Rounded", "PingFang SC", sans-serif';
 
 const graphemeSegmenter =
   typeof Intl !== 'undefined' && typeof Intl.Segmenter === 'function'
@@ -292,11 +293,11 @@ function drawImageBlock(
   return rows * cellHeight + (rows - 1) * options.gap;
 }
 
-function drawSparkJarBadge(
+function drawSparkBrandBadge(
   ctx: CanvasRenderingContext2D,
   x: number,
   y: number,
-  jarColor: string,
+  markColor: string,
   sparkColor: string,
   wordColor: string,
 ) {
@@ -305,50 +306,51 @@ function drawSparkJarBadge(
   const s = 1.45;
   ctx.scale(s, s);
 
-  // Jar lid
-  ctx.fillStyle = jarColor;
+  // Minimalist perched bird silhouette holding a quill stroke + four-point spark.
+  ctx.fillStyle = markColor;
   ctx.beginPath();
-  ctx.roundRect(7.4, 2.4, 9.2, 3.3, 1.5);
-  ctx.fill();
-
-  // Jar outline
-  ctx.strokeStyle = jarColor;
-  ctx.lineWidth = 1.9;
-  ctx.lineJoin = 'round';
-  ctx.beginPath();
-  ctx.moveTo(8.6, 5.7);
-  ctx.lineTo(8.6, 7.2);
-  ctx.bezierCurveTo(6.5, 8.1, 5, 10, 5, 12.5);
-  ctx.lineTo(5, 16.9);
-  ctx.bezierCurveTo(5, 19.4, 7, 21.5, 9.6, 21.5);
-  ctx.lineTo(14.4, 21.5);
-  ctx.bezierCurveTo(17, 21.5, 19, 19.4, 19, 16.9);
-  ctx.lineTo(19, 12.5);
-  ctx.bezierCurveTo(19, 10, 17.5, 8.1, 15.4, 7.2);
-  ctx.lineTo(15.4, 5.7);
-  ctx.stroke();
-
-  // 4-point spark inside jar
-  ctx.fillStyle = sparkColor;
-  ctx.beginPath();
-  ctx.moveTo(12, 10.5);
-  ctx.quadraticCurveTo(12.8, 13.7, 16, 14.5);
-  ctx.quadraticCurveTo(12.8, 15.3, 12, 18.5);
-  ctx.quadraticCurveTo(11.2, 15.3, 8, 14.5);
-  ctx.quadraticCurveTo(11.2, 13.7, 12, 10.5);
+  ctx.moveTo(3, 18);
+  ctx.quadraticCurveTo(6.5, 11.5, 13.5, 9.8);
+  ctx.quadraticCurveTo(17.5, 8.8, 19.6, 11.4);
+  ctx.quadraticCurveTo(18.5, 15.6, 14.2, 18.2);
+  ctx.quadraticCurveTo(9.4, 20.6, 3, 18);
   ctx.closePath();
   ctx.fill();
 
+  // Wing fold highlight
+  ctx.strokeStyle = sparkColor;
+  ctx.lineWidth = 1.4;
+  ctx.lineCap = 'round';
   ctx.beginPath();
-  ctx.arc(15.3, 10.4, 0.9, 0, Math.PI * 2);
+  ctx.moveTo(7.4, 16.4);
+  ctx.quadraticCurveTo(11.4, 13.8, 14.8, 14.2);
+  ctx.stroke();
+
+  // Quill held in beak
+  ctx.strokeStyle = markColor;
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.moveTo(19.4, 11.3);
+  ctx.lineTo(23.2, 9.2);
+  ctx.stroke();
+
+  // Small spark star above the bird
+  ctx.fillStyle = sparkColor;
+  ctx.beginPath();
+  ctx.moveTo(16.8, 3.2);
+  ctx.quadraticCurveTo(17.3, 5.4, 19.5, 5.9);
+  ctx.quadraticCurveTo(17.3, 6.4, 16.8, 8.6);
+  ctx.quadraticCurveTo(16.3, 6.4, 14.1, 5.9);
+  ctx.quadraticCurveTo(16.3, 5.4, 16.8, 3.2);
+  ctx.closePath();
   ctx.fill();
 
   ctx.restore();
 
   ctx.save();
   ctx.fillStyle = wordColor;
-  ctx.font = `700 30px ${ROUND_FONT}`;
-  ctx.fillText('Spark', x + 44, y + 27);
+  ctx.font = `600 30px ${ROUND_FONT}`;
+  ctx.fillText(isAndroidWorkspace ? '灵光' : 'Spark', x + 44, y + 27);
   ctx.restore();
 }
 
@@ -491,7 +493,7 @@ export async function renderShareCard(
     }
 
     ctx.textAlign = 'left';
-    drawSparkJarBadge(ctx, CANVAS_WIDTH / 2 - 66, badgeY, '#B6E5D0', '#FFE4B8', '#E9F5EF');
+    drawSparkBrandBadge(ctx, CANVAS_WIDTH / 2 - 66, badgeY, '#B6E5D0', '#FFE4B8', '#E9F5EF');
 
     return new Promise((resolve, reject) =>
       canvas.toBlob(
@@ -613,7 +615,7 @@ export async function renderShareCard(
       ctx.fillText(fitEllipsis(ctx, content.projects, contentWidth), padX, metaY);
     }
 
-    drawSparkJarBadge(ctx, padX, canvas.height - 114, '#88D4B8', '#FFE4B8', '#E9F5EF');
+    drawSparkBrandBadge(ctx, padX, canvas.height - 114, '#88D4B8', '#FFE4B8', '#E9F5EF');
   } else if (template === 'gallery') {
     ctx.fillStyle = '#F1F2EE';
     ctx.fillRect(0, 0, CANVAS_WIDTH, canvas.height);
@@ -674,7 +676,7 @@ export async function renderShareCard(
       ctx.fillText(fitEllipsis(ctx, content.projects, contentWidth), padX, metaY);
     }
 
-    drawSparkJarBadge(ctx, padX, canvas.height - 118, '#2A8369', '#EC9A78', '#2C3E38');
+    drawSparkBrandBadge(ctx, padX, canvas.height - 118, '#2A8369', '#EC9A78', '#2C3E38');
 
     ctx.font = `500 24px ${SANS_FONT}`;
     ctx.fillStyle = '#6B7C75';
@@ -751,7 +753,7 @@ export async function renderShareCard(
       ctx.fillText(fitEllipsis(ctx, content.projects, contentWidth), padX, metaY);
     }
 
-    drawSparkJarBadge(ctx, padX, canvas.height - 120, '#2A8369', '#EC9A78', '#2B251E');
+    drawSparkBrandBadge(ctx, padX, canvas.height - 120, '#2A8369', '#EC9A78', '#2B251E');
   }
 
   return new Promise((resolve, reject) =>
