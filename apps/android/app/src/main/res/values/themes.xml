@@ -33,6 +33,30 @@
         <item name="android:textColorSecondary">#b8f5efe6</item>
         <item name="android:listDivider">@drawable/spark_dialog_divider_dark</item>
     </style>
+    <style name="Theme.Spark.AlertDialog.Sea.Light" parent="Theme.Spark.AlertDialog.Light">
+        <item name="android:colorAccent">#2a6292</item>
+        <item name="android:colorControlActivated">#2a6292</item>
+    </style>
+    <style name="Theme.Spark.AlertDialog.Sea.Dark" parent="Theme.Spark.AlertDialog.Dark">
+        <item name="android:colorAccent">#8cc0ec</item>
+        <item name="android:colorControlActivated">#8cc0ec</item>
+    </style>
+    <style name="Theme.Spark.AlertDialog.Matcha.Light" parent="Theme.Spark.AlertDialog.Light">
+        <item name="android:colorAccent">#476b39</item>
+        <item name="android:colorControlActivated">#476b39</item>
+    </style>
+    <style name="Theme.Spark.AlertDialog.Matcha.Dark" parent="Theme.Spark.AlertDialog.Dark">
+        <item name="android:colorAccent">#a6cc8f</item>
+        <item name="android:colorControlActivated">#a6cc8f</item>
+    </style>
+    <style name="Theme.Spark.AlertDialog.Sakura.Light" parent="Theme.Spark.AlertDialog.Light">
+        <item name="android:colorAccent">#964457</item>
+        <item name="android:colorControlActivated">#964457</item>
+    </style>
+    <style name="Theme.Spark.AlertDialog.Sakura.Dark" parent="Theme.Spark.AlertDialog.Dark">
+        <item name="android:colorAccent">#f0a3b4</item>
+        <item name="android:colorControlActivated">#f0a3b4</item>
+    </style>
     <style name="Theme.Spark.AlertDialog" parent="Theme.Spark.AlertDialog.Light" />
     <style name="ThemeOverlay.Spark.Dialog.Light" parent="">
         <item name="android:alertDialogTheme">@style/Theme.Spark.AlertDialog.Light</item>
@@ -41,6 +65,30 @@
     <style name="ThemeOverlay.Spark.Dialog.Dark" parent="">
         <item name="android:alertDialogTheme">@style/Theme.Spark.AlertDialog.Dark</item>
         <item name="android:dialogTheme">@style/Theme.Spark.AlertDialog.Dark</item>
+    </style>
+    <style name="ThemeOverlay.Spark.Dialog.Sea.Light" parent="">
+        <item name="android:alertDialogTheme">@style/Theme.Spark.AlertDialog.Sea.Light</item>
+        <item name="android:dialogTheme">@style/Theme.Spark.AlertDialog.Sea.Light</item>
+    </style>
+    <style name="ThemeOverlay.Spark.Dialog.Sea.Dark" parent="">
+        <item name="android:alertDialogTheme">@style/Theme.Spark.AlertDialog.Sea.Dark</item>
+        <item name="android:dialogTheme">@style/Theme.Spark.AlertDialog.Sea.Dark</item>
+    </style>
+    <style name="ThemeOverlay.Spark.Dialog.Matcha.Light" parent="">
+        <item name="android:alertDialogTheme">@style/Theme.Spark.AlertDialog.Matcha.Light</item>
+        <item name="android:dialogTheme">@style/Theme.Spark.AlertDialog.Matcha.Light</item>
+    </style>
+    <style name="ThemeOverlay.Spark.Dialog.Matcha.Dark" parent="">
+        <item name="android:alertDialogTheme">@style/Theme.Spark.AlertDialog.Matcha.Dark</item>
+        <item name="android:dialogTheme">@style/Theme.Spark.AlertDialog.Matcha.Dark</item>
+    </style>
+    <style name="ThemeOverlay.Spark.Dialog.Sakura.Light" parent="">
+        <item name="android:alertDialogTheme">@style/Theme.Spark.AlertDialog.Sakura.Light</item>
+        <item name="android:dialogTheme">@style/Theme.Spark.AlertDialog.Sakura.Light</item>
+    </style>
+    <style name="ThemeOverlay.Spark.Dialog.Sakura.Dark" parent="">
+        <item name="android:alertDialogTheme">@style/Theme.Spark.AlertDialog.Sakura.Dark</item>
+        <item name="android:dialogTheme">@style/Theme.Spark.AlertDialog.Sakura.Dark</item>
     </style>
     <style name="Theme.Spark" parent="Theme.Spark.Common" />
     <style name="Theme.Spark.Common" parent="Theme.Spark.Base">

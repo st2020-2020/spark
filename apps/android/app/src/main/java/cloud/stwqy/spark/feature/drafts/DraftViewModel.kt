@@ -84,6 +84,7 @@ internal data class DraftUiState(
     val imageProgress: Map<String, AssetProgress> = emptyMap(),
     val activeImageImports: Set<String> = emptySet(),
     val rows: List<DraftSummary> = emptyList(),
+    val rowCovers: Map<String, File> = emptyMap(),
     val page: Int = 0,
     val hasNextPage: Boolean = false,
     val projects: List<CatalogChoice> = emptyList(),
@@ -834,8 +835,16 @@ internal abstract class DraftViewModel(
         var result = drafts.list(active, page * PAGE_SIZE, PAGE_SIZE + 1)
         val availablePage = if (result.isEmpty() && page > 0) 0 else page
         if (availablePage != page) result = drafts.list(active, limit = PAGE_SIZE + 1)
+        val pageRows = result.take(PAGE_SIZE)
+        val covers = withContext(Dispatchers.IO) {
+            pageRows.mapNotNull { row ->
+                media.coverFile(row.id, row.coverPath)?.let { row.id to it }
+            }.toMap()
+        }
         requireCurrent(active)
-        mutableState.update { it.copy(rows = result.take(PAGE_SIZE), page = availablePage, hasNextPage = result.size > PAGE_SIZE) }
+        mutableState.update {
+            it.copy(rows = pageRows, rowCovers = covers, page = availablePage, hasNextPage = result.size > PAGE_SIZE)
+        }
     }
 
     private suspend fun updateChoices(active: SessionSnapshot) {

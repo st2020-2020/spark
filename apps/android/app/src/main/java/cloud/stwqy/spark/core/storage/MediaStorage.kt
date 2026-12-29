@@ -200,6 +200,17 @@ internal class MediaStorage(
         return checkedFile(asset.localPath)
     }
 
+    fun coverFile(draftId: String, localPath: String?): File? {
+        if (localPath.isNullOrBlank() || !isUuid(draftId)) return null
+        val parts = localPath.split('/')
+        if (parts.size != 2 || parts[0] != draftId || !isUuid(parts[1])) return null
+        return try {
+            checkedFile(localPath).takeIf { it.isFile }
+        } catch (_: IOException) {
+            null
+        }
+    }
+
     /** Sweep only the two-level private media directory. The reference query and scan share the import lock. */
     suspend fun sweep(draftId: String? = null, references: suspend () -> Set<String>) = changes.withLock {
         if (draftId != null && !isUuid(draftId)) return@withLock

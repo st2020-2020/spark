@@ -19,7 +19,10 @@ internal interface DraftDao {
     @Query("""
         SELECT id, revision, substr(body, 1, 160) AS preview, status, manual_title AS title,
             project_ids_json AS projectIdsJson, tag_ids_json AS tagIdsJson, last_error AS lastError,
-            (SELECT COUNT(*) FROM draft_asset WHERE draft_id = draft.id) AS imageCount
+            (SELECT COUNT(*) FROM draft_asset WHERE draft_id = draft.id) AS imageCount,
+            (SELECT local_path FROM draft_asset
+             WHERE draft_id = draft.id AND upload_state NOT IN ('IMPORTING', 'IMPORT_FAILED') AND local_path <> ''
+             ORDER BY sort_order, id LIMIT 1) AS coverPath
         FROM draft
         WHERE scope IN (:scopes) ORDER BY modified DESC, id LIMIT :limit OFFSET :offset
     """)

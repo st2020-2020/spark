@@ -96,6 +96,7 @@ internal data class DraftPreview(
     val tagIdsJson: String,
     val lastError: String?,
     val imageCount: Int,
+    val coverPath: String? = null,
 )
 
 data class DraftSummary(
@@ -108,4 +109,5 @@ data class DraftSummary(
     val tagIds: List<String>,
     val lastError: String?,
     val imageCount: Int,
+    val coverPath: String? = null,
 )

@@ -1,13 +1,16 @@
 package cloud.stwqy.spark.feature.capture
 
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.addCallback
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.core.view.WindowCompat
 import cloud.stwqy.spark.core.designsystem.SparkTheme
 import cloud.stwqy.spark.core.security.InvalidShare
 import cloud.stwqy.spark.core.security.SharedInputParser
@@ -48,6 +51,13 @@ class ShareCaptureActivity : DraftActivity() {
         setContent {
             val ui by model.state.collectAsState()
             val dark = ui.identity.isDark(isSystemInDarkTheme())
+            SideEffect {
+                WindowCompat.getInsetsController(window, window.decorView).apply {
+                    isAppearanceLightStatusBars = !dark
+                    if (Build.VERSION.SDK_INT >= 26) isAppearanceLightNavigationBars = !dark
+                }
+                if (Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = false
+            }
             SparkTheme(ui.identity.palette, dark) {
                 ShareCaptureSheet(
                     ui = ui,
