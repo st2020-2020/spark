@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
 import { ActionMenu } from '../components/ActionMenu';
@@ -29,4 +29,23 @@ it('opens upwards only when the window ends too soon below the button', async ()
     await user.click(button);
   }
   vi.unstubAllGlobals();
+});
+
+it('keeps keyboard navigation with the menu when a pointer click leaves focus on the card', async () => {
+  const user = userEvent.setup();
+  render(
+    <article tabIndex={0}>
+      <ActionMenu label="更多操作" menuLabel="操作菜单" trigger="…" triggerClassName="">
+        {() => <button type="button" role="menuitem">标为已读</button>}
+      </ActionMenu>
+    </article>,
+  );
+  const trigger = screen.getByRole('button', { name: '更多操作' });
+  // WebKit focuses the enclosing article when the pointer opens the menu.
+  screen.getByRole('article').focus();
+  fireEvent.click(trigger);
+  await user.keyboard('{ArrowDown}');
+  expect(screen.getByRole('menuitem')).toHaveFocus();
+  await user.keyboard('{Escape}');
+  expect(trigger).toHaveFocus();
 });

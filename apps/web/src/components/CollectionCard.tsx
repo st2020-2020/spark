@@ -96,6 +96,7 @@ export function CollectionCard({
   flipKey,
   selection,
   currentProjectId,
+  gallery = false,
   layout: givenLayout,
 }: {
   collection: CollectionSummary;
@@ -110,6 +111,8 @@ export function CollectionCard({
   selection?: { selected: boolean; onToggle: () => void; disabled?: boolean };
   /** The project whose page lists this card; its chip is left out of the footer. */
   currentProjectId?: string;
+  /** A standalone print, without a timeline margin or shared run of short notes. */
+  gallery?: boolean;
   /** How the list set this note; a card on its own works it out from its text. */
   layout?: NoteLayout;
 }) {
@@ -462,6 +465,13 @@ export function CollectionCard({
   };
 
   // The same pieces in two arrangements: the journal on the Web, slips in the APK workspace.
+  const timestamp = (
+    <time dateTime={collection.created_at} title={formatDateTime(collection.created_at)}>
+      {timeStyle === 'clock'
+        ? formatClock(collection.created_at)
+        : formatRelativeTime(collection.created_at, isAndroidWorkspace ? 'full' : 'compact')}
+    </time>
+  );
   const timeRow = (
     <>
       {selection && (
@@ -474,18 +484,16 @@ export function CollectionCard({
           onChange={selection.onToggle}
         />
       )}
-      <CollectionLink
-        id={collection.id}
-        state={detailState}
-        className="sp-note-time-link"
-        aria-label={`查看详情：${collection.display_title}`}
-      >
-        <time dateTime={collection.created_at} title={formatDateTime(collection.created_at)}>
-          {timeStyle === 'clock'
-            ? formatClock(collection.created_at)
-            : formatRelativeTime(collection.created_at, isAndroidWorkspace ? 'full' : 'compact')}
-        </time>
-      </CollectionLink>
+      {gallery && selection ? timestamp : (
+        <CollectionLink
+          id={collection.id}
+          state={detailState}
+          className="sp-note-time-link"
+          aria-label={`查看详情：${collection.display_title}`}
+        >
+          {timestamp}
+        </CollectionLink>
+      )}
     </>
   );
   const unreadMark = (isUnread || justRead) && (
@@ -657,6 +665,7 @@ export function CollectionCard({
       {visibleTags.map((t) => (
         <Link
           key={t.tag_id}
+          title={t.path}
           className="sp-tag sp-tag--quiet"
           to={`/collections?tag_id=${t.tag_id}`}
           state={{ tagName: t.path }}
@@ -741,67 +750,92 @@ export function CollectionCard({
       heading === collection.link_preview?.source_title?.trim().replace(/^www\./, '')
     ));
     const toneProject = effectiveProjects[0]?.project_id;
-    const hasInfo = visibleTags.length > 0 || Boolean(followUpCountText) || showOrgStatus ||
-      collection.organization_status === 'partial' || (hasImage && !hasRenderedThumbnails);
-    const plain = Boolean(searchQuery) || (kind === 'passage' && (showHeading || !layout.lead));
+    // Gallery tiles and the narrow list beside a reader have no project margin.
+    const inlineProjects = gallery || Boolean(readingPane?.openId);
+    const hasInfo = (inlineProjects && visibleProjects.length > 0) || visibleTags.length > 0 || Boolean(followUpCountText) || showOrgStatus ||
+      collection.organization_status === 'partial' || (hasImage && !hasRenderedThumbnails) || (hasUrl && !hasRenderedUrlBar);
+    const plain = Boolean(searchQuery) || (gallery && showHeading) ||
+      (kind === 'passage' && (showHeading || !layout.lead));
+    const body = (showHeading || text || snippetList || hasRenderedUrlBar) && (
+      <div className="qy-note-content">
+        {(showHeading || text) && (
+          <div className="qy-note-words">
+            <div className="qy-note-text">
+              {showHeading && (
+                <h3 className={`sp-note-title ${!gallery && text && kind !== 'passage' ? 'qy-note-label' : ''}`}>
+                  <CollectionLink id={collection.id} state={detailState}>
+                    {gallery
+                      ? <PhraseText text={collection.display_title} />
+                      : <HighlightText text={collection.display_title} query={searchQuery} />}
+                  </CollectionLink>
+                </h3>
+              )}
+              {text && plain && (
+                <p className="sp-note-body sp-note-body--clamped">
+                  <HighlightText text={text} query={searchQuery} />
+                </p>
+              )}
+              {text && !plain && <p className="qy-lead"><PhraseText text={layout.lead} /></p>}
+              {text && !plain && layout.rest && (
+                <p className="sp-note-body sp-note-body--clamped">{layout.rest}</p>
+              )}
+            </div>
+            {layout.paper && !searchQuery && toneProject && <Sprig projectId={toneProject} />}
+          </div>
+        )}
+        {snippetList}
+        {collection.original_url && (
+          <LinkStrip url={collection.original_url} preview={collection.link_preview} summary={!text} />
+        )}
+      </div>
+    );
+    const time = <div className="qy-note-time">{timeRow}{unreadMark}</div>;
+    const actions = !selection && (
+      <div className="qy-note-actions">
+        {followUpButton}
+        {moreMenu}
+      </div>
+    );
+    const info = hasInfo && (
+      <div className="qy-note-info">
+        {inlineProjects && projectChips}
+        {tagLinks}
+        {followUpCount}
+        {statusMarks}
+      </div>
+    );
     return (
       <article
         {...cardProps}
         className={`sp-note qy-note ${stateClass}`}
         data-layout={kind}
         data-paper={searchQuery ? undefined : layout.paper}
-        data-run={selection || searchQuery ? undefined : layout.run}
+        data-run={inlineProjects || selection || searchQuery ? undefined : layout.run}
         data-time={timeStyle}
       >
-        <div className="qy-note-time">{timeRow}{unreadMark}</div>
-        {visibleProjects.length > 0 && <div className="qy-note-projects">{projectChips}</div>}
-        <span
-          className={`qy-note-dot ${isUnread ? 'is-unread' : ''} ${toneProject ? projectToneClass(toneProject) : ''}`}
-          title={isUnread ? '未读' : undefined}
-          aria-hidden="true"
-        />
-        <div className="qy-note-content">
-          {(showHeading || text) && (
-            <div className="qy-note-words">
-              <div className="qy-note-text">
-                {showHeading && (
-                  <h3 className={`sp-note-title ${text && kind !== 'passage' ? 'qy-note-label' : ''}`}>
-                    <CollectionLink id={collection.id} state={detailState}>
-                      <HighlightText text={collection.display_title} query={searchQuery} />
-                    </CollectionLink>
-                  </h3>
-                )}
-                {text && plain && (
-                  <p className="sp-note-body sp-note-body--clamped">
-                    <HighlightText text={text} query={searchQuery} />
-                  </p>
-                )}
-                {text && !plain && <p className="qy-lead"><PhraseText text={layout.lead} /></p>}
-                {text && !plain && layout.rest && (
-                  <p className="sp-note-body sp-note-body--clamped">{layout.rest}</p>
-                )}
-              </div>
-              {layout.paper && !searchQuery && toneProject && <Sprig projectId={toneProject} />}
+        {gallery ? (
+          <>
+            <div className="qy-tile-body" inert={Boolean(selection)}>
+              {coverPictures}
+              {body}
+              {info}
             </div>
-          )}
-          {snippetList}
-          {collection.original_url && (
-            <LinkStrip url={collection.original_url} preview={collection.link_preview} summary={!text} />
-          )}
-        </div>
-        {coverPictures}
-        {hasInfo && (
-          <div className="qy-note-info">
-            {tagLinks}
-            {followUpCount}
-            {statusMarks}
-          </div>
-        )}
-        {!selection && (
-          <div className="qy-note-actions">
-            {followUpButton}
-            {moreMenu}
-          </div>
+            <footer className="qy-tile-footer">{time}{actions}</footer>
+          </>
+        ) : (
+          <>
+            {time}
+            {!inlineProjects && visibleProjects.length > 0 && <div className="qy-note-projects">{projectChips}</div>}
+            <span
+              className={`qy-note-dot ${isUnread ? 'is-unread' : ''} ${toneProject ? projectToneClass(toneProject) : ''}`}
+              title={isUnread ? '未读' : undefined}
+              aria-hidden="true"
+            />
+            {body}
+            {coverPictures}
+            {info}
+            {actions}
+          </>
         )}
       </article>
     );
