@@ -483,7 +483,8 @@ describe('v0.9.0 sidebar, card footer, share card & project status simplificatio
     const errTablist = await screen.findByRole('tablist', { name: '项目状态筛选' });
     const archivedTab = within(errTablist).getByRole('tab', { name: '已归档' });
     await ui.click(archivedTab);
-    expect(await screen.findByRole('alert')).toBeInTheDocument();
+    // TanStack retries once after 1s. Wait for the actual retry outcome.
+    expect(await screen.findByRole('alert', {}, { timeout: 2500 })).toBeInTheDocument();
     failArchived = false;
     await ui.click(screen.getByRole('button', { name: '重试' }));
     // Once both archive queries succeed with 0 items, tabs hide safely and active list displays
