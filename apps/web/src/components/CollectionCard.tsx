@@ -1,6 +1,6 @@
 import { confirmLeavingImageDraft } from '../lib/drafts';
 import { isAndroidWorkspace } from '../lib/androidWorkspace';
-import { isTextJustTheLink, isValidHttpUrl } from '../lib/document';
+import { isTextJustTheLink, isValidHttpUrl, trimUrlPunctuation } from '../lib/document';
 import { followUpCountLabel, toFollowUpSourceFromSummary } from '../lib/followUp';
 import { CollectionLink, useRecordOpened } from './CollectionLink';
 import { useReadingPane } from '../lib/readingPane';
@@ -97,15 +97,18 @@ function briefLabel(note: CollectionSummary) {
   const url = note.original_url;
   if (!url || !isValidHttpUrl(url)) return { title: heading || ownText(note) || '无标题' };
   const shortUrl = formatShortUrl(url);
-  const text = ownText(note);
-  const remark = text && url.startsWith(text) ? '' : text;
-  const domain = extractDomain(url);
-  const isFallback = !heading || heading === domain || isTextJustTheLink(heading, url) ||
-    (heading.startsWith('http') && url.startsWith(heading));
-  const title = isFallback
-    ? remark.split('\n', 1)[0] || note.link_preview?.source_title?.trim() || shortUrl
-    : heading;
-  return { title, remark, shortUrl };
+  const withoutSource = (value: string) => value.replace(/https?:\/\/[^\s<>]+/giu, (raw: string, index: number) => {
+    const address = trimUrlPunctuation(raw);
+    const atEnd = index + raw.length === value.length;
+    if (!isTextJustTheLink(address, url) && raw !== url && !(atEnd && url.startsWith(raw))) return raw;
+    if (index === 0 || (atEnd && /\s/u.test(value[index - 1]))) return '';
+    return shortUrl + raw.slice(address.length);
+  }).trim();
+  const remark = withoutSource(note.excerpt ?? '');
+  const sourceTitle = withoutSource(note.link_preview?.source_title ?? '');
+  const distinct = heading === extractDomain(url) ? '' : withoutSource(heading);
+  const title = distinct || remark.split('\n', 1)[0] || sourceTitle || shortUrl;
+  return { title, remark, shortUrl, sourceTitle };
 }
 
 export function CollectionCard({
@@ -493,7 +496,7 @@ export function CollectionCard({
   const selectionDescription = selectingNote && [
     brief?.shortUrl ? brief.remark : collection.excerpt,
     brief?.shortUrl || (collection.original_url !== collection.excerpt && collection.original_url),
-    collection.link_preview?.source_title,
+    brief?.shortUrl ? brief.sourceTitle : collection.link_preview?.source_title,
     ...visibleProjects.map((project) => project.name),
     ...visibleTags.map((tag) => tag.path),
   ].filter(Boolean).join('，');

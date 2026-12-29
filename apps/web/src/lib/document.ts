@@ -348,6 +348,10 @@ export function createDocumentFromPlainText(text: string): SparkDocument {
 const URL_IN_TEXT_RE = /https?:\/\/[^\s<>]+/g;
 const TRAILING_PROSE = /[.,;!?，。；！？）)\]}》"']+$/u;
 
+export function trimUrlPunctuation(raw: string): string {
+  return raw.replace(TRAILING_PROSE, '');
+}
+
 export function extractFirstHttpUrl(doc: SparkDocument): string | undefined {
   let found: string | undefined;
 
@@ -363,7 +367,7 @@ export function extractFirstHttpUrl(doc: SparkDocument): string | undefined {
               return;
             }
             for (const [raw] of inline.text.matchAll(URL_IN_TEXT_RE)) {
-              const url = raw.replace(TRAILING_PROSE, '');
+              const url = trimUrlPunctuation(raw);
               if (isValidHttpUrl(url)) {
                 found = url;
                 return;
