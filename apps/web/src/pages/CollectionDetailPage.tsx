@@ -7,6 +7,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ArrowLeft,
   Ban,
+  BookOpen,
   Check,
   History,
   ImageDown,
@@ -50,6 +51,7 @@ import { UploadQueueTray } from '../components/UploadQueueTray';
 import { MentionPicker } from '../components/MentionPicker';
 import { CollectionTags } from '../components/Tags';
 import { CollectionThreadTimeline } from '../components/CollectionThreadTimeline';
+import { FocusReader } from '../components/FocusReader';
 import { ImageNotes } from '../components/ImageNotes';
 import { SavedUrlHint } from '../components/SavedUrlHint';
 import { ShareCard } from '../components/ShareCard';
@@ -217,6 +219,8 @@ export function CollectionDetailView({
 
   const [creatingTag, setCreatingTag] = useState(false);
   const [sharing, setSharing] = useState(false);
+  const [reading, setReading] = useState(false);
+  const readerTrigger = useRef<HTMLButtonElement>(null);
   const [isEditing, setIsEditing] = useState(false);
   const [editDraft, setEditDraft] = useState<EditDraft | null>(null);
   const verifyImageWrite = useRef(false);
@@ -1635,6 +1639,8 @@ export function CollectionDetailView({
   const plainText = shownDocument === collection.document ? documentText ?? '' : derivePlainText(shownDocument).trim();
   // Up to a short paragraph gets the whole page: large type, and the meadow closing it off below.
   const plainLength = Array.from(plainText).length;
+  const linkOnly = collection.original_url && documentText !== null && isTextJustTheLink(documentText, collection.original_url);
+  const canRead = !isAndroidWorkspace && !isEditing && !isInTrash && documentText !== null;
   const shortKind = isEditing || !plainLength || collection.attachments.length > 0 ? undefined
     : plainLength <= SENTENCE_MAX ? 'sentence' : plainLength <= 180 ? 'passage' : undefined;
 
@@ -1645,7 +1651,13 @@ export function CollectionDetailView({
 
         {!isInTrash && (
           <div className="sp-detail-actions">
-            {/* Most-used first; the destructive action sits apart at the far end. */}
+            {canRead && (
+              <button type="button" ref={readerTrigger} className="sp-btn--quiet" title="专注阅读"
+                aria-haspopup="dialog" onClick={() => setReading(true)}>
+                <BookOpen size={16} aria-hidden="true" />
+                <span className="sp-collapse-label">专注阅读</span>
+              </button>
+            )}
             {!isEditing && (
               <button
                 type="button"
@@ -1728,6 +1740,10 @@ export function CollectionDetailView({
         )}
       </div>
 
+      {canRead && reading && (
+        <FocusReader key={collection.id} note={collection} body={linkOnly || !plainLength ? null : shownDocument}
+          trigger={readerTrigger} onClose={() => setReading(false)} />
+      )}
       {sharing && !isInTrash && documentText !== null && <ShareCard key={collection.id} collection={collection} onClose={() => setSharing(false)} />}
       {isInTrash && (
         <div className="sp-stack sp-trash-notice">
@@ -1799,10 +1815,7 @@ export function CollectionDetailView({
             )}
 
             {/* A body that is only the saved link is already shown by the link card below. */}
-            {!(
-              collection.original_url &&
-              documentText !== null && isTextJustTheLink(documentText, collection.original_url)
-            ) && <SafeDocumentView document={shownDocument} />}
+            {!linkOnly && <SafeDocumentView document={shownDocument} />}
             <ImageNotes collection={collection} />
 
 

@@ -33,6 +33,8 @@ export interface ReadingPaneControls {
   openId: string | null;
   open: (id: string, options?: ReadingPaneOpenOptions) => boolean;
   close: () => void;
+  /** Defer the narrow-screen navigation while a reader is covering the pane. */
+  holdReader: (id: string | null) => void;
 }
 
 export const ReadingPaneContext = createContext<ReadingPaneControls | null>(null);
