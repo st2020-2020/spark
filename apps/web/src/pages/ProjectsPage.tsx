@@ -6,7 +6,8 @@ import { ChevronRight, Folder, Plus, X } from 'lucide-react';
 import { ApiError, getFriendlyErrorMessage } from '../api/errors';
 import { Modal } from '../components/Modal';
 import { PageHeader } from '../components/PageHeader';
-import { EmptyState, ErrorBanner, LoadingState } from '../components/StateBlocks';
+import { EmptyState, ErrorBanner, HighlightText, LoadingState } from '../components/StateBlocks';
+import { ProjectFinder, useProjectFinder } from '../components/ProjectFinder';
 import { Sprig } from '../components/JournalArt';
 import { useApi } from '../context/ApiContext';
 import { useToast } from '../context/ToastContext';
@@ -134,9 +135,14 @@ export function ProjectsPage() {
     pausedProjectsQuery.isSuccess &&
     completedProjectsQuery.isSuccess &&
     archivedItems.length === 0;
-  const showFilterTabs = !archivedConfirmedEmpty;
+  const finder = useProjectFinder(activeItems, archivedItems, {
+    active: activeProjectsQuery,
+    paused: pausedProjectsQuery,
+    completed: completedProjectsQuery,
+  }, activeSortRejected);
+  const showFilterTabs = !finder.finding && !archivedConfirmedEmpty;
   const effectiveTab: ProjectViewTab = archivedConfirmedEmpty ? 'active' : viewTab;
-  const items = effectiveTab === 'active' ? activeItems : archivedItems;
+  const items = finder.results?.items ?? (effectiveTab === 'active' ? activeItems : archivedItems);
   const statusTabsRef = useRef<HTMLDivElement | null>(null);
   useSegmentIndicator(statusTabsRef, `${effectiveTab}:${showFilterTabs}`);
   const isLoading =
@@ -182,6 +188,7 @@ export function ProjectsPage() {
       setFormError(null);
       setCreateIdempotencyKey(generateIdempotencyKey());
       setViewTab('active');
+      finder.reset();
       pushToast({ message: `项目「${created.name}」已创建` });
       void queryClient.invalidateQueries({ queryKey: ['projects'] });
     },
@@ -225,6 +232,8 @@ export function ProjectsPage() {
         }
       />
 
+      {!isAndroidWorkspace && <ProjectFinder finder={finder} />}
+
       {showFilterTabs && (
         <div className="sp-filter-tabs" role="tablist" aria-label="项目状态筛选" ref={statusTabsRef}>
           {([
@@ -245,8 +254,8 @@ export function ProjectsPage() {
         </div>
       )}
 
-      {isLoading && <LoadingState message="正在加载项目…" />}
-      {isError && (
+      {!finder.finding && isLoading && <LoadingState message="正在加载项目…" />}
+      {!finder.finding && isError && (
         <ErrorBanner
           error={activeError}
           onRetry={() => {
@@ -259,7 +268,7 @@ export function ProjectsPage() {
           }}
         />
       )}
-      {!isLoading && !isError && items.length === 0 && (
+      {!finder.finding && !isLoading && !isError && items.length === 0 && (
         <EmptyState
           art="notebook"
           title={
@@ -306,9 +315,16 @@ export function ProjectsPage() {
                   {isAndroidWorkspace ? <Folder size={18} strokeWidth={2} /> : <Sprig projectId={proj.id} />}
                 </span>
                 <div className="sp-project-row-body">
-                  <h2 className="sp-project-row-title sp-break-anywhere">{proj.name}</h2>
-                  {proj.description && (
-                    <p className="sp-project-row-desc sp-break-anywhere">{proj.description}</p>
+                  <h2 className="sp-project-row-title sp-break-anywhere" title={proj.name}
+                    aria-label={finder.filters.text ? proj.name : undefined}>
+                    {finder.filters.text ? <HighlightText text={proj.name} query={finder.filters.text} /> : proj.name}
+                  </h2>
+                  {(proj.description || finder.results?.hints.has(proj.id)) && (
+                    <p className="sp-project-row-desc sp-break-anywhere">
+                      {finder.filters.text
+                        ? <HighlightText text={finder.results?.hints.get(proj.id) ?? proj.description} query={finder.filters.text} />
+                        : proj.description}
+                    </p>
                   )}
                   <div className="sp-project-meta">
                     <span
@@ -321,7 +337,7 @@ export function ProjectsPage() {
                     {typeof proj.collection_count === 'number' && proj.collection_count > 0 && (
                       <span>{proj.collection_count} 条收藏</span>
                     )}
-                    {effectiveTab === 'active' && proj.last_activity_at && (
+                    {proj.state === 'active' && proj.last_activity_at && (
                       isAndroidWorkspace ? (
                         <time dateTime={proj.last_activity_at} title={formatDateTime(proj.last_activity_at)}>
                           {formatRelativeTime(proj.last_activity_at, 'compact')}加入
@@ -340,7 +356,7 @@ export function ProjectsPage() {
         </ul>
       )}
 
-      {hasNextPage && (
+      {!finder.finding && hasNextPage && (
         <div className="sp-load-more">
           <button
             type="button"
