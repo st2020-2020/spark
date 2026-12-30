@@ -1,7 +1,7 @@
 {
   "name": "@spark/web",
   "private": true,
-  "version": "0.23.0",
+  "version": "0.24.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -40,6 +40,7 @@
     "@types/react": "^19.0.10",
     "@types/react-dom": "^19.0.4",
     "@vitejs/plugin-react": "^4.3.4",
+    "fake-indexeddb": "6.2.9",
     "jsdom": "^26.0.0",
     "openapi-typescript": "^7.6.1",
     "typescript": "^5.7.3",

@@ -1,6 +1,6 @@
 import { MoreProjectChoices, useProjectChoices } from '../components/ProjectChoices';
 import { contentTypeLabels } from '../lib/format';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { startTransition, useEffect, useMemo, useRef, useState } from 'react';
 import { useFlipList, useSegmentIndicator } from '../lib/motion';
 import { layoutList } from '../lib/noteLayout';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
@@ -21,6 +21,16 @@ import { EmptyState, ErrorBanner, LoadMore, LoadingState } from '../components/S
 import { useApi } from '../context/ApiContext';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+
+function listKey(params: URLSearchParams, userId: string | undefined, createdFrom?: string, order?: string) {
+  const q = params.get('q')?.trim() ?? '';
+  const { tag_id, project_id, type, read } = collectionFilters(params);
+  const sort = order ?? (params.get('sort') === 'recent' ? 'recent' : 'relevance');
+  return ['collections', 'all', {
+    q, tagId: tag_id ?? '', projectId: project_id ?? '', typeFilter: type ?? '', readFilter: read?.toString() ?? '',
+    createdFrom, sort: q ? sort : undefined, userId,
+  }];
+}
 
 export function CollectionsPage() {
   const api = useApi();
@@ -48,7 +58,9 @@ export function CollectionsPage() {
   const shouldAutoFocusSearch = searchParams.get('focus') === 'search';
 
   const [inputQ, setInputQ] = useState(urlQ);
-  const [debouncedQ, setDebouncedQ] = useState(urlQ.trim());
+  // Read all request fields from the same navigation. Updating the query text
+  // separately could first send the new keyword with the old project's filters.
+  const debouncedQ = urlQ.trim();
   const [filtersOpen, setFiltersOpen] = useState(
     Boolean(projectId || typeFilter || readFilter || withinFilter),
   );
@@ -56,13 +68,11 @@ export function CollectionsPage() {
 
   useEffect(() => {
     setInputQ(urlQ);
-    setDebouncedQ(urlQ.trim());
   }, [urlQ]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
       const nextTrimmed = inputQ.trim();
-      setDebouncedQ(nextTrimmed);
       const currentUrlQ = (searchParams.get('q') ?? '').trim();
       if (nextTrimmed !== currentUrlQ) {
         const nextParams = new URLSearchParams(searchParams);
@@ -78,9 +88,7 @@ export function CollectionsPage() {
   const sortButtons = useRef<HTMLDivElement>(null);
   useSegmentIndicator(sortButtons, debouncedQ ? sort : undefined);
 
-  const queryKey = (order: string) => ['collections', 'all', {
-    q: debouncedQ, tagId, projectId, typeFilter, readFilter, createdFrom, sort: debouncedQ ? order : undefined, userId: user?.id,
-  }];
+  const queryKey = (order: string) => listKey(searchParams, user?.id, createdFrom, order);
   const listOrSearchQuery = useInfiniteQuery({
     queryKey: queryKey(sort),
     queryFn: async ({ pageParam, signal }) => {
@@ -129,12 +137,17 @@ export function CollectionsPage() {
   };
 
   function applySaved(next: URLSearchParams) {
-    const q = next.get('q') ?? '';
-    setInputQ(q);
-    setDebouncedQ(q);
-    setWindowRevision((v) => v + 1);
-    setSearchParams(next, { replace: true, state: null });
-    setFiltersOpen(false);
+    // A new relative window has its own query. A saved absolute scope may
+    // have an old cursor in the cache, just like a manual sort change.
+    if (!next.has('within')) {
+      client.removeQueries({ queryKey: listKey(next, user?.id), exact: true, type: 'inactive' });
+    }
+    startTransition(() => {
+      setInputQ(next.get('q') ?? '');
+      setWindowRevision((v) => v + 1);
+      setSearchParams(next, { replace: true, state: null });
+      setFiltersOpen(false);
+    });
   }
 
   // Capture visible input even if the address bar is still waiting for debounce.
@@ -143,7 +156,6 @@ export function CollectionsPage() {
 
   const clearAllFilters = () => {
     setInputQ('');
-    setDebouncedQ('');
     setSearchParams(new URLSearchParams(), { replace: true });
   };
 
@@ -166,13 +178,11 @@ export function CollectionsPage() {
         searchValue={inputQ}
         onSearchChange={setInputQ}
         onSearchSubmit={(trimmed) => {
-          setDebouncedQ(trimmed);
           setFilterParam('q', trimmed);
           recent.remember(trimmed);
         }}
         onSearchClear={() => {
           setInputQ('');
-          setDebouncedQ('');
           setFilterParam('q', '');
         }}
         searchPlaceholder="搜索文字或网址…"
@@ -282,7 +292,6 @@ export function CollectionsPage() {
               className="sp-tag sp-tag--quiet"
               onClick={() => {
                 setInputQ(q);
-                setDebouncedQ(q);
                 setFilterParam('q', q);
               }}
             >

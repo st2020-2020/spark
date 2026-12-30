@@ -1,7 +1,9 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Link, MemoryRouter, useLocation } from 'react-router-dom';
-import { describe, expect, it, vi } from 'vitest';
+import { IDBFactory, IDBObjectStore } from 'fake-indexeddb';
+import { filterStore, validFilters } from '../lib/savedFilters';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createRealApiClient } from '../api/client';
 import { useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { AppProviders, AppRoutes } from '../App';
@@ -24,6 +26,66 @@ function note(api: TestAdapter, title: string, body: string, url?: string, proje
 }
 
 describe('search and URL recall', () => {
+  beforeEach(() => { vi.stubGlobal('indexedDB', new IDBFactory()); });
+  afterEach(() => { vi.unstubAllGlobals(); });
+
+  it('keeps keyboard focus inside saved filters when a different tab removes the final shortcut', async () => {
+    const api = await admin(), ui = userEvent.setup();
+    const key = (await api.currentSession()).user.id;
+    await filterStore(key, () => [{ query: 'read=false', name: '稍后阅读' }]);
+    mount(api, '/collections');
+    await ui.click(await screen.findByRole('button', { name: '管理常用筛选' }));
+    expect(screen.getByRole('button', { name: /^稍后阅读 / })).toHaveFocus();
+    await filterStore(key, () => []);
+    fireEvent(window, new Event('pageshow'));
+    expect(await screen.findByRole('button', { name: '返回收藏' })).toHaveFocus();
+    await ui.keyboard('{Escape}');
+    expect(screen.getByRole('searchbox', { name: '搜索收藏' })).toHaveFocus();
+  });
+
+  it('serializes concurrent changes, isolates the owner and aborts cancelled writes', async () => {
+    const first = { name: '稍后阅读', query: 'read=false' };
+    const second = { name: '文字笔记', query: 'type=text' };
+    await filterStore('A', () => [first]);
+    await Promise.all([
+      filterStore('A', () => []),
+      filterStore('A', items => [second, ...items]),
+    ]);
+    expect(await filterStore('A')).toEqual([second]);
+    expect(await filterStore('B')).toEqual([]);
+    const controller = new AbortController();
+    const pending = filterStore('A', () => [], controller.signal);
+    controller.abort();
+    await expect(pending).rejects.toBeDefined();
+    expect(await filterStore('A')).toEqual([second]);
+  });
+
+  it('accepts only supported local conditions and keeps the list usable at the limit', async () => {
+    const api = await admin(), ui = userEvent.setup();
+    const key = (await api.currentSession()).user.id;
+    await filterStore(key, () => validFilters([
+      { name: '混入详情', query: 'q=one&note=other' },
+      { name: '损坏', query: 'type=other' },
+      null, { name: '我的清单', query: 'read=false' },
+    ]));
+    const view = mount(api, '/collections?within=30');
+    await screen.findByRole('button', { name: '我的清单' });
+    expect(screen.queryByRole('button', { name: '损坏' })).toBeNull();
+    expect(screen.queryByRole('button', { name: '混入详情' })).toBeNull();
+    view.unmount();
+    const list = Array.from({ length: 12 }, (_, i) => ({ name: '我的收藏' + i, query: 'q=term' + i }));
+    await filterStore(key, () => list);
+    mount(api, '/collections?within=30');
+    await screen.findByRole('button', { name: '管理常用筛选' });
+    await ui.click(await screen.findByRole('button', { name: '保存筛选' }));
+    expect(await screen.findByText(/最多保存 12 组/)).toBeVisible();
+    expect(await filterStore(key)).toEqual(list);
+    await ui.click(screen.getByRole('button', { name: '管理已存筛选' }));
+    await ui.click(screen.getByRole('button', { name: /^我的收藏11 / }));
+    await screen.findByRole('button', { name: '我的收藏11', pressed: true });
+    expect(screen.getByRole('searchbox', { name: '搜索收藏' })).toHaveValue('term11');
+  });
+
   it('restores a named search after reopening and omits navigation state', async () => {
     const api = await admin(), ui = userEvent.setup();
     const project = await api.createProject({ name: '河流', description: '', focus_points: [] }, 'project');
@@ -37,8 +99,9 @@ describe('search and URL recall', () => {
     await ui.type(modal.getByRole('textbox', { name: '筛选名称' }), '  这周的河流  ');
     await ui.click(modal.getByRole('button', { name: '保存' }));
     await screen.findByRole('button', { name: '这周的河流', pressed: true });
-    const storageKey = Object.keys(localStorage).find(key => key.startsWith('spark:saved-filters:'))!;
-    expect(localStorage.getItem(storageKey)).not.toContain('focus');
+    const stored = await filterStore((await api.currentSession()).user.id);
+    expect(stored).toHaveLength(1);
+    expect(stored[0].query).not.toContain('focus');
     first.unmount();
     search.mockClear();
     mount(api, '/collections');
@@ -47,6 +110,7 @@ describe('search and URL recall', () => {
     expect(screen.getByRole('button', { name: '清除时间筛选' })).toBeVisible();
     await ui.click(screen.getByRole('button', { name: '筛选' }));
     expect(screen.getByRole('button', { name: '近 7 天', pressed: true })).toBeVisible();
+    expect(search).toHaveBeenCalledTimes(1);
     expect(search.mock.calls.at(-1)?.[0]).toMatchObject({
       q: '潮汐', read: false, type: 'text', project_id: project.id, sort: 'recent', cursor: undefined,
       created_from: expect.any(String),
@@ -60,7 +124,7 @@ describe('search and URL recall', () => {
     mount(api, '/collections?type=text');
     await ui.click(await screen.findByRole('button', { name: '保存筛选' }));
     await ui.type(screen.getByLabelText('筛选名称'), '阅读{Enter}');
-    await ui.click(screen.getByRole('button', { name: '管理常用筛选' }));
+    await ui.click(await screen.findByRole('button', { name: '管理常用筛选' }));
     await ui.click(screen.getByRole('button', { name: '改名：阅读' }));
     const name = screen.getByRole('textbox', { name: '筛选名称' });
     await ui.clear(name);
@@ -69,7 +133,7 @@ describe('search and URL recall', () => {
     await ui.click(screen.getByRole('button', { name: '取消' }));
     await ui.click(screen.getByRole('button', { name: '移除：文字笔记' }));
     await ui.click(screen.getByRole('button', { name: '确认移除' }));
-    expect(screen.queryByRole('button', { name: '文字笔记' })).toBeNull();
+    await waitFor(() => expect(screen.queryByRole('button', { name: '文字笔记' })).toBeNull());
     expect(screen.getByRole('article', { name: '河岸' })).toBeInTheDocument();
   });
 
@@ -79,14 +143,12 @@ describe('search and URL recall', () => {
     await ui.click(await screen.findByRole('button', { name: '保存筛选' }));
     const name = screen.getByLabelText('筛选名称');
     await ui.type(name, '本月灵感');
-    const original = Storage.prototype.setItem;
-    const storage = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, key, value) {
-      if (key.startsWith('spark:saved-filters:')) throw new Error('storage full');
-      original.call(this, key, value);
+    const storage = vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(() => {
+      throw new DOMException('storage full', 'QuotaExceededError');
     });
     try {
       await ui.click(screen.getByRole('button', { name: '保存' }));
-      expect(screen.getByRole('alert')).toHaveTextContent(/未能保存/);
+      expect(await screen.findByRole('alert')).toHaveTextContent(/未能保存/);
       expect(name).toHaveValue('本月灵感');
       expect(screen.queryByRole('button', { name: '本月灵感' })).toBeNull();
     } finally {
@@ -100,19 +162,20 @@ describe('search and URL recall', () => {
     mount(api, '/collections?read=false');
     await ui.click(await screen.findByRole('button', { name: '保存筛选' }));
     await ui.type(screen.getByLabelText('筛选名称'), '未读资料{Enter}');
+    await screen.findByRole('button', { name: '管理常用筛选' });
     await ui.selectOptions(screen.getByLabelText('按阅读状态筛选'), 'true');
     await ui.click(await screen.findByRole('button', { name: '保存筛选' }));
     await ui.type(screen.getByLabelText('筛选名称'), '未读资料{Enter}');
     expect(await screen.findByText(/已有同名筛选/)).toBeVisible();
     await ui.click(screen.getByRole('button', { name: '取消' }));
-    await ui.click(screen.getByRole('button', { name: '管理常用筛选' }));
+    await ui.click(await screen.findByRole('button', { name: '管理常用筛选' }));
     await ui.click(screen.getByRole('button', { name: '移除：未读资料' }));
-    const key = Object.keys(localStorage).find(k => k.startsWith('spark:saved-filters:'))!;
-    const newer = JSON.stringify([{ query: 'read=false', name: '待回看' }]);
-    localStorage.setItem(key, newer);
+    const key = (await api.currentSession()).user.id;
+    const newer = [{ query: 'read=false', name: '待回看' }];
+    await filterStore(key, () => newer);
     await ui.click(screen.getByRole('button', { name: '确认移除' }));
     expect(await screen.findByText(/另一页面已修改/)).toBeVisible();
-    expect(localStorage.getItem(key)).toBe(newer);
+    expect(await filterStore(key)).toEqual(newer);
   });
 
   it('ranks both entry points alike, keeps scoped snippets, and restarts pagination on sort changes', async () => {
@@ -127,6 +190,9 @@ describe('search and URL recall', () => {
     const first = () => screen.getAllByRole('article')[0].getAttribute('aria-label');
     await screen.findByRole('article', { name: '潮汐' });
     expect(first()).toBe('潮汐');
+    await ui.click(screen.getByRole('button', { name: '保存筛选' }));
+    await ui.type(screen.getByLabelText('筛选名称'), '潮汐研究{Enter}');
+    await screen.findByRole('button', { name: '潮汐研究' });
     await ui.click(screen.getByRole('button', { name: '加载更多' }));
     await waitFor(() => expect(screen.getAllByRole('article')).toHaveLength(32));
     expect(screen.getByRole('button', { name: '按相关性', pressed: true })).toBeVisible();
@@ -135,6 +201,11 @@ describe('search and URL recall', () => {
     expect(screen.getAllByRole('article')).toHaveLength(30);
     expect(search.mock.calls.at(-1)?.[0]).toMatchObject({ sort: 'recent', cursor: undefined, project_id: p.id, read: false });
     expect(screen.getByRole('button', { name: '最近收藏', pressed: true })).toBeVisible();
+    await ui.click(screen.getByRole('button', { name: '潮汐研究', pressed: false }));
+    await waitFor(() => expect(first()).toBe('潮汐'));
+    expect(screen.getAllByRole('article')).toHaveLength(30);
+    await ui.click(screen.getByRole('button', { name: '最近收藏', pressed: false }));
+    await waitFor(() => expect(first()).toMatch(/^周报/));
     await ui.click(screen.getByRole('button', { name: '按相关性', pressed: false }));
     await waitFor(() => expect(first()).toBe('潮汐'));
     expect(screen.getAllByRole('article')).toHaveLength(30);
