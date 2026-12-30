@@ -17,7 +17,7 @@ function renderImage(...urls: string[]) {
   const client = new QueryClient();
   const getDownload = vi.spyOn(api, 'getDownload');
   for (const url of urls) {
-    getDownload.mockResolvedValueOnce({ url, expires_at: '2030-01-01T00:00:00Z' });
+    getDownload.mockResolvedValueOnce({ url, expires_at: new Date(Date.now() + 300_000).toISOString() });
   }
 
   function view(id: string, withThumbnail = false) {
@@ -26,7 +26,7 @@ function renderImage(...urls: string[]) {
       <QueryClientProvider client={client}>
         <ApiProvider api={api}>
           {withThumbnail && <AttachmentImage attachment={attachment} variant="grid" />}
-          <AttachmentImage attachment={attachment} variant="lightbox" />
+          <AttachmentImage attachment={attachment} variant="lightbox" showOpenOriginal />
         </ApiProvider>
       </QueryClientProvider>
     );
@@ -91,4 +91,35 @@ it('shares a single renewal when thumbnail and lightbox fail at different times'
   for (const img of screen.getAllByRole('img')) fireEvent.error(img);
   expect(screen.getAllByRole('button', { name: '刷新图片' })).toHaveLength(2);
   expect(getDownload).toHaveBeenCalledTimes(2);
+});
+
+it('prevents navigation with a stale link after background timer throttling and renews on demand', async () => {
+  const { getDownload } = renderImage('/old');
+  fireEvent.load(await image());
+  const link = screen.getByRole('link', { name: '在新标签打开原图' });
+  link.focus();
+  const after = Date.now() + 301_000;
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(after);
+  try {
+    getDownload.mockResolvedValueOnce({ url: '/new', expires_at: new Date(after + 300_000).toISOString() });
+    expect(getDownload).toHaveBeenCalledTimes(1);
+    expect(fireEvent.click(link)).toBe(false);
+    await waitFor(() => expect(screen.getByRole('link')).toHaveAttribute('href', '/new'));
+    expect(screen.getByRole('link')).toHaveFocus();
+    expect(getDownload).toHaveBeenCalledTimes(2);
+  } finally {
+    clock.mockRestore();
+  }
+});
+
+it('puts keyboard focus on the same image control after a successful retry', async () => {
+  const ui = userEvent.setup();
+  const { getDownload } = renderImage('/first-grant', '/renewed-grant', '/recovered');
+  fireEvent.error(await image());
+  await waitFor(() => expect(screen.getByRole('img')).toHaveAttribute('src', '/renewed-grant'));
+  fireEvent.error(await image());
+  (await refresh()).focus();
+  await ui.keyboard('{Enter}');
+  expect(await screen.findByRole('link')).toHaveFocus();
+  expect(getDownload).toHaveBeenCalledTimes(3);
 });
