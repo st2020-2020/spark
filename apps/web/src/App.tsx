@@ -1,41 +1,27 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { BrowserRouter, Navigate, Outlet, Route, Routes, useLocation, useParams } from 'react-router-dom';
+import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { SparkApi } from './api/client';
 import { ApiError } from './api/errors';
-import { GalleryPage } from './pages/GalleryPage';
-import { isGalleryRoute } from './lib/androidWorkspace';
-import { AppShell } from './components/AppShell';
-import { ReadingPaneHost } from './components/ReadingPane';
+import { lazyPage } from './components/LazyPage';
 import { LoadingState } from './components/StateBlocks';
 import { ApiProvider } from './context/ApiContext';
 import { AuthProvider, useAuth } from './context/AuthContext';
-import { FollowUpProvider } from './context/FollowUpContext';
-import { OrganizationEventsProvider } from './context/OrganizationEventsContext';
 import { ToastProvider } from './context/ToastContext';
-import { AdminPage } from './pages/AdminPage';
-import { CollectionDetailPage } from './pages/CollectionDetailPage';
-import { CollectionsPage } from './pages/CollectionsPage';
 import { DesktopPairPage } from './pages/DesktopPairPage';
 import { ExtensionPairPage } from './pages/ExtensionPairPage';
 import { resolveSafeRedirectPath } from './lib/devicePair';
-import { InboxPage } from './pages/InboxPage';
 import { LoginPage } from './pages/LoginPage';
-import { ProjectDetailPage } from './pages/ProjectDetailPage';
-import { ProjectsPage } from './pages/ProjectsPage';
 import { RegisterPage } from './pages/RegisterPage';
 import { ResetPasswordPage } from './pages/ResetPasswordPage';
 import { initAppearance } from './lib/appearance';
 import { useRouteScroll } from './lib/routeScroll';
 import { useMobileSystemBack } from './lib/mobileBack';
-import { SettingsPage } from './pages/SettingsPage';
-import { TrashPage } from './pages/TrashPage';
-import { TriagePage } from './pages/TriagePage';
-import { UnclassifiedPage } from './pages/UnclassifiedPage';
+
+const Workspace = lazyPage(() => import('./Workspace'));
 
 function AuthenticatedShell() {
   const { user, isLoading } = useAuth();
-  const location = useLocation();
   if (isLoading) {
     return (
       <div className="sp-auth-page">
@@ -48,16 +34,7 @@ function AuthenticatedShell() {
   if (!user) {
     return <Navigate to="/login" replace />;
   }
-  const wide = location.pathname.startsWith('/admin');
-  return (
-    <OrganizationEventsProvider key={user.id}>
-      <FollowUpProvider key={user.id}>
-        <AppShell key={user.id} wide={wide}>
-          <Outlet />
-        </AppShell>
-      </FollowUpProvider>
-    </OrganizationEventsProvider>
-  );
+  return <Workspace key={user.id} />;
 }
 
 function PublicOnly({ children }: { children: ReactNode }) {
@@ -80,21 +57,6 @@ function PublicOnly({ children }: { children: ReactNode }) {
     return <Navigate to={target} replace />;
   }
   return <>{children}</>;
-}
-
-function CollectionDetailRoute() {
-  const { id } = useParams();
-  return <CollectionDetailPage key={id} />;
-}
-
-function ProjectDetailRoute() {
-  const { id } = useParams();
-  return <ProjectDetailPage key={id} />;
-}
-
-function InboxRoute() {
-  const { pathname, search } = useLocation();
-  return isGalleryRoute(pathname, search) ? <GalleryPage /> : <ReadingPaneHost><InboxPage /></ReadingPaneHost>;
 }
 
 export function AppRoutes() {
@@ -129,21 +91,8 @@ export function AppRoutes() {
       <Route path="/extension/pair" element={<ExtensionPairPage />} />
       <Route path="/desktop/pair" element={<DesktopPairPage />} />
 
-      <Route element={<AuthenticatedShell />}>
-        <Route path="/inbox" element={<InboxRoute />} />
-        <Route path="/projects" element={<ProjectsPage />} />
-        <Route path="/projects/:id" element={<ReadingPaneHost><ProjectDetailRoute /></ReadingPaneHost>} />
-        <Route path="/collections" element={<ReadingPaneHost><CollectionsPage /></ReadingPaneHost>} />
-        <Route path="/unclassified" element={<UnclassifiedPage />} />
-        <Route path="/unclassified/triage" element={<TriagePage />} />
-        <Route path="/collections/:id" element={<CollectionDetailRoute />} />
-        <Route path="/trash" element={<TrashPage />} />
-        <Route path="/settings" element={<SettingsPage />} />
-        <Route path="/admin" element={<AdminPage />} />
-      </Route>
-
       <Route path="/" element={<Navigate to="/inbox" replace />} />
-      <Route path="*" element={<Navigate to="/inbox" replace />} />
+      <Route path="*" element={<AuthenticatedShell />} />
     </Routes>
   );
 }
