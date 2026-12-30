@@ -2,7 +2,7 @@ import {
   createContext,
   useCallback,
   useContext,
-  useEffect,
+  useLayoutEffect,
   useRef,
   type ReactNode,
 } from 'react';
@@ -260,7 +260,9 @@ export function OrganizationEventsProvider({ children }: { children: ReactNode }
   syncViewsRef.current = syncOrganizationViews;
   refreshSessionRef.current = refreshSession;
 
-  useEffect(() => {
+  // A visibility change can arrive as soon as the loading shell is visible.
+  // Install the account check before that first paint, including after a switch.
+  useLayoutEffect(() => {
     if (!user?.id) return undefined;
 
     notifiedSuggestionsRef.current.clear();
