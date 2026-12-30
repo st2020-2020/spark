@@ -58,7 +58,7 @@ function SignedAttachmentImage({
 
   // A long read can outlive a successful image load. Expiry changes only the
   // action; it must not refresh every image in the background.
-  const validUntil = Date.parse(query.data?.expires_at ?? '') - 5_000;
+  const validUntil = Date.parse(query.data?.expires_at ?? '');
   const [expiredAt, setExpiredAt] = useState<number>();
   useEffect(() => {
     if (!showOpenOriginal || !Number.isFinite(validUntil)) return;

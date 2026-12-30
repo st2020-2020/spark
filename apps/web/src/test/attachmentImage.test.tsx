@@ -123,3 +123,15 @@ it('puts keyboard focus on the same image control after a successful retry', asy
   expect(await screen.findByRole('link')).toHaveFocus();
   expect(getDownload).toHaveBeenCalledTimes(3);
 });
+
+it('allows opening a fresh short grant for its actual lifetime', async () => {
+  const { getDownload, show } = renderImage('/long');
+  await image();
+  getDownload.mockResolvedValueOnce({ url: '/short', expires_at: new Date(Date.now() + 4_500).toISOString() });
+  show('short');
+  fireEvent.load(await image('short'));
+  const original = screen.getByRole('link', { name: '在新标签打开原图' });
+  expect(original).toHaveAttribute('href', '/short');
+  expect(fireEvent.click(original, { button: 0 })).toBe(true);
+  expect(getDownload).toHaveBeenCalledTimes(2);
+});
