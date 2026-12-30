@@ -7,6 +7,7 @@ import { lazyPage } from './components/LazyPage';
 import { LoadingState } from './components/StateBlocks';
 import { ApiProvider } from './context/ApiContext';
 import { AuthProvider, useAuth } from './context/AuthContext';
+import { OrganizationEventsProvider } from './context/OrganizationEventsContext';
 import { ToastProvider } from './context/ToastContext';
 import { DesktopPairPage } from './pages/DesktopPairPage';
 import { ExtensionPairPage } from './pages/ExtensionPairPage';
@@ -34,7 +35,13 @@ function AuthenticatedShell() {
   if (!user) {
     return <Navigate to="/login" replace />;
   }
-  return <Workspace key={user.id} />;
+  // The session verifier must already be listening if another tab changes
+  // accounts while the workspace module is still downloading.
+  return (
+    <OrganizationEventsProvider key={user.id}>
+      <Workspace />
+    </OrganizationEventsProvider>
+  );
 }
 
 function PublicOnly({ children }: { children: ReactNode }) {

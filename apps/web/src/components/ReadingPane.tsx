@@ -39,6 +39,7 @@ export function ReadingPaneHost({ children }: { children: ReactNode }) {
   const returnFocusTo = useRef<string | null>(null);
 
   const layoutRef = useRef<HTMLDivElement>(null);
+  const readerToPage = useRef<string | null>(null);
   const [readerId, holdReader] = useState<string | null>(null);
   const [wideNote, setWideNote] = useState<string | null>(null);
   const canLeavePane = useCallback(() => {
@@ -54,14 +55,21 @@ export function ReadingPaneHost({ children }: { children: ReactNode }) {
   // 「返回」 comes back to the list without the pane.
   useEffect(() => {
     if (wide || !noteId) {
+      readerToPage.current = null;
       setWideNote(wide ? noteId : null);
       return;
     }
-    // Keep the mounted editor if the user declines to discard an unfinished upload on resize.
-    if (readerId === noteId || !canLeavePane()) return;
-    navigate(`/collections/${noteId}${paneOptions.hash ?? ''}`, {
+    if (readerId === noteId) {
+      readerToPage.current = noteId;
+      return;
+    }
+    // Honor the current reader rather than replaying the pane's original edit or section shortcut.
+    if (!canLeavePane()) return;
+    const fromReader = readerToPage.current === noteId;
+    const hash = fromReader ? '' : paneOptions.hash ?? '';
+    navigate(`/collections/${noteId}${hash}`, {
       replace: true,
-      state: { from: listUrl, edit: paneOptions.edit },
+      state: fromReader ? { from: listUrl, fromReader } : { from: listUrl, edit: paneOptions.edit },
     });
   }, [noteId, wide, readerId, listUrl, navigate, paneOptions.hash, paneOptions.edit, canLeavePane]);
 
