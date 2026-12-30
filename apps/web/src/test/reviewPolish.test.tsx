@@ -509,3 +509,20 @@ it('keeps keyboard focus inside partial downloads while performing the final acc
   expect(files).toHaveLength(1);
   expect(panel.getByRole('button', { name: '完成' })).toHaveFocus();
 });
+
+it('names the original selection again instead of silently changing the scope of a partial redownload', async () => {
+  const { ui, panel, start, read, files } = await selectForExport(2);
+  read.mockRejectedValueOnce(new TypeError('offline'));
+  await ui.click(start);
+  await ui.click(await panel.findByRole('button', { name: '仅导出 1 条' }));
+  await waitFor(() => expect(files).toHaveLength(1));
+  const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+  act(() => { document.dispatchEvent(new Event('visibilitychange')); });
+  visibility.mockReturnValue('visible');
+  expect(panel.queryByRole('button', { name: '再次下载' })).toBeNull();
+  expect(panel.queryByRole('button', { name: '仅导出 1 条' })).toBeNull();
+  expect(files).toHaveLength(1);
+  await ui.click(panel.getByRole('button', { name: '导出 2 条' }));
+  await waitFor(() => expect(files).toHaveLength(2));
+  expect(read).toHaveBeenCalledTimes(4);
+});

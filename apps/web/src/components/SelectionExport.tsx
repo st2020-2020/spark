@@ -75,6 +75,7 @@ function ExportDialog({ items, onClose }: { items: Item[]; onClose: () => void }
   const [failed, setFailed] = useState(new Map<string, string>());
   const [error, setError] = useState('');
   const [sent, setSent] = useState(0);
+  const fieldsRef = useRef<HTMLDivElement>(null);
   const cancelRef = useRef<HTMLButtonElement>(null);
   const request = useRef<AbortController | null>(null);
   const cache = useRef(new Map<string, ExportNote>());
@@ -95,6 +96,9 @@ function ExportDialog({ items, onClose }: { items: Item[]; onClose: () => void }
       }
       cache.current.clear();
       setFailed(new Map());
+      // The next confirmation covers the original selection, even if the
+      // previous download was explicitly limited to a subset.
+      setSent(0);
     };
     window.addEventListener('pagehide', suspend);
     document.addEventListener('visibilitychange', suspend);
@@ -105,6 +109,12 @@ function ExportDialog({ items, onClose }: { items: Item[]; onClose: () => void }
       cache.current.clear();
     };
   }, []);
+
+  // In a short viewport the actions stay put while the summary scrolls.
+  useLayoutEffect(() => {
+    const fields = fieldsRef.current;
+    if (fields && (busy || error || sent || failed.size)) fields.scrollTop = fields.scrollHeight;
+  }, [busy, error, failed, sent]);
 
   async function save(onlyReady = false) {
     if (request.current || document.visibilityState === 'hidden' || !isSameAuthSession(owner)) return;
@@ -162,45 +172,47 @@ function ExportDialog({ items, onClose }: { items: Item[]; onClose: () => void }
   return (
     <Modal open title="导出所选收藏" onClose={onClose}>
       <div className="qy-export">
-        <p>按列表顺序将 <strong>{count} 条收藏</strong> 合成一个文件。</p>
-        <fieldset disabled={busy}>
-          <legend className="sp-sr-only">文件格式</legend>
-          {formats.map(({ id, title, extension, icon: Icon }) => (
-            <label key={id}>
-              <input type="radio" name="file-format" value={id} checked={format === id}
-                onChange={() => { setFormat(id); setSent(0); }} />
-              <Icon size={22} aria-hidden="true" />
-              <span>{title}<small>.{extension}</small></span>
-              {format === id && <Check size={16} aria-hidden="true" />}
-            </label>
-          ))}
-        </fieldset>
-        <div className="qy-export-scope">
-          <p>包含手写标题、收藏时间、正文、用途和来源网址。图片只记张数，不含图注和 AI 结果。</p>
-          <p>网址包含完整参数，分享前请检查隐私信息。</p>
-        </div>
+        <div className="qy-export-fields" ref={fieldsRef}>
+          <p>按列表顺序将 <strong>{count} 条收藏</strong> 合成一个文件。</p>
+          <fieldset disabled={busy}>
+            <legend className="sp-sr-only">文件格式</legend>
+            {formats.map(({ id, title, extension, icon: Icon }) => (
+              <label key={id}>
+                <input type="radio" name="file-format" value={id} checked={format === id}
+                  onChange={() => { setFormat(id); setSent(0); }} />
+                <Icon size={22} aria-hidden="true" />
+                <span>{title}<small>.{extension}</small></span>
+                {format === id && <Check size={16} aria-hidden="true" />}
+              </label>
+            ))}
+          </fieldset>
+          <div className="qy-export-scope">
+            <p>包含手写标题、收藏时间、正文、用途和来源网址。图片只记张数，不含图注和 AI 结果。</p>
+            <p>网址包含完整参数，分享前请检查隐私信息。</p>
+          </div>
 
-        {busy ? (
-          <div role="status">
-            {pending === 'checking' ? '正在核对账号…' : (
-              <>
-                正在读取 {pending} / {count} 条
-                <progress aria-label="读取进度" max={count} value={pending} />
-              </>
-            )}
-          </div>
-        ) : failed.size > 0 && (
-          <div className="qy-export-errors">
-            <p role="status">{ready} 条已就绪，{failed.size} 条未能读取</p>
-            <ol tabIndex={0} aria-label="未能导出的收藏">
-              {items.map(({ id, label }, i) => failed.has(id) && (
-                <li key={id}><span>{i + 1}. {label}</span><span>{failed.get(id)}</span></li>
-              ))}
-            </ol>
-          </div>
-        )}
-        {error && <p role="alert">{error}</p>}
-        {sent > 0 && <p role="status">已请求下载 {sent} 条收藏，请在浏览器中查看。</p>}
+          {busy ? (
+            <div role="status">
+              {pending === 'checking' ? '正在核对账号…' : (
+                <>
+                  正在读取 {pending} / {count} 条
+                  <progress aria-label="读取进度" max={count} value={pending} />
+                </>
+              )}
+            </div>
+          ) : failed.size > 0 && (
+            <div className="qy-export-errors">
+              <p role="status">{ready} 条已就绪，{failed.size} 条未能读取</p>
+              <ol tabIndex={0} aria-label="未能导出的收藏">
+                {items.map(({ id, label }, i) => failed.has(id) && (
+                  <li key={id}><span>{i + 1}. {label}</span><span>{failed.get(id)}</span></li>
+                ))}
+              </ol>
+            </div>
+          )}
+          {error && <p role="alert">{error}</p>}
+          {sent > 0 && <p role="status">已请求下载 {sent} 条收藏，请在浏览器中查看。</p>}
+        </div>
         <div className="qy-export-actions">
           <button ref={cancelRef} className="sp-btn" type="button" onClick={onClose}>{sent ? '完成' : '取消'}</button>
           {!busy && failed.size > 0 && ready > 0 && (
