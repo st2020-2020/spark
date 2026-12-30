@@ -1911,7 +1911,9 @@
 [data-qingye] .sp-bulk-bar-actions .sp-btn {
   padding-inline: 4px; min-height: 38px;
 }
-[data-qingye] .sp-bulk-count { min-width: 0; flex: 1; }
+[data-qingye] .sp-bulk-count { min-width: 0; flex: 1; text-wrap: balance; }
+[data-qingye] .sp-bulk-bar-head { gap: 12px; padding-inline: 4px; }
+[data-qingye] .sp-bulk-select-all input { margin: 0; width: 16px; height: 16px; accent-color: var(--sp-primary); }
 @media (max-width: 700px) {
   [data-qingye] .sp-bulk-bar { padding: 6px 8px 8px; gap: 4px; }
   [data-qingye] .sp-bulk-bar-actions { gap: 4px; }
@@ -1921,8 +1923,9 @@
   }
   [data-qingye] .sp-bulk-bar-actions .sp-btn svg { width: 17px; height: 17px; }
   [data-qingye] .sp-bulk-verb { display: none; }
-  [data-qingye] .sp-bulk-bar-head, [data-qingye] .sp-bulk-select-all { gap: 4px; }
-  [data-qingye] .sp-bulk-close { padding-inline: 6px; }
+  [data-qingye] .sp-bulk-select-all { gap: 6px; min-height: 44px; }
+  [data-qingye] .sp-bulk-close { min-height: 44px; padding-inline: 4px; }
+  [data-qingye] .sp-bulk-bar-head { gap: 10px; padding-inline: 3px; }
   [data-qingye] .sp-bulk-count { font-size: var(--sp-text-xs); }
 }
 
@@ -1946,10 +1949,11 @@
 }
 [data-qingye] .qy-export label:has(:focus-visible) { outline: 2px solid var(--sp-primary); outline-offset: 3px; }
 [data-qingye] .qy-export label:has(:disabled) { cursor: progress; }
-[data-qingye] .qy-export label input { position: absolute; opacity: 0; inset: 0; margin: 0; width: 100%; height: 100%; cursor: inherit; }
+[data-qingye] .qy-export label input { position: absolute; opacity: 0; right: 12px; margin: 0; width: 16px; height: 16px; cursor: inherit; }
 [data-qingye] .qy-export label > span { font-weight: 600; flex: 1; }
 [data-qingye] .qy-export small { display: block; font-size: var(--sp-text-xs); font-weight: 400; }
-[data-qingye] .qy-export-scope { color: var(--sp-muted); font-size: var(--sp-text-sm); }
+[data-qingye] .qy-export-scope { color: var(--sp-muted); font-size: var(--sp-text-sm); text-wrap: pretty; }
+[data-qingye] .qy-export-scope p + p { margin-top: 6px; }
 [data-qingye] .qy-export progress { display: block; width: 100%; margin-top: 8px; height: 6px; accent-color: var(--sp-primary); }
 [data-qingye] .qy-export-errors ol {
   display: grid; list-style: none; padding: 0; margin: 8px 0 0;
@@ -1965,7 +1969,7 @@
 [data-qingye] .qy-export-actions button:first-child { margin-right: auto; }
 @media (max-width: 480px) {
   [data-qingye] .qy-export label { flex-direction: column; align-items: start; padding: 12px; gap: 6px; }
-  [data-qingye] .qy-export label svg:last-child { position: absolute; top: 14px; right: 12px; }
+  [data-qingye] .qy-export label svg:last-child { position: absolute; top: 14px; right: 12px; pointer-events: none; }
   [data-qingye] .qy-export-actions .sp-btn { min-height: 44px; padding-inline: 12px; }
 }
 @media (max-width: 389px) {

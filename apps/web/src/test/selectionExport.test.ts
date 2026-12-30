@@ -1,4 +1,5 @@
 import { expect, it } from 'vitest';
+import { defaultMarkdownParser } from '@tiptap/pm/markdown';
 import type { Collection } from '../api/types';
 import { createDocumentFromPlainText } from '../lib/document';
 import { exportNote, formatSelection } from '../lib/selectionExport';
@@ -40,7 +41,11 @@ it('exports saved text in list order with hard breaks, nested lists, links and n
     expect(file).not.toMatch(/private-portrait|自动生成|自动摘要|识别结果|内部组/);
   }
   expect(md).toContain('**带手电**  \n[路线图](<https://example.test/a(b)>)');
-  expect(md).toContain('a=one&amp;b=two#section');
+  const hrefs: string[] = [];
+  defaultMarkdownParser.parse(md).descendants(node => {
+    for (const mark of node.marks) if (mark.type.name === 'link') hrefs.push(mark.attrs.href);
+  });
+  expect(hrefs).toEqual(['https://example.test/a(b)', source]);
   expect(txt).toContain('带手电\n路线图（https://example.test/a(b)）');
   expect(txt).toContain(source);
   expect(txt).not.toContain('**');
@@ -70,4 +75,37 @@ it('declines a wrong id, trash and unsupported content rather than exporting a s
   expect(() => exportNote({ ...note, deleted_at: note.created_at }, note.id)).toThrow();
   const unknown = { ...note, document: { schema_version: 9 } } as unknown as Collection;
   expect(() => exportNote(unknown, note.id)).toThrow();
+});
+
+it('keeps adjacent fragments of the same link together in text, and both URLs work in Markdown', () => {
+  const mark = { type: 'link', attrs: { href: source } } as const;
+  const saved = exportNote(note, note.id);
+  saved.document.content.content = [{ type: 'paragraph', content: [
+    { type: 'text', text: '路', marks: [mark] },
+    { type: 'text', text: '线', marks: [mark, { type: 'bold' }] },
+    { type: 'text', text: '图', marks: [mark] },
+  ] }];
+  expect(formatSelection([saved], 'text')).toContain('路线图（' + source + '）');
+  const doc = defaultMarkdownParser.parse(formatSelection([saved], 'markdown'));
+  const linked: string[] = [];
+  doc.descendants(node => {
+    for (const m of node.marks) if (m.type.name === 'link') {
+      expect(m.attrs.href).toBe(source);
+      linked.push(node.text!);
+    }
+  });
+  expect(linked.join('')).toBe('路线图' + source);
+});
+
+it('keeps whitespace and Chinese punctuation readable without exposing Markdown delimiters', () => {
+  const saved = exportNote(note, note.id);
+  saved.document.content.content = [{ type: 'paragraph', content: [
+    { type: 'text', text: '重点 ', marks: [{ type: 'bold' }] },
+    { type: 'text', text: '正文甲' },
+    { type: 'text', text: '（对照）', marks: [{ type: 'bold' }] },
+    { type: 'text', text: '乙' },
+  ] }];
+  const doc = defaultMarkdownParser.parse(formatSelection([saved], 'markdown'));
+  expect(doc.textContent).toContain('重点 正文甲（对照）乙');
+  expect(doc.child(2).firstChild?.marks[0]?.type.name).toBe('strong');
 });
