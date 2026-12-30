@@ -526,3 +526,42 @@ it('names the original selection again instead of silently changing the scope of
   await waitFor(() => expect(files).toHaveLength(2));
   expect(read).toHaveBeenCalledTimes(4);
 });
+
+it.each(['partial', 'list'])('keeps focus inside when a suspended export discards the %s control', async target => {
+  const { ui, panel, start, read, files } = await selectForExport(2);
+  read.mockRejectedValueOnce(new TypeError('offline'));
+  await ui.click(start);
+  const partial = await panel.findByRole('button', { name: '仅导出 1 条' });
+  const focused = target === 'partial' ? partial : panel.getByRole('list', { name: '未能导出的收藏' });
+  focused.focus();
+  expect(focused).toHaveFocus();
+  const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+  act(() => { document.dispatchEvent(new Event('visibilitychange')); });
+  visibility.mockReturnValue('visible');
+  expect(panel.getByRole('button', { name: '取消' })).toHaveFocus();
+  await ui.tab();
+  expect(panel.getByRole('button', { name: '导出 2 条' })).toHaveFocus();
+  expect(files).toHaveLength(0);
+});
+
+it('states the 50-note limit and reads precisely the selected rows after loading more than one page', async () => {
+  const api = await admin();
+  const ui = userEvent.setup();
+  for (let i = 1; i <= 51; i++) await note(api, '车次 ' + i);
+  const read = vi.spyOn(api, 'getCollection').mockRejectedValue(new TypeError('offline'));
+  mount(api, '/collections');
+  await ui.click(await screen.findByRole('button', { name: '加载更多' }));
+  await waitFor(() => expect(screen.getAllByText(/^车次 /)).toHaveLength(51));
+  await ui.click(screen.getByRole('button', { name: '选择' }));
+  const bar = within(screen.getByRole('region', { name: '批量操作' }));
+  await ui.click(bar.getByRole('checkbox', { name: '选择前 50 条' }));
+  expect(bar.getByRole('status')).toHaveTextContent('已选 50 条');
+  await ui.click(bar.getByRole('button', { name: '导出' }));
+  const dialog = within(screen.getByRole('dialog', { name: '导出所选收藏' }));
+  expect(read).not.toHaveBeenCalled();
+  await ui.click(dialog.getByRole('button', { name: '导出 50 条' }));
+  await waitFor(() => expect(dialog.getByRole('status')).toHaveTextContent('0 条已就绪，50 条未能读取'));
+  expect(read).toHaveBeenCalledTimes(50);
+  expect(new Set(read.mock.calls.map(([id]) => id)).size).toBe(50);
+  expect(dialog.queryByRole('button', { name: /仅导出/ })).toBeNull();
+});
