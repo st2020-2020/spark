@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type MouseEvent } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { ExternalLink, RefreshCw, ZoomIn } from 'lucide-react';
 import type { Attachment } from '../api/types';
@@ -56,6 +56,32 @@ function SignedAttachmentImage({
   const currentUrl = query.data?.url;
   const failed = renewedImageFailed || (failedImage !== null && failedImage.url === currentUrl);
 
+  // A long read can outlive a successful image load. Expiry changes only the
+  // action; it must not refresh every image in the background.
+  const validUntil = Date.parse(query.data?.expires_at ?? '') - 5_000;
+  const [expiredAt, setExpiredAt] = useState<number>();
+  useEffect(() => {
+    if (!showOpenOriginal || !Number.isFinite(validUntil)) return;
+    const timer = window.setTimeout(() => setExpiredAt(validUntil), Math.max(0, validUntil - Date.now()));
+    return () => window.clearTimeout(timer);
+  }, [showOpenOriginal, validUntil]);
+
+  // Preserve the current image's keyboard position as retry and open replace
+  // each other. A deliberate move to a different control takes priority.
+  const action = useRef<HTMLElement | null>(null);
+  const restoreAction = useRef(false);
+  const bindAction = useCallback((control: HTMLButtonElement | HTMLAnchorElement | null) => {
+    if (!control) {
+      restoreAction.current = document.activeElement === action.current;
+    } else if (restoreAction.current) {
+      restoreAction.current = false;
+      if (document.activeElement === document.body || document.activeElement === control.closest('dialog')) {
+        control.focus({ preventScroll: true });
+      }
+    }
+    action.current = control;
+  }, []);
+
   const handleImageError = () => {
     if (!currentUrl) return;
     if (failedImage) {
@@ -70,6 +96,14 @@ function SignedAttachmentImage({
     setFailedImage(null);
     setRenewedImageFailed(false);
   };
+
+  function checkOriginal(event: MouseEvent<HTMLAnchorElement>) {
+    // Background tabs may throttle the expiry timer.
+    if (Date.now() < validUntil) return;
+    event.preventDefault();
+    setExpiredAt(validUntil);
+    void handleManualRefresh();
+  }
 
   const thumbClass =
     variant === 'single'
@@ -97,6 +131,7 @@ function SignedAttachmentImage({
         <button
           type="button"
           className="sp-btn sp-btn--sm"
+          ref={bindAction}
           onClick={handleManualRefresh}
         >
           <RefreshCw size={12} strokeWidth={2} aria-hidden="true" />
@@ -118,8 +153,17 @@ function SignedAttachmentImage({
           onLoad={() => setLoadedUrl(currentUrl)}
           onError={handleImageError}
         />
-        {showOpenOriginal && (
+        {showOpenOriginal && (expiredAt === validUntil || !Number.isFinite(validUntil) ? (
+          <button type="button" className="sp-btn sp-btn--sm sp-lightbox-original"
+            ref={bindAction} aria-busy={initial.isFetching} onClick={handleManualRefresh}>
+            <RefreshCw size={13} strokeWidth={2} aria-hidden="true" />
+            <span>{initial.isFetching ? '正在刷新…' : '刷新原图链接'}</span>
+          </button>
+        ) : (
           <a
+            ref={bindAction}
+            onClick={checkOriginal}
+            onAuxClick={checkOriginal}
             href={currentUrl}
             target="_blank"
             rel="noopener noreferrer"
@@ -128,7 +172,7 @@ function SignedAttachmentImage({
             <ExternalLink size={13} strokeWidth={2} aria-hidden="true" />
             <span>在新标签打开原图</span>
           </a>
-        )}
+        ))}
       </div>
     );
   }

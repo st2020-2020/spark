@@ -110,3 +110,28 @@ it('keeps the visible part of the same paragraph when the viewport reflows', asy
     vi.unstubAllGlobals();
   }
 });
+
+it('uses attachment positions even if the detail response comes back out of order', async () => {
+  const api = createTestAdapter();
+  await api.login({ email: 'admin@spark.local', password: 'SparkAdmin1234!' });
+  const uploads = [];
+  for (const filename of ['one.png', 'two.png']) {
+    const file = new File(['png'], filename, { type: 'image/png' });
+    const grant = await api.createUpload({ filename, mime_type: 'image/png', size_bytes: file.size }, filename);
+    await api.uploadFileBytes(grant, file);
+    await api.completeUpload(grant.id);
+    uploads.push(grant.id);
+  }
+  const note = await api.createCollection({
+    id: crypto.randomUUID(), document: createDocumentFromPlainText('清晨和黄昏'), intent: '',
+    upload_ids: uploads, project_ids: [], tag_ids: [],
+  }, 'order-by-position');
+  const read = await api.setReadState(note.id, { read: true });
+  vi.spyOn(api, 'getCollection').mockResolvedValue({ ...read, attachments: [...read.attachments].reverse() });
+  render(<MemoryRouter initialEntries={[`/collections/${note.id}`]}><AppProviders api={api}><AppRoutes /></AppProviders></MemoryRouter>);
+  await userEvent.setup().click(await screen.findByRole('button', { name: '专注阅读' }));
+  const view = within(screen.getByRole('dialog'));
+  await view.findByRole('img', { name: 'two.png' });
+  await view.findByRole('img', { name: 'one.png' });
+  expect(view.getAllByRole('img').map(image => image.getAttribute('alt'))).toEqual(['one.png', 'two.png']);
+});

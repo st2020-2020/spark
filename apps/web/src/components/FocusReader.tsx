@@ -20,7 +20,7 @@ function visibleBlock(page: HTMLElement) {
   const rect = page.getBoundingClientRect();
   for (const inset of [2, 27, 62]) {
     const hit = document.elementFromPoint?.(rect.left + rect.width / 2, rect.top + inset);
-    const block = hit?.closest('p, figure, li, h1, header, .qy-reader-source');
+    const block = hit?.closest('p, figcaption, figure, li, h1, header, .qy-reader-source');
     if (block && page.contains(block)) {
       const { top, height } = block.getBoundingClientRect();
       const offset = top - rect.top;
@@ -135,7 +135,7 @@ export function FocusReader({ note, body, onClose, trigger }: FocusReaderProps) 
               <ExternalLink size={16} aria-hidden="true" />{formatShortUrl(note.original_url)}
             </a>
           )}
-          {note.attachments.map(attachment => {
+          {[...note.attachments].sort((a, b) => a.position - b.position).map(attachment => {
             const caption = note.image_notes?.find(item => item.attachment_id === attachment.id);
             return <figure key={attachment.id}>
               <AttachmentImage variant="lightbox" attachment={attachment} showOpenOriginal />
