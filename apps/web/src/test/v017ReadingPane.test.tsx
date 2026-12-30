@@ -99,8 +99,28 @@ describe('v0.17 wide reading pane', () => {
     expect(screen.getByRole('dialog', { name: '专注阅读' })).toBeVisible();
     await ui.click(screen.getByRole('button', { name: '退出专注阅读' }));
     await waitFor(() => expect(address()).toBe(`/collections/${note.id}`));
+    expect(await screen.findByRole('button', { name: '专注阅读' })).toHaveFocus();
     await ui.click(await screen.findByRole('link', { name: '返回' }));
     await waitFor(() => expect(address()).toBe('/collections?within=30'));
+  });
+
+  it('does not repeat the edit shortcut after leaving the reader on a narrower screen', async () => {
+    const api = await signedInAdapter();
+    const note = await saveNote(api, '先编辑后阅读');
+    const ui = userEvent.setup();
+    renderAt('/collections', api);
+    await screen.findByRole('article', { name: '先编辑后阅读' });
+    card('先编辑后阅读').focus();
+    await ui.keyboard('e');
+    const pane = await screen.findByRole('region', { name: '阅读区：先编辑后阅读' });
+    await within(pane).findByRole('textbox', { name: '收藏正文编辑器' });
+    await ui.click(within(pane).getByRole('button', { name: '取消' }));
+    await ui.click(await within(pane).findByRole('button', { name: '专注阅读' }));
+    setWide(false);
+    await ui.keyboard('{Escape}');
+    await waitFor(() => expect(address()).toBe(`/collections/${note.id}`));
+    await waitFor(() => expect(screen.getByRole('button', { name: '专注阅读' })).toHaveFocus());
+    expect(screen.queryByRole('textbox', { name: '收藏正文编辑器' })).toBeNull();
   });
 
   it('keeps an image dropped on the composer toolbar out of the pane editor', async () => {

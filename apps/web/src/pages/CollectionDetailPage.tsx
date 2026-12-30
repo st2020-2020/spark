@@ -170,13 +170,14 @@ function draftFields(draft: EditDraft, col: Collection) {
 export function CollectionDetailPage() {
   const { id = '' } = useParams<{ id: string }>();
   const location = useLocation();
-  const routeState = (location.state as { from?: string; edit?: boolean } | null) ?? null;
+  const routeState = (location.state as { from?: string; edit?: boolean; fromReader?: boolean } | null) ?? null;
   return (
     <CollectionDetailView
       id={id}
       mode="page"
       backTo={routeState?.from || '/inbox'}
       autoEdit={Boolean(routeState?.edit)}
+      fromReader={routeState?.fromReader}
       focusHash={location.hash}
       focusKey={location.key}
     />
@@ -193,6 +194,7 @@ export interface CollectionDetailViewProps {
   onClose?: () => void;
   /** Open the editor once the collection has loaded. */
   autoEdit?: boolean;
+  fromReader?: boolean;
   /** `#projects` or `#follow-up-thread` focuses that section; `focusKey` repeats it on each visit. */
   focusHash?: string;
   focusKey?: string;
@@ -204,6 +206,7 @@ export function CollectionDetailView({
   backTo,
   onClose,
   autoEdit = false,
+  fromReader = false,
   focusHash = '',
   focusKey,
 }: CollectionDetailViewProps) {
@@ -305,14 +308,16 @@ export function CollectionDetailView({
   const hasCollection = !!collectionQuery.data;
   useEffect(() => {
     if (!hasCollection) return;
-    if (focusHash === '#projects') {
+    if (fromReader) {
+      readerTrigger.current?.focus({ preventScroll: true });
+    } else if (focusHash === '#projects') {
       document.getElementById('collection-projects')?.focus();
     } else if (focusHash === '#follow-up-thread') {
       const el = document.getElementById('follow-up-thread');
       el?.scrollIntoView?.({ block: 'start' });
       el?.focus();
     }
-  }, [hasCollection, id, focusKey, focusHash]);
+  }, [hasCollection, id, focusKey, focusHash, fromReader]);
 
   const purgeStatusQuery = useQuery({
     queryKey: ['collection-purge', id],
