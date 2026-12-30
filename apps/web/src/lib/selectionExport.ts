@@ -1,4 +1,4 @@
-import type { Collection, DocumentRoot, SparkDocument, TextNode } from '../api/types';
+import type { Collection, DocumentRoot, Paragraph, SparkDocument, TextNode } from '../api/types';
 import { inspectSparkDocumentSupport, isTextJustTheLink, isValidHttpUrl } from './document';
 import { formatDateTime } from './format';
 
@@ -34,31 +34,66 @@ function escapeMarkdown(value: string) {
 // Only addresses already accepted as HTTP(S) can become Markdown links.
 // Angle delimiters protect parentheses. Literal delimiters cannot close a URL.
 function destination(url: string) {
-  return url.replace(/[<>\\\s]/gu, encodeURIComponent).replace(/&/g, '&amp;');
+  return url.replace(/[<>\\\s]/gu, encodeURIComponent);
 }
 
-function inline(node: TextNode, markdown: boolean) {
-  let text = markdown ? escapeMarkdown(node.text) : node.text;
-  for (const mark of node.marks ?? []) {
-    if (mark.type === 'link') {
-      const { href } = mark.attrs;
-      if (markdown) text = '[' + text + '](<' + destination(href) + '>)';
-      else if (!isTextJustTheLink(node.text, href)) text += '（' + href + '）';
-    } else if (markdown) {
-      const edge = mark.type === 'bold' ? '**' : '==';
-      text = edge + text + edge;
+function linkOf(node: TextNode) {
+  return node.marks?.find(mark => mark.type === 'link')?.attrs.href;
+}
+
+function styled(value: string, emphasis: boolean) {
+  const text = escapeMarkdown(value);
+  if (!emphasis) return text;
+  // CommonMark has no highlight delimiter. Use strong emphasis for both
+  // marks, keeping whitespace outside it. Prefer plain text on ambiguous
+  // punctuation boundaries (e.g. 甲**（对照）**乙 would print the stars).
+  const core = text.trim();
+  if (!core || /^[\p{P}\p{S}]|[\p{P}\p{S}]$/u.test(core)) return text;
+  return text.replace(core, () => '**' + core + '**');
+}
+
+function paragraph(nodes: NonNullable<Paragraph['content']>, markdown: boolean) {
+  let result = '';
+  for (let i = 0; i < nodes.length;) {
+    const first = nodes[i];
+    if (first.type === 'hardBreak') {
+      result += markdown ? '  \n' : '\n';
+      i++;
+      continue;
     }
+
+    // Formatting can split a single hyperlink into several text nodes.
+    // Emit the address only after the full visible label.
+    const href = linkOf(first);
+    let label = '';
+    let run = '';
+    let emphasis = false;
+    while (i < nodes.length) {
+      const next = nodes[i];
+      if (next.type !== 'text' || linkOf(next) !== href) break;
+      const marked = markdown && !!next.marks?.some(mark => mark.type !== 'link');
+      if (marked !== emphasis) {
+        label += styled(run, emphasis);
+        run = '';
+        emphasis = marked;
+      }
+      run += next.text;
+      i++;
+    }
+    label += markdown ? styled(run, emphasis) : run;
+    if (href) {
+      // Inline destinations decode entities, unlike <URL> autolinks.
+      if (markdown) label = '[' + label + '](<' + destination(href).replace(/&/g, '&amp;') + '>)';
+      else if (!isTextJustTheLink(label, href)) label += '（' + href + '）';
+    }
+    result += label;
   }
-  return text;
+  return result;
 }
 
 function blocks(nodes: DocumentRoot['content'], markdown: boolean, nested = false): string {
   return nodes.map(node => {
-    if (node.type === 'paragraph') {
-      return (node.content ?? []).map(child =>
-        child.type === 'text' ? inline(child, markdown) : markdown ? '  \n' : '\n',
-      ).join('');
-    }
+    if (node.type === 'paragraph') return paragraph(node.content ?? [], markdown);
     return node.content.map((item, i) => {
       const prefix = node.type === 'orderedList' ? String((node.attrs?.start ?? 1) + i) + '. ' : '- ';
       return prefix + blocks(item.content, markdown, true).replaceAll('\n', '\n' + ' '.repeat(prefix.length));

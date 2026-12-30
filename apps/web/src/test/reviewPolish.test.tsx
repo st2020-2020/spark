@@ -456,3 +456,56 @@ it('does not fetch any selected note when the account check is unavailable', asy
   await ui.click(start);
   await waitFor(() => expect(files).toHaveLength(1));
 });
+
+it('forgets any export snapshot on hiding the tab, including while waiting for final verification', async () => {
+  const { api, ui, panel, start, read, getDetail, files } = await selectForExport(1);
+  const same = await api.currentSession();
+  let resume!: () => void;
+  const gate = new Promise<void>(resolve => { resume = resolve; });
+  const session = vi.spyOn(api, 'currentSession')
+    .mockResolvedValueOnce(same)
+    .mockImplementationOnce(async () => { await gate; return same; });
+  await ui.click(start);
+  await waitFor(() => expect(session).toHaveBeenCalledTimes(2));
+  const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+  act(() => { document.dispatchEvent(new Event('visibilitychange')); });
+  visibility.mockReturnValue('visible');
+  read.mockImplementation(async id => ({ ...await getDetail(id), deleted_at: '2026-12-01T12:00:00Z' }));
+  await act(async () => resume());
+  expect(files).toHaveLength(0);
+  await ui.click(panel.getByRole('button', { name: '导出 1 条' }));
+  await waitFor(() => expect(read).toHaveBeenCalledTimes(2));
+  expect(await panel.findByText('收藏已不可用')).toBeInTheDocument();
+  expect(files).toHaveLength(0);
+});
+
+it('rejects expired session results and reloads details before a new download attempt', async () => {
+  const { api, ui, start, panel, read, files } = await selectForExport(1);
+  const same = await api.currentSession();
+  vi.spyOn(api, 'currentSession').mockResolvedValueOnce(same)
+    .mockResolvedValueOnce({ ...same, expires_at: new Date(Date.now() - 1).toISOString() });
+  await ui.click(start);
+  expect(await panel.findByRole('alert')).toHaveTextContent('未能确认当前账号');
+  expect(files).toHaveLength(0);
+  await ui.click(start);
+  await waitFor(() => expect(files).toHaveLength(1));
+  expect(read).toHaveBeenCalledTimes(2);
+});
+
+it('keeps keyboard focus inside partial downloads while performing the final account check', async () => {
+  const { api, ui, panel, start, read, files } = await selectForExport(2);
+  read.mockRejectedValueOnce(new TypeError('offline'));
+  await ui.click(start);
+  const partial = await panel.findByRole('button', { name: '仅导出 1 条' });
+  const same = await api.currentSession();
+  let resume!: () => void;
+  const gate = new Promise<void>(resolve => { resume = resolve; });
+  vi.spyOn(api, 'currentSession').mockImplementationOnce(async () => { await gate; return same; });
+  partial.focus();
+  await ui.keyboard('{Enter}');
+  expect(panel.getByRole('button', { name: '取消' })).toHaveFocus();
+  expect(panel.getByRole('status')).toHaveTextContent('正在核对账号');
+  await act(async () => resume());
+  expect(files).toHaveLength(1);
+  expect(panel.getByRole('button', { name: '完成' })).toHaveFocus();
+});

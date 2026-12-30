@@ -71,10 +71,11 @@ function ExportDialog({ items, onClose }: { items: Item[]; onClose: () => void }
   const { refreshSession } = useAuth();
   const [owner] = useState(captureAuthSession);
   const [format, setFormat] = useState<SelectionFormat>('markdown');
-  const [pending, setPending] = useState<number | null>(null);
+  const [pending, setPending] = useState<number | 'checking' | null>(null);
   const [failed, setFailed] = useState(new Map<string, string>());
   const [error, setError] = useState('');
   const [sent, setSent] = useState(0);
+  const cancelRef = useRef<HTMLButtonElement>(null);
   const request = useRef<AbortController | null>(null);
   const cache = useRef(new Map<string, ExportNote>());
   const busy = pending !== null;
@@ -82,15 +83,23 @@ function ExportDialog({ items, onClose }: { items: Item[]; onClose: () => void }
   const ready = count - failed.size;
 
   useLayoutEffect(() => {
-    const suspend = () => {
-      if (!request.current || document.visibilityState !== 'hidden') return;
-      request.current.abort();
-      request.current = null;
-      setPending(null);
-      setError('已暂停导出。回到此页后可重新确认。');
+    const suspend = (event: Event) => {
+      if (event.type === 'visibilitychange' && document.visibilityState !== 'hidden') return;
+      // Successful reads may already be cached while the final check is pending
+      // or while the user decides whether to retry a partial export.
+      if (request.current) {
+        request.current.abort();
+        request.current = null;
+        setPending(null);
+        setError('已暂停导出。请重新确认，将再次读取所选收藏。');
+      }
+      cache.current.clear();
+      setFailed(new Map());
     };
+    window.addEventListener('pagehide', suspend);
     document.addEventListener('visibilitychange', suspend);
     return () => {
+      window.removeEventListener('pagehide', suspend);
       document.removeEventListener('visibilitychange', suspend);
       request.current?.abort();
       cache.current.clear();
@@ -98,38 +107,44 @@ function ExportDialog({ items, onClose }: { items: Item[]; onClose: () => void }
   }, []);
 
   async function save(onlyReady = false) {
-    if (request.current || !isSameAuthSession(owner)) return;
+    if (request.current || document.visibilityState === 'hidden' || !isSameAuthSession(owner)) return;
     const controller = new AbortController();
     request.current = controller;
     const active = () => !controller.signal.aborted && isSameAuthSession(owner);
     const verify = async () => {
       const session = await refreshSession();
       if (!active()) return false;
-      if (!session || session.user.id !== owner.userId) {
+      if (!session || session.user.id !== owner.userId || !(Date.parse(session.expires_at) > Date.now())) {
+        cache.current.clear();
+        setFailed(new Map());
         setError('未能确认当前账号，请检查网络后再试。');
         return false;
       }
       return true;
     };
     const notes = cache.current;
-    setPending(notes.size);
+    // The partial action disappears and the primary button becomes disabled.
+    cancelRef.current?.focus({ preventScroll: true });
+    setPending('checking');
     setError('');
     setSent(0);
     try {
       const remaining = items.filter(item => !notes.has(item.id));
       if (!onlyReady && remaining.length) {
         if (!(await verify()) || !active()) return;
+        setPending(notes.size);
         const result = await runBulk(remaining.map(item => item.id), async id => {
           try {
             return exportNote(await api.getCollection(id, controller.signal), id);
           } finally {
-            if (active()) setPending(done => done === null ? null : done + 1);
+            if (active()) setPending(done => typeof done === 'number' ? done + 1 : done);
           }
         }, { shouldContinue: active });
         if (result.aborted || !active()) return;
         for (const row of result.succeeded) notes.set(row.id, row.result);
         setFailed(new Map(result.failed.map(row => [row.id, reason(row.error)])));
         if (result.failed.length) return;
+        setPending('checking');
       }
       if (!(await verify()) || !active()) return;
       const ordered = items.flatMap(item => notes.get(item.id) ?? []);
@@ -160,12 +175,19 @@ function ExportDialog({ items, onClose }: { items: Item[]; onClose: () => void }
             </label>
           ))}
         </fieldset>
-        <p className="qy-export-scope">含手写标题、收藏时间、正文、用途与完整来源网址。图片只记张数，省略图注和 AI 结果。分享前请检查网址中的私人参数。</p>
+        <div className="qy-export-scope">
+          <p>包含手写标题、收藏时间、正文、用途和来源网址。图片只记张数，不含图注和 AI 结果。</p>
+          <p>网址包含完整参数，分享前请检查隐私信息。</p>
+        </div>
 
         {busy ? (
           <div role="status">
-            {pending === count ? '正在核对账号…' : '正在读取 ' + pending + ' / ' + count + ' 条'}
-            <progress max={count} value={pending} />
+            {pending === 'checking' ? '正在核对账号…' : (
+              <>
+                正在读取 {pending} / {count} 条
+                <progress aria-label="读取进度" max={count} value={pending} />
+              </>
+            )}
           </div>
         ) : failed.size > 0 && (
           <div className="qy-export-errors">
@@ -180,7 +202,7 @@ function ExportDialog({ items, onClose }: { items: Item[]; onClose: () => void }
         {error && <p role="alert">{error}</p>}
         {sent > 0 && <p role="status">已请求下载 {sent} 条收藏，请在浏览器中查看。</p>}
         <div className="qy-export-actions">
-          <button className="sp-btn" type="button" onClick={onClose}>{sent ? '完成' : '取消'}</button>
+          <button ref={cancelRef} className="sp-btn" type="button" onClick={onClose}>{sent ? '完成' : '取消'}</button>
           {!busy && failed.size > 0 && ready > 0 && (
             <button type="button" className="sp-btn" onClick={() => void save(true)}>仅导出 {ready} 条</button>
           )}
