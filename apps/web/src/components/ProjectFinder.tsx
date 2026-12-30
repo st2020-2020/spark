@@ -6,7 +6,7 @@ import type { Project, ProjectPage, ProjectState } from '../api/types';
 import { useAuth } from '../context/AuthContext';
 import { isAndroidWorkspace } from '../lib/androidWorkspace';
 import { projectStateLabel } from '../lib/format';
-import { EmptyState, HighlightText } from './StateBlocks';
+import { EmptyState } from './StateBlocks';
 
 type Finder = {
   text: string;
@@ -23,19 +23,26 @@ const normalize = (s: string) => s.normalize('NFKC').toLowerCase();
 const characters = typeof Intl.Segmenter === 'function'
   ? new Intl.Segmenter('zh', { granularity: 'grapheme' }) : undefined;
 
-// A folded hit can span a different number of code units (e.g. the ligature ﬁ).
-// Map it back before slicing: users should see what they typed in the project.
-function originalHit(text: string, key: string, word: string) {
-  const at = key.indexOf(word);
-  if (text.length === key.length) return text.slice(at, at + word.length);
-  let offset = 0;
-  let hit = '';
-  const parts = characters ? characters.segment(text) : Array.from(text);
+// NFKC can expand one character and contract another in the same title.
+// Track offsets by grapheme even if the complete strings are the same length.
+function* foldedParts(text: string) {
+  const parts = characters?.segment(text) ?? text.match(/.[\p{M}ﾞﾟ]*/gsu) ?? [];
+  let start = 0;
   for (const part of parts) {
     const raw = typeof part === 'string' ? part : part.segment;
-    offset += normalize(raw).length;
-    if (offset > at) hit += raw;
-    if (offset >= at + word.length) break;
+    const end = start + normalize(raw).length;
+    yield { raw, start, end };
+    start = end;
+  }
+}
+
+function originalHit(text: string, key: string, word: string) {
+  const at = key.indexOf(word);
+  if (text === key) return word;
+  let hit = '';
+  for (const { raw, end } of foldedParts(text)) {
+    if (end > at) hit += raw;
+    if (end >= at + word.length) break;
   }
   return hit;
 }
@@ -43,8 +50,22 @@ function originalHit(text: string, key: string, word: string) {
 export function ProjectText({ text, words }: { text: string; words: string[] }) {
   if (!words.length) return text;
   const key = normalize(text);
-  const terms = words.filter(word => key.includes(word)).map(word => originalHit(text, key, word));
-  return <HighlightText text={text} query={terms.join(' ')} />;
+  const matches = new Uint8Array(key.length);
+  for (const word of words) {
+    for (let i = key.indexOf(word); i >= 0; i = key.indexOf(word, i + 1)) {
+      matches.fill(1, i, i + word.length);
+    }
+  }
+  if (!matches.includes(1)) return text;
+  const pieces: Array<{ text: string; match: boolean }> = [];
+  for (const { raw, start, end } of foldedParts(text)) {
+    const match = matches.subarray(start, end).includes(1);
+    const last = pieces.at(-1);
+    if (last?.match === match) last.text += raw;
+    else pieces.push({ text: raw, match });
+  }
+  return pieces.map((piece, i) => piece.match
+    ? <mark key={i} className="sp-mark-highlight">{piece.text}</mark> : piece.text);
 }
 
 // Give scarce cover space to terms that cannot already be seen at the start of
