@@ -131,6 +131,24 @@ describe('项目查找', () => {
     expect(screen.getByText('AI', { selector: 'h2 mark' })).toBeVisible();
   });
 
+  it('maps every folded hit to the original spelling even when different width changes cancel out', async () => {
+    const api = await session();
+    const name = '第Ⅲ期ＡＩ入門｜ｶﾞｲﾄﾞ';
+    const repeated = 'AI 课程与ＡＩ实践';
+    await api.createProject({ name, description: '', focus_points: [] }, 'finder-mixed');
+    await api.createProject({ name: repeated, description: '', focus_points: [] }, 'finder-repeat');
+    const input = await directory(api);
+    fireEvent.change(input, { target: { value: 'ＡＩ' } });
+    const mixed = await screen.findByRole('heading', { name });
+    const both = screen.getByRole('heading', { name: repeated });
+    expect(within(mixed).getByText('ＡＩ', { selector: 'mark' })).toBeVisible();
+    expect([...both.querySelectorAll('mark')].map(m => m.textContent)).toEqual(['AI', 'ＡＩ']);
+    fireEvent.change(input, { target: { value: 'ai ガイド' } });
+    const cover = mixed.closest('li')!;
+    expect([...cover.querySelectorAll('p mark')].map(m => m.textContent)).toEqual(['ＡＩ', 'ｶﾞｲﾄﾞ']);
+    expect(mixed.textContent).toBe(name);
+  });
+
   it('restarts a stale cursor from page one and uses the replacement without falling back to a different order', async () => {
     const base = await session();
     const project = await base.createProject({ name: '白鹭', description: '', focus_points: [] }, 'finder-bird');
