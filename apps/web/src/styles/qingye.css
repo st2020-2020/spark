@@ -1899,3 +1899,76 @@
   [data-qingye] .qy-reader-tools button { min-width: 44px; min-height: 44px; }
   [data-qingye] .qy-reader-page .qy-sprig { width: 36px; height: 48px; }
 }
+
+/* Five selection actions share one row even on a narrow feed. Keep the full
+   names for screen readers, with a short label below each icon on phones. */
+[data-qingye] .sp-bulk-bar { gap: 8px; padding: 8px 12px 12px; }
+[data-qingye] .sp-bulk-bar-actions {
+  display: grid; grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 6px; align-items: stretch;
+}
+[data-qingye] .sp-bulk-project > button { width: 100%; }
+[data-qingye] .sp-bulk-bar-actions .sp-btn {
+  padding-inline: 4px; min-height: 38px;
+}
+[data-qingye] .sp-bulk-count { min-width: 0; flex: 1; }
+@media (max-width: 700px) {
+  [data-qingye] .sp-bulk-bar { padding: 6px 8px 8px; gap: 4px; }
+  [data-qingye] .sp-bulk-bar-actions { gap: 4px; }
+  [data-qingye] .sp-bulk-bar-actions .sp-btn {
+    flex-direction: column; min-height: 54px; gap: 4px;
+    padding: 4px 0; font-size: var(--sp-text-xs);
+  }
+  [data-qingye] .sp-bulk-bar-actions .sp-btn svg { width: 17px; height: 17px; }
+  [data-qingye] .sp-bulk-verb { display: none; }
+  [data-qingye] .sp-bulk-bar-head, [data-qingye] .sp-bulk-select-all { gap: 4px; }
+  [data-qingye] .sp-bulk-close { padding-inline: 6px; }
+  [data-qingye] .sp-bulk-count { font-size: var(--sp-text-xs); }
+}
+
+[data-qingye] .qy-export {
+  display: grid; gap: 16px; color: var(--sp-fg-soft);
+  font-size: var(--sp-text-ui); line-height: 1.6;
+}
+[data-qingye] .qy-export p { margin: 0; }
+[data-qingye] .qy-export fieldset {
+  margin: 0; padding: 0; border: none; min-width: 0;
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px;
+}
+[data-qingye] .qy-export label {
+  position: relative; display: flex; align-items: center; gap: 10px;
+  padding: 14px; border: 1px solid var(--sp-control-border);
+  border-radius: var(--sp-radius-control); cursor: pointer;
+}
+[data-qingye] .qy-export label:hover { background: var(--sp-surface-hover); }
+[data-qingye] .qy-export label:has(:checked) {
+  color: var(--sp-accent-fg); background: var(--sp-accent); border-color: var(--sp-primary);
+}
+[data-qingye] .qy-export label:has(:focus-visible) { outline: 2px solid var(--sp-primary); outline-offset: 3px; }
+[data-qingye] .qy-export label:has(:disabled) { cursor: progress; }
+[data-qingye] .qy-export label input { position: absolute; opacity: 0; inset: 0; margin: 0; width: 100%; height: 100%; cursor: inherit; }
+[data-qingye] .qy-export label > span { font-weight: 600; flex: 1; }
+[data-qingye] .qy-export small { display: block; font-size: var(--sp-text-xs); font-weight: 400; }
+[data-qingye] .qy-export-scope { color: var(--sp-muted); font-size: var(--sp-text-sm); }
+[data-qingye] .qy-export progress { display: block; width: 100%; margin-top: 8px; height: 6px; accent-color: var(--sp-primary); }
+[data-qingye] .qy-export-errors ol {
+  display: grid; list-style: none; padding: 0; margin: 8px 0 0;
+  max-height: min(184px, 24dvh); overflow: auto; overscroll-behavior: contain;
+}
+[data-qingye] .qy-export-errors li {
+  display: flex; flex-wrap: wrap; align-items: baseline; padding-block: 8px;
+  gap: 4px 12px; border-top: 1px solid var(--sp-border); font-size: var(--sp-text-sm);
+}
+[data-qingye] .qy-export-errors li > :first-child { flex: 1 1 140px; overflow-wrap: anywhere; }
+[data-qingye] .qy-export [role="alert"], [data-qingye] .qy-export-errors li > :last-child { color: var(--sp-danger); }
+[data-qingye] .qy-export-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+[data-qingye] .qy-export-actions button:first-child { margin-right: auto; }
+@media (max-width: 480px) {
+  [data-qingye] .qy-export label { flex-direction: column; align-items: start; padding: 12px; gap: 6px; }
+  [data-qingye] .qy-export label svg:last-child { position: absolute; top: 14px; right: 12px; }
+  [data-qingye] .qy-export-actions .sp-btn { min-height: 44px; padding-inline: 12px; }
+}
+@media (max-width: 389px) {
+  [data-qingye] .qy-export-actions .sp-btn { flex: 1; }
+  [data-qingye] .qy-export-actions .sp-btn:nth-child(3) { flex-basis: 100%; }
+}

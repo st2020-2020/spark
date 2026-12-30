@@ -44,6 +44,7 @@ function note(api: TestAdapter, text: string, extra: { original_url?: string } =
 
 afterEach(() => {
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
   window.localStorage.clear();
 });
 
@@ -325,4 +326,133 @@ it('remembers searches only after one is submitted and isolates them per account
   mount(api, '/collections');
   await screen.findByPlaceholderText('搜索文字或网址…');
   expect(screen.queryByRole('group', { name: '最近搜索' })).not.toBeInTheDocument();
+});
+
+// The export action must only read selected details. It must never mark them
+// read, trigger AI work or use the whole-account ZIP endpoint.
+async function selectForExport(count: number) {
+  const api = await admin();
+  const ui = userEvent.setup();
+  const notes: Collection[] = [];
+  for (let i = 0; i < count; i++) notes.push(await note(api, '潮汐笔记 ' + i));
+  const getDetail = api.getCollection.bind(api);
+  const read = vi.spyOn(api, 'getCollection');
+  const all = vi.spyOn(api, 'exportMyData');
+  const saved: string[] = [];
+  const files: Blob[] = [];
+  class TestURL extends URL {
+    static createObjectURL = (blob: Blob | MediaSource) => {
+      files.push(blob as Blob);
+      return 'blob:notes';
+    };
+    static revokeObjectURL = vi.fn();
+  }
+  vi.stubGlobal('URL', TestURL);
+  vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+    saved.push(this.download);
+  });
+  mount(api, '/collections');
+  await screen.findByText('潮汐笔记 0');
+  await ui.click(screen.getByRole('button', { name: '选择' }));
+  const bar = within(screen.getByRole('region', { name: '批量操作' }));
+  await ui.click(bar.getByRole('checkbox', { name: '全选已加载' }));
+  const trigger = bar.getByRole('button', { name: '导出' });
+  await ui.click(trigger);
+  const panel = within(await screen.findByRole('dialog', { name: '导出所选收藏' }));
+  const start = panel.getByRole('button', { name: '导出 ' + count + ' 条' });
+  expect(read).not.toHaveBeenCalled();
+  expect(all).not.toHaveBeenCalled();
+  return { ui, notes, api, panel, start, trigger, read, getDetail, saved, files, all, bar };
+}
+
+function fileText(blob: Blob) {
+  return new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = reject;
+    reader.readAsText(blob);
+  });
+}
+
+it('reports individual errors and retries just those items, preserving selection and list order in a single text file', async () => {
+  const { ui, notes, panel, start, read, getDetail, saved, files, all, bar } = await selectForExport(3);
+  const failed = notes[1].id;
+  let once = true;
+  read.mockImplementation(async id => {
+    if (id === failed && once) {
+      once = false;
+      throw new TypeError('transport');
+    }
+    return getDetail(id);
+  });
+  await ui.click(panel.getByRole('radio', { name: /纯文本/ }));
+  await ui.click(start);
+  const retry = await panel.findByRole('button', { name: '重试并导出' });
+  expect(panel.getByRole('button', { name: '仅导出 2 条' })).toBeEnabled();
+  expect(panel.getByText(/潮汐笔记 1/)).toBeInTheDocument();
+  expect(saved).toEqual([]);
+  await ui.click(retry);
+  await waitFor(() => expect(saved).toHaveLength(1));
+  expect(saved[0]).toMatch(/\.txt$/);
+  expect(read.mock.calls.map(([id]) => id)).toEqual([...read.mock.calls.slice(0, 3).map(([id]) => id), failed]);
+  const file = await fileText(files[0]);
+  const order = read.mock.calls.slice(0, 3).map(([id]) => notes.findIndex(c => c.id === id));
+  expect(file.match(/潮汐笔记 \d/g)).toEqual(order.map(n => '潮汐笔记 ' + n));
+  expect(bar.getByRole('status')).toHaveTextContent('已选 3 条');
+  expect(all).not.toHaveBeenCalled();
+});
+
+it('only saves a partial Markdown export on explicit request and never copies a trashed note', async () => {
+  const { ui, notes, panel, start, read, getDetail, files, saved } = await selectForExport(2);
+  read.mockImplementation(async id => {
+    const item = await getDetail(id);
+    return id === notes[0].id ? { ...item, deleted_at: item.created_at } : item;
+  });
+  await ui.click(start);
+  const partial = await panel.findByRole('button', { name: '仅导出 1 条' });
+  expect(files).toHaveLength(0);
+  await ui.click(partial);
+  await waitFor(() => expect(saved[0]).toMatch(/\.md$/));
+  const file = await fileText(files[0]);
+  expect(file).toContain('潮汐笔记 1');
+  expect(file).not.toContain('潮汐笔记 0');
+  expect(read).toHaveBeenCalledTimes(2);
+});
+
+it('cancels four outstanding reads, ignores late completions and returns focus to the export action', async () => {
+  const { ui, start, trigger, read, getDetail, files } = await selectForExport(6);
+  let resume!: () => void;
+  const gate = new Promise<void>(resolve => { resume = resolve; });
+  read.mockImplementation(async id => { await gate; return getDetail(id); });
+  await ui.click(start);
+  await waitFor(() => expect(read).toHaveBeenCalledTimes(4));
+  await ui.keyboard('{Escape}');
+  expect(trigger).toHaveFocus();
+  expect(read.mock.calls.every(([, signal]) => signal?.aborted)).toBe(true);
+  await act(async () => resume());
+  expect(read).toHaveBeenCalledTimes(4);
+  expect(files).toHaveLength(0);
+});
+
+it('rejects a changed session during the final download check', async () => {
+  const { api, ui, start, files, read } = await selectForExport(1);
+  const same = await api.currentSession();
+  const session = vi.spyOn(api, 'currentSession')
+    .mockResolvedValueOnce(same)
+    .mockResolvedValueOnce({ ...same, user: { ...same.user, id: 'new-account' } });
+  await ui.click(start);
+  await waitFor(() => expect(session).toHaveBeenCalledTimes(2));
+  expect(read).toHaveBeenCalledTimes(1);
+  expect(files).toHaveLength(0);
+});
+
+it('does not fetch any selected note when the account check is unavailable', async () => {
+  const { api, ui, start, files, read, panel } = await selectForExport(2);
+  vi.spyOn(api, 'currentSession').mockRejectedValueOnce(new TypeError('offline'));
+  await ui.click(start);
+  expect(await panel.findByRole('alert')).toHaveTextContent('未能确认当前账号');
+  expect(read).not.toHaveBeenCalled();
+  expect(files).toHaveLength(0);
+  await ui.click(start);
+  await waitFor(() => expect(files).toHaveLength(1));
 });
