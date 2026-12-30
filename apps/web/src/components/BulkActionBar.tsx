@@ -265,11 +265,11 @@ export function BulkActionBar({
             disabled={busy || loadedIds.length === 0}
             onChange={() => selection.toggleAll(loadedIds)}
           />
-          <span>全选已加载</span>
+          <span>{loadedIds.length > BULK_SELECTION_LIMIT ? `选择前 ${BULK_SELECTION_LIMIT} 条` : '全选已加载'}</span>
         </label>
         <span className="sp-bulk-count" role="status">
           {busy ? '正在处理…' : count > 0 ? `已选 ${count} 条` : '点选要处理的收藏'}
-          {count >= BULK_SELECTION_LIMIT && `（一次最多 ${BULK_SELECTION_LIMIT} 条）`}
+          {count >= BULK_SELECTION_LIMIT && '（上限）'}
         </span>
         <button
           type="button"

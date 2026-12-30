@@ -77,6 +77,8 @@ function ExportDialog({ items, onClose }: { items: Item[]; onClose: () => void }
   const [sent, setSent] = useState(0);
   const fieldsRef = useRef<HTMLDivElement>(null);
   const cancelRef = useRef<HTMLButtonElement>(null);
+  const partialRef = useRef<HTMLButtonElement>(null);
+  const failedListRef = useRef<HTMLOListElement>(null);
   const request = useRef<AbortController | null>(null);
   const cache = useRef(new Map<string, ExportNote>());
   const busy = pending !== null;
@@ -93,6 +95,10 @@ function ExportDialog({ items, onClose }: { items: Item[]; onClose: () => void }
         request.current = null;
         setPending(null);
         setError('已暂停导出。请重新确认，将再次读取所选收藏。');
+      }
+      const focused = document.activeElement;
+      if (focused && (focused === partialRef.current || focused === failedListRef.current)) {
+        cancelRef.current?.focus({ preventScroll: true });
       }
       cache.current.clear();
       setFailed(new Map());
@@ -113,7 +119,13 @@ function ExportDialog({ items, onClose }: { items: Item[]; onClose: () => void }
   // In a short viewport the actions stay put while the summary scrolls.
   useLayoutEffect(() => {
     const fields = fieldsRef.current;
-    if (fields && (busy || error || sent || failed.size)) fields.scrollTop = fields.scrollHeight;
+    if (!fields || (!busy && !error && !sent && !failed.size)) return;
+    const showResult = () => {
+      if (!fields.querySelector('input:focus')) fields.scrollTop = fields.scrollHeight;
+    };
+    showResult();
+    window.addEventListener('resize', showResult);
+    return () => window.removeEventListener('resize', showResult);
   }, [busy, error, failed, sent]);
 
   async function save(onlyReady = false) {
@@ -203,7 +215,7 @@ function ExportDialog({ items, onClose }: { items: Item[]; onClose: () => void }
           ) : failed.size > 0 && (
             <div className="qy-export-errors">
               <p role="status">{ready} 条已就绪，{failed.size} 条未能读取</p>
-              <ol tabIndex={0} aria-label="未能导出的收藏">
+              <ol ref={failedListRef} tabIndex={0} aria-label="未能导出的收藏">
                 {items.map(({ id, label }, i) => failed.has(id) && (
                   <li key={id}><span>{i + 1}. {label}</span><span>{failed.get(id)}</span></li>
                 ))}
@@ -216,7 +228,7 @@ function ExportDialog({ items, onClose }: { items: Item[]; onClose: () => void }
         <div className="qy-export-actions">
           <button ref={cancelRef} className="sp-btn" type="button" onClick={onClose}>{sent ? '完成' : '取消'}</button>
           {!busy && failed.size > 0 && ready > 0 && (
-            <button type="button" className="sp-btn" onClick={() => void save(true)}>仅导出 {ready} 条</button>
+            <button ref={partialRef} type="button" className="sp-btn" onClick={() => void save(true)}>仅导出 {ready} 条</button>
           )}
           <button className="sp-btn sp-btn--primary" type="button" disabled={busy} onClick={() => void save()}>
             {busy ? '准备中…' : failed.size ? '重试并导出' : sent ? '再次下载' : '导出 ' + count + ' 条'}
