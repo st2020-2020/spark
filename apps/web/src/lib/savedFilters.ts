@@ -38,26 +38,70 @@ export function savedQuery(params: URLSearchParams) {
   return out.toString();
 }
 
-export function readFilters(key: string): SavedFilter[] | null {
-  let stored: string | null;
-  try {
-    stored = localStorage.getItem(key);
-  } catch {
-    return null;
+export function validFilters(data: unknown) {
+  if (!Array.isArray(data)) return [];
+  const items: SavedFilter[] = [];
+  for (const entry of data.slice(0, FILTER_LIMIT)) {
+    if (typeof entry?.name !== 'string' || typeof entry.query !== 'string') continue;
+    const name = entry.name.trim();
+    const query = savedQuery(new URLSearchParams(entry.query));
+    if (!name || name.length > FILTER_NAME_LIMIT || !query || entry.query !== query) continue;
+    if (!items.some((item) => item.query === query || item.name === name)) items.push({ name, query });
   }
-  try {
-    const data: unknown = JSON.parse(stored ?? '[]');
-    if (!Array.isArray(data)) return [];
-    const items: SavedFilter[] = [];
-    for (const entry of data.slice(0, FILTER_LIMIT)) {
-      if (typeof entry?.name !== 'string' || typeof entry.query !== 'string') continue;
-      const name = entry.name.trim();
-      const query = savedQuery(new URLSearchParams(entry.query));
-      if (!name || name.length > FILTER_NAME_LIMIT || !query || entry.query !== query) continue;
-      if (!items.some((item) => item.query === query || item.name === name)) items.push({ name, query });
-    }
-    return items;
-  } catch {
-    return [];
-  }
+  return items;
+}
+
+export class FilterConflict extends Error {}
+
+// A tab's localStorage snapshot may still be stale when another tab has just
+// released a Web Lock in WebKit. Read and write in the same IDB transaction.
+export function filterStore(
+  userId: string,
+  update?: (items: SavedFilter[]) => SavedFilter[],
+  signal?: AbortSignal,
+) {
+  return new Promise<SavedFilter[]>((resolve, reject) => {
+    const open = indexedDB.open('spark-saved-filters', 1);
+    open.onupgradeneeded = () => open.result.createObjectStore('filters');
+    open.onerror = () => reject(open.error);
+    open.onsuccess = () => {
+      const db = open.result;
+      try {
+        if (signal?.aborted) return reject(signal.reason);
+        const tx = db.transaction('filters', update ? 'readwrite' : 'readonly');
+        const abort = () => {
+          try { tx.abort(); } catch { /* Already committed. */ }
+        };
+        signal?.addEventListener('abort', abort, { once: true });
+        let next: SavedFilter[];
+        tx.onabort = () => {
+          signal?.removeEventListener('abort', abort);
+          reject(tx.error);
+        };
+        tx.oncomplete = () => {
+          signal?.removeEventListener('abort', abort);
+          resolve(next);
+        };
+        const store = tx.objectStore('filters');
+        const read = store.get(userId);
+        read.onsuccess = () => {
+          try {
+            const current = validFilters(read.result);
+            next = update ? update(current) : current;
+            if (!update) return;
+            if (next.length) store.put(next, userId);
+            else store.delete(userId);
+          } catch (error) {
+            abort();
+            reject(error);
+          }
+        };
+      } catch (error) {
+        reject(error);
+      } finally {
+        // close waits for already opened transactions to finish.
+        db.close();
+      }
+    };
+  });
 }
