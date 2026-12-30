@@ -11,6 +11,8 @@ import {
   type AuthSessionSnapshot,
 } from '../lib/authSession';
 import { BULK_SELECTION_LIMIT, runBulk, type BulkOutcome, type BulkSelection } from '../lib/bulk';
+import { isAndroidWorkspace } from '../lib/androidWorkspace';
+import { SelectionExport } from './SelectionExport';
 import { SHEET_EXIT_MS, usePresence } from '../lib/motion';
 import { decideCollectionProjectSafely } from '../lib/organization';
 import { MoreProjectChoices, useProjectChoices } from './ProjectChoices';
@@ -283,6 +285,7 @@ export function BulkActionBar({
       <div className="sp-bulk-bar-actions">
         <div className="sp-bulk-project" ref={pickerWrapRef}>
           <button
+            aria-label="加入项目"
             ref={pickerTriggerRef}
             type="button"
             className="sp-btn sp-btn--sm sp-btn--primary"
@@ -295,7 +298,7 @@ export function BulkActionBar({
             }}
           >
             <FolderInput size={14} strokeWidth={2} aria-hidden="true" />
-            <span>加入项目</span>
+            <span><span className="sp-bulk-verb">加入</span>项目</span>
           </button>
 
           {pickerPresence.mounted && (
@@ -362,28 +365,32 @@ export function BulkActionBar({
           type="button"
           className="sp-btn sp-btn--sm"
           disabled={busy || count === 0}
+          aria-label="标为已读"
           onClick={() => void markRead(true)}
         >
           <MailOpen size={14} strokeWidth={2} aria-hidden="true" />
-          <span>标为已读</span>
+          <span><span className="sp-bulk-verb">标为</span>已读</span>
         </button>
         <button
           type="button"
           className="sp-btn sp-btn--sm"
           disabled={busy || count === 0}
+          aria-label="标为未读"
           onClick={() => void markRead(false)}
         >
           <Mail size={14} strokeWidth={2} aria-hidden="true" />
-          <span>标为未读</span>
+          <span><span className="sp-bulk-verb">标为</span>未读</span>
         </button>
+        {!isAndroidWorkspace && <SelectionExport selected={selected} disabled={busy || count === 0} />}
         <button
           type="button"
           className="sp-btn sp-btn--sm sp-btn--danger"
           disabled={busy || count === 0}
+          aria-label="移入回收站"
           onClick={() => void moveToTrash()}
         >
           <Trash2 size={14} strokeWidth={2} aria-hidden="true" />
-          <span>移入回收站</span>
+          <span><span className="sp-bulk-verb">移入</span>回收站</span>
         </button>
       </div>
     </div>
