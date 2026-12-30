@@ -38,7 +38,10 @@ function paste(target: Element, text: string) {
 
 describe('v0.9.0 UX polish and motion behaviors', () => {
   // jsdom lacks caret geometry used by ProseMirror DOM updates/pastes.
-  beforeAll(() => {
+  beforeAll(async () => {
+    // Keep the first composer assertion independent of cold module transforms.
+    // deferredWorkspace.test exercises the real wait for this chunk.
+    await import('../Workspace');
     Object.defineProperties(Range.prototype, {
       getClientRects: { configurable: true, value: () => [] },
       getBoundingClientRect: { configurable: true, value: () => new DOMRect() },
