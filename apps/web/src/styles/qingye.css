@@ -1813,3 +1813,89 @@
   [data-qingye] .qy-finder-filters [role=group] { width: 100%; }
   [data-qingye] .qy-finder-filters button { flex: auto; padding: 0 5px; min-height: 40px; }
 }
+
+/* Keep the list and its own reading pane mounted behind the full-page reader. */
+:root:has(.qy-reader[open]) { overflow: hidden; }
+[data-qingye] .qy-reader[open] {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
+  width: 100%; height: 100%; height: 100dvh;
+  max-width: none; max-height: none;
+  padding: 0; margin: 0; border: 0;
+  overflow: hidden;
+  background: var(--sp-bg);
+  color: var(--sp-fg);
+}
+[data-qingye] .qy-reader::backdrop { background: var(--sp-bg); }
+[data-qingye] .qy-reader-tools {
+  position: relative;
+  display: flex; align-items: center; gap: 10px;
+  padding: calc(env(safe-area-inset-top, 0px) + 10px) max(16px, (100vw - 980px) / 2) 12px;
+}
+[data-qingye] .qy-reader-tools > button:first-child { margin-right: auto; }
+[data-qingye] .qy-reader-tools button { min-width: 42px; min-height: 42px; }
+[data-qingye] .qy-reader-tools button[aria-pressed="true"] { background: var(--sp-accent); color: var(--sp-accent-fg); }
+[data-qingye] .qy-reader-font {
+  display: flex; align-items: center;
+  background: var(--sp-surface-muted); color: var(--sp-fg-soft);
+  border-radius: var(--sp-radius-control);
+}
+[data-qingye] .qy-reader-percent {
+  min-width: 5ch; text-align: right; font-size: var(--sp-text-ui);
+  font-variant-numeric: tabular-nums; color: var(--sp-muted);
+}
+[data-qingye] .qy-reader-tools progress {
+  appearance: none; position: absolute; inset: auto 0 0;
+  width: 100%; height: 3px; border: 0; background: var(--qy-line);
+}
+[data-qingye] .qy-reader-tools progress::-webkit-progress-bar { background: var(--qy-line); }
+[data-qingye] .qy-reader-tools progress::-webkit-progress-value { background: var(--sp-primary); }
+[data-qingye] .qy-reader-tools progress::-moz-progress-bar { background: var(--sp-primary); }
+[data-qingye] .qy-reader-scroll {
+  min-height: 0; overflow: auto; overscroll-behavior: contain; overflow-anchor: none;
+  padding-inline: max(20px, env(safe-area-inset-left)) max(20px, env(safe-area-inset-right));
+}
+[data-qingye] .qy-reader-scroll:focus-visible { outline-offset: -3px; }
+[data-qingye] .qy-reader-page {
+  --reader-size: var(--sp-text-lg);
+  max-width: 684px; margin: 0 auto;
+  padding: clamp(20px, 5vh, 64px) 0 calc(12vh + env(safe-area-inset-bottom, 0px));
+  font-size: var(--reader-size);
+  line-height: 1.9; overflow-wrap: anywhere;
+}
+[data-qingye] .qy-reader-page[data-size="0"] { --reader-size: var(--sp-text-body); }
+[data-qingye] .qy-reader-page[data-size="2"] { --reader-size: var(--sp-text-xl); }
+[data-qingye] .qy-reader-page[data-size="3"] { --reader-size: var(--sp-text-title); }
+[data-qingye] .qy-reader-page[data-spacious="true"] { line-height: 2.35; }
+[data-qingye] .qy-reader-page header {
+  display: flex; justify-content: space-between; align-items: center;
+  border-bottom: 1px solid var(--qy-line); margin-bottom: 1.15em;
+}
+[data-qingye] .qy-reader-page .qy-sprig { width: 52px; height: 64px; margin: 0; }
+[data-qingye] .qy-reader-page time { font-size: var(--sp-text-ui); color: var(--sp-muted); }
+[data-qingye] .qy-reader-page h1 {
+  font-family: var(--qy-hand); font-size: var(--sp-text-title);
+  font-weight: 500; line-height: 1.45; text-wrap: pretty; margin: 0 0 0.9em;
+}
+[data-qingye] .qy-reader-page .sp-richtext { font-size: inherit; line-height: inherit; }
+[data-qingye] .qy-reader-page .sp-richtext p { margin: 0; }
+[data-qingye] .qy-reader-page .sp-richtext > * + :is(p, ul, ol) { margin-top: 0.64em; }
+[data-qingye] .qy-reader-page figure { margin: 1.7em 0; }
+[data-qingye] .qy-reader-page figcaption { white-space: pre-wrap; margin-top: 0.7em; }
+[data-qingye] .qy-reader-page figcaption span { display: block; color: var(--sp-muted); font-size: var(--sp-text-sm); }
+[data-qingye] .qy-reader-page .sp-lightbox-img { max-height: none; }
+[data-qingye] .qy-reader-source {
+  display: flex; align-items: baseline; gap: 10px; width: fit-content; margin-top: 1.2em;
+  color: var(--sp-primary); text-decoration: underline; text-underline-offset: 4px;
+}
+[data-qingye] .qy-reader-source svg { flex: none; }
+@media (max-width: 767px) {
+  [data-qingye] .qy-reader-tools {
+    gap: 4px; padding: calc(5px + env(safe-area-inset-top, 0px)) max(12px, env(safe-area-inset-right)) 8px max(8px, env(safe-area-inset-left));
+  }
+  [data-qingye] .qy-reader-tools button { min-width: 44px; min-height: 44px; }
+  [data-qingye] .qy-reader-page .qy-sprig { width: 36px; height: 48px; }
+}

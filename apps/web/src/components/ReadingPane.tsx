@@ -39,6 +39,7 @@ export function ReadingPaneHost({ children }: { children: ReactNode }) {
   const returnFocusTo = useRef<string | null>(null);
 
   const layoutRef = useRef<HTMLDivElement>(null);
+  const [readerId, holdReader] = useState<string | null>(null);
   const [wideNote, setWideNote] = useState<string | null>(null);
   const canLeavePane = useCallback(() => {
     const pane = layoutRef.current?.querySelector('.sp-reading-pane');
@@ -57,12 +58,12 @@ export function ReadingPaneHost({ children }: { children: ReactNode }) {
       return;
     }
     // Keep the mounted editor if the user declines to discard an unfinished upload on resize.
-    if (!canLeavePane()) return;
+    if (readerId === noteId || !canLeavePane()) return;
     navigate(`/collections/${noteId}${paneOptions.hash ?? ''}`, {
       replace: true,
       state: { from: listUrl, edit: paneOptions.edit },
     });
-  }, [noteId, wide, listUrl, navigate, paneOptions.hash, paneOptions.edit, canLeavePane]);
+  }, [noteId, wide, readerId, listUrl, navigate, paneOptions.hash, paneOptions.edit, canLeavePane]);
 
   const open = useCallback(
     (id: string, options: ReadingPaneOpenOptions = {}) => {
@@ -111,7 +112,7 @@ export function ReadingPaneHost({ children }: { children: ReactNode }) {
   }, [paneOpen, close]);
 
   const controls = useMemo<ReadingPaneControls>(
-    () => ({ openId: paneOpen ? noteId : null, open, close }),
+    () => ({ openId: paneOpen ? noteId : null, open, close, holdReader }),
     [paneOpen, noteId, open, close],
   );
 

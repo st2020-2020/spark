@@ -81,6 +81,28 @@ const address = () => screen.getByTestId('address').textContent;
 const card = (title: string) => screen.getByRole('article', { name: title });
 
 describe('v0.17 wide reading pane', () => {
+  it('keeps the reader open on resize and returns to the same collection with its list filters', async () => {
+    const adapter = await signedInAdapter();
+    const note = await saveNote(adapter, '沿江步道');
+    const ui = userEvent.setup();
+    const start = `/collections?within=30&note=${note.id}`;
+    renderAt(start, adapter);
+    const pane = await screen.findByRole('region', { name: '阅读区：沿江步道' });
+    const launch = await within(pane).findByRole('button', { name: '专注阅读' });
+    await ui.click(launch);
+    await screen.findByRole('dialog', { name: '专注阅读' });
+    await ui.keyboard('j{Escape}');
+    expect(launch).toHaveFocus();
+    expect(address()).toBe(start);
+    await ui.click(launch);
+    setWide(false);
+    expect(screen.getByRole('dialog', { name: '专注阅读' })).toBeVisible();
+    await ui.click(screen.getByRole('button', { name: '退出专注阅读' }));
+    await waitFor(() => expect(address()).toBe(`/collections/${note.id}`));
+    await ui.click(await screen.findByRole('link', { name: '返回' }));
+    await waitFor(() => expect(address()).toBe('/collections?within=30'));
+  });
+
   it('keeps an image dropped on the composer toolbar out of the pane editor', async () => {
     const adapter = await signedInAdapter();
     const note = await saveNote(adapter, '编辑中的收藏');
