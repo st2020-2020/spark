@@ -1,11 +1,12 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useQueryClient, type InfiniteData, type UseInfiniteQueryResult } from '@tanstack/react-query';
 import { Search, SlidersHorizontal, X } from 'lucide-react';
+import { isApiErrorCode } from '../api/errors';
 import type { Project, ProjectPage, ProjectState } from '../api/types';
 import { useAuth } from '../context/AuthContext';
 import { isAndroidWorkspace } from '../lib/androidWorkspace';
 import { projectStateLabel } from '../lib/format';
-import { EmptyState } from './StateBlocks';
+import { EmptyState, HighlightText } from './StateBlocks';
 
 type Finder = {
   text: string;
@@ -19,8 +20,59 @@ const states = ['all', 'active', 'paused', 'completed'] as const;
 const stateLabel = (s: Finder['state']) => s === 'all' ? '所有状态' : projectStateLabel(s);
 const normalize = (s: string) => s.normalize('NFKC').toLowerCase();
 
+const characters = typeof Intl.Segmenter === 'function'
+  ? new Intl.Segmenter('zh', { granularity: 'grapheme' }) : undefined;
+
+// A folded hit can span a different number of code units (e.g. the ligature ﬁ).
+// Map it back before slicing: users should see what they typed in the project.
+function originalHit(text: string, key: string, word: string) {
+  const at = key.indexOf(word);
+  if (text.length === key.length) return text.slice(at, at + word.length);
+  let offset = 0;
+  let hit = '';
+  const parts = characters ? characters.segment(text) : Array.from(text);
+  for (const part of parts) {
+    const raw = typeof part === 'string' ? part : part.segment;
+    offset += normalize(raw).length;
+    if (offset > at) hit += raw;
+    if (offset >= at + word.length) break;
+  }
+  return hit;
+}
+
+export function ProjectText({ text, words }: { text: string; words: string[] }) {
+  if (!words.length) return text;
+  const key = normalize(text);
+  const terms = words.filter(word => key.includes(word)).map(word => originalHit(text, key, word));
+  return <HighlightText text={text} query={terms.join(' ')} />;
+}
+
+// Give scarce cover space to terms that cannot already be seen at the start of
+// the title. If they occur far apart, show the hits together, in original form.
+function hint(fields: string[], keys: string[], words: string[]) {
+  const leading = Array.from(keys[0]).slice(0, 6).join('');
+  const hidden = words.filter(word => !leading.includes(word));
+  if (!hidden.length) return;
+  const hits = hidden.map(word => {
+    const i = keys.findIndex(key => key.includes(word));
+    return { field: i, text: originalHit(fields[i], keys[i], word) };
+  });
+  const { field, text } = hits[0];
+  const prefix = field >= 2 ? '关注点 · ' : field === 0 ? '名称 · ' : '';
+  if (hits.length > 1) {
+    const same = hits.every(hit => hit.field === field);
+    return (same ? prefix : '') + hits.map(hit => hit.text).join(' · ');
+  }
+  const raw = fields[field];
+  const at = raw.indexOf(text);
+  const left = Array.from(raw.slice(0, at));
+  const right = Array.from(raw.slice(at + text.length));
+  return prefix + (left.length > 5 ? '…' : '') + left.slice(-5).join('') + text
+    + right.slice(0, 36).join('') + (right.length > 36 ? '…' : '');
+}
+
 function matchProjects(items: Project[], filters: Finder) {
-  const words = normalize(filters.text).split(/\s+/u).filter(Boolean);
+  const words = [...new Set(normalize(filters.text).split(/\s+/u).filter(Boolean))];
   const matches = new Map<string, Project>();
   const hints = new Map<string, string>();
   for (const project of items) {
@@ -32,24 +84,12 @@ function matchProjects(items: Project[], filters: Finder) {
       const fields = [project.name, project.description, ...project.focus_points];
       const keys = fields.map(normalize);
       if (!words.every(word => keys.some(field => field.includes(word)))) continue;
-      // Surface matches the cover's two-line summary would otherwise conceal.
-      const index = keys.findIndex((field, i) => i >= 2 && words.some(word => field.includes(word)));
-      const titleTail = words.find(word => keys[0].indexOf(word) >= 6);
-      const field = index >= 2 ? index : titleTail ? 0 : 1;
-      const term = field === 0 ? titleTail : words.find(word => keys[field].includes(word));
-      if (term) {
-        const hit = keys[field].indexOf(term);
-        const original = fields[field];
-        const text = original.length === keys[field].length ? original : original.normalize('NFKC');
-        const before = Array.from(text.slice(0, hit));
-        const excerpt = before.length <= 5 ? text : '…' + before.slice(-5).join('') + text.slice(hit);
-        const prefix = index >= 2 ? '关注点 · ' : field === 0 ? '名称 · ' : '';
-        hints.set(project.id, prefix + excerpt);
-      }
+      const snippet = hint(fields, keys, words);
+      if (snippet) hints.set(project.id, snippet);
     }
     matches.set(project.id, project);
   }
-  return { items: [...matches.values()], hints };
+  return { items: [...matches.values()], hints, words };
 }
 
 type Source = UseInfiniteQueryResult<InfiniteData<ProjectPage>>;
@@ -95,7 +135,9 @@ export function useProjectFinder(
 
   function retry() {
     for (const query of errors) {
-      if (query.isFetchNextPageError) void query.fetchNextPage();
+      // A rejected cursor cannot recover by resending it. Infinite query refetch
+      // starts at page one and derives each later cursor from the fresh response.
+      if (query.isFetchNextPageError && !isApiErrorCode(query.error, 'invalid_cursor')) void query.fetchNextPage();
       else void query.refetch();
     }
   }
@@ -104,7 +146,7 @@ export function useProjectFinder(
     filters, constrained, finding, results, change, open, setOpen,
     reset: () => { change(initial); setOpen(false); },
     loading, problem: errors.length > 0, retry,
-    hasMore: more.length > 0,
+    hasMore: more.length > 0 && automatic.length === 0,
     load: () => more.forEach(query => { void query.fetchNextPage({ cancelRefetch: false }); }),
   };
 }
@@ -113,7 +155,17 @@ export function ProjectFinder({ finder }: { finder: ReturnType<typeof useProject
   const { filters, constrained, results, loading, problem, hasMore, change } = finder;
   const { open, setOpen } = finder;
   const input = useRef<HTMLInputElement>(null);
+  const summary = useRef<HTMLSpanElement>(null);
+  const pendingButton = useRef<HTMLButtonElement | null>(null);
   const count = results?.items.length ?? 0;
+  useLayoutEffect(() => {
+    const button = pendingButton.current;
+    if (!button) return;
+    if (!button.isConnected && document.activeElement === document.body) {
+      summary.current?.focus({ preventScroll: true });
+    }
+    if (!button.isConnected || !loading) pendingButton.current = null;
+  }, [hasMore, problem, loading, count]);
   const scope = [filters.state !== 'all' && stateLabel(filters.state), filters.contents !== 'any' && contents[filters.contents]]
     .filter(Boolean).join(' · ') || '所有状态';
   const complete = !loading && !problem && !hasMore;
@@ -155,20 +207,27 @@ export function ProjectFinder({ finder }: { finder: ReturnType<typeof useProject
       )}
       {results && <>
         <div className="qy-finder-summary">
-          <span role="status">{scope} · {complete ? '找到' : '已找到'} {count} 个项目{loading && '，查找中…'}</span>
+          <span role="status" aria-label="查找进度" ref={summary} tabIndex={-1}>{scope} · {complete ? '找到' : '已找到'} {count} 个项目{loading && '，查找中…'}</span>
           <button className="sp-btn--quiet sp-btn--sm" type="button"
             onClick={() => { finder.reset(); input.current?.focus(); }}>重置查找</button>
         </div>
         {problem && (
           <div role="alert" className="sp-banner sp-banner--error">
             部分项目未能读取，结果可能不完整。
-            <button type="button" className="sp-btn--quiet" onClick={finder.retry}>重试查找</button>
+            <button type="button" className="sp-btn--quiet" onClick={e => {
+              if (document.activeElement === e.currentTarget) pendingButton.current = e.currentTarget;
+              finder.retry();
+            }}>重试查找</button>
           </div>
         )}
-        {hasMore && !loading && (
+        {hasMore && (
           <div className="qy-finder-summary">
             还有项目未查找
-            <button type="button" className="sp-btn sp-btn--sm" onClick={finder.load}>继续查找</button>
+            <button type="button" className="sp-btn sp-btn--sm" aria-disabled={loading} onClick={e => {
+              if (loading) return;
+              if (document.activeElement === e.currentTarget) pendingButton.current = e.currentTarget;
+              finder.load();
+            }}>继续查找</button>
           </div>
         )}
         {complete && !count && <EmptyState title="没有匹配的项目" art="search" description="试试别的关键词，或放宽筛选条件。" />}

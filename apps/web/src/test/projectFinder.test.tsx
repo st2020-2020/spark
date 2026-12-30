@@ -33,7 +33,8 @@ describe('项目查找', () => {
     await ui.type(input, '潮汐 ai 海鸟');
     const match = await screen.findByRole('heading', { name: '潮汐日志' });
     expect(screen.queryByRole('heading', { name: '潮汐预报' })).toBeNull();
-    expect(within(match.closest('li')!).getByText(/ＡＩ标注/)).toBeVisible();
+    expect(within(match.closest('li')!).getByText('ＡＩ', { selector: 'mark' })).toBeVisible();
+    expect(within(match.closest('li')!).getByText('海鸟', { selector: 'mark' })).toBeVisible();
     await ui.click(match);
     await ui.click(await within(screen.getByRole('main')).findByRole('link', { name: '项目' }));
     expect(await screen.findByRole('searchbox', { name: '查找项目' })).toHaveValue('潮汐 ai 海鸟');
@@ -82,8 +83,10 @@ describe('项目查找', () => {
     fireEvent.change(input, { target: { value: '远航' } });
     const more = await screen.findByRole('button', { name: '继续查找' });
     expect(screen.queryByText('没有匹配的项目')).toBeNull();
-    fireEvent.click(more);
+    more.focus();
+    await userEvent.setup().keyboard('{Enter}');
     expect(await screen.findByRole('heading', { name: '末页' })).toBeVisible();
+    expect(screen.getByRole('status', { name: '查找进度' })).toHaveFocus();
     fireEvent.change(input, { target: { value: '远航指南' } });
     expect(calls).toEqual(['first', '2', '3', '4', '5']);
   });
@@ -105,8 +108,46 @@ describe('项目查找', () => {
     expect(screen.getByRole('heading', { name: '林间观察' })).toBeVisible();
     expect(screen.queryByText('没有匹配的项目')).toBeNull();
     fail = false;
-    fireEvent.click(retry);
+    retry.focus();
+    await userEvent.setup().keyboard('{Enter}');
     expect(await screen.findByRole('heading', { name: '林间草木' })).toBeVisible();
     expect(input).toHaveValue('林间');
+    expect(screen.getByRole('status', { name: '查找进度' })).toHaveFocus();
+  });
+
+  it('shows the hidden term instead of a duplicate focus-point hit and highlights the original spelling', async () => {
+    const api = await session();
+    const long = '春'.repeat(80) + '海鸟';
+    await api.createProject({ name: '潮汐 AI', description: long, focus_points: ['潮汐'] }, 'finder-long');
+    await api.createProject({ name: '潮汐' + long, description: '', focus_points: ['潮汐'] }, 'finder-longer');
+    const input = await directory(api);
+    fireEvent.change(input, { target: { value: '潮汐 海鸟' } });
+    const rows = await within(screen.getByRole('main')).findAllByRole('listitem');
+    expect(rows).toHaveLength(2);
+    for (const row of rows) {
+      expect(within(row).getByText('海鸟', { selector: 'p mark' })).toBeVisible();
+    }
+    fireEvent.change(input, { target: { value: 'ＡＩ' } });
+    expect(screen.getByText('AI', { selector: 'h2 mark' })).toBeVisible();
+  });
+
+  it('restarts a stale cursor from page one and uses the replacement without falling back to a different order', async () => {
+    const base = await session();
+    const project = await base.createProject({ name: '白鹭', description: '', focus_points: [] }, 'finder-bird');
+    const calls: string[] = [];
+    const input = await directory({
+      ...base,
+      listProjects: async q => {
+        if (q?.state !== 'active' || !q.sort) return base.listProjects(q);
+        calls.push(q.cursor || 'start');
+        if (!q.cursor) return { items: [project], next_cursor: calls.length === 1 ? 'expired' : 'renewed' };
+        if (q.cursor === 'expired') throw new ApiError({ status: 400, code: 'invalid_cursor', message: '游标已失效' });
+        return { items: [{ ...project, id: 'new', name: '白鹭栖地' }] };
+      },
+    });
+    fireEvent.change(input, { target: { value: '白鹭' } });
+    fireEvent.click(await screen.findByRole('button', { name: '重试查找' }, { timeout: 2000 }));
+    expect(await screen.findByRole('heading', { name: '白鹭栖地' })).toBeVisible();
+    expect(calls).toEqual(['start', 'expired', 'start', 'renewed']);
   });
 });

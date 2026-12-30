@@ -6,8 +6,8 @@ import { ChevronRight, Folder, Plus, X } from 'lucide-react';
 import { ApiError, getFriendlyErrorMessage } from '../api/errors';
 import { Modal } from '../components/Modal';
 import { PageHeader } from '../components/PageHeader';
-import { EmptyState, ErrorBanner, HighlightText, LoadingState } from '../components/StateBlocks';
-import { ProjectFinder, useProjectFinder } from '../components/ProjectFinder';
+import { EmptyState, ErrorBanner, LoadingState } from '../components/StateBlocks';
+import { ProjectFinder, ProjectText, useProjectFinder } from '../components/ProjectFinder';
 import { Sprig } from '../components/JournalArt';
 import { useApi } from '../context/ApiContext';
 import { useToast } from '../context/ToastContext';
@@ -18,6 +18,12 @@ import { projectToneClass } from '../lib/projectTone';
 
 type ProjectViewTab = 'active' | 'archived';
 type ActiveProjectSort = 'activity' | 'default';
+
+function retryProjectPage(failureCount: number, error: Error) {
+  if (error instanceof DOMException && error.name === 'AbortError') return false;
+  if (error instanceof ApiError && [400, 401, 403, 404].includes(error.status)) return false;
+  return failureCount < 1;
+}
 
 export function ProjectsPage() {
   const api = useApi();
@@ -60,24 +66,7 @@ export function ProjectsPage() {
       }),
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (last) => last.next_cursor,
-    retry: (failureCount, error) => {
-      if (
-        activeSort === 'activity' &&
-        error instanceof ApiError &&
-        error.status === 400 &&
-        error.code === 'invalid_request'
-      ) {
-        return false;
-      }
-      if (error instanceof DOMException && error.name === 'AbortError') return false;
-      if (
-        error instanceof ApiError &&
-        (error.status === 401 || error.status === 403 || error.status === 404)
-      ) {
-        return false;
-      }
-      return failureCount < 1;
-    },
+    retry: retryProjectPage,
   });
 
   const activeSortRejected =
@@ -102,6 +91,7 @@ export function ProjectsPage() {
       }),
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (last) => last.next_cursor,
+    retry: retryProjectPage,
   });
 
   const completedProjectsQuery = useInfiniteQuery({
@@ -114,6 +104,7 @@ export function ProjectsPage() {
       }),
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (last) => last.next_cursor,
+    retry: retryProjectPage,
   });
 
   const activeItems = useMemo(
@@ -317,12 +308,12 @@ export function ProjectsPage() {
                 <div className="sp-project-row-body">
                   <h2 className="sp-project-row-title sp-break-anywhere" title={proj.name}
                     aria-label={finder.filters.text ? proj.name : undefined}>
-                    {finder.filters.text ? <HighlightText text={proj.name} query={finder.filters.text} /> : proj.name}
+                    {finder.results ? <ProjectText text={proj.name} words={finder.results.words} /> : proj.name}
                   </h2>
                   {(proj.description || finder.results?.hints.has(proj.id)) && (
                     <p className="sp-project-row-desc sp-break-anywhere">
-                      {finder.filters.text
-                        ? <HighlightText text={finder.results?.hints.get(proj.id) ?? proj.description} query={finder.filters.text} />
+                      {finder.results
+                        ? <ProjectText text={finder.results.hints.get(proj.id) ?? proj.description} words={finder.results.words} />
                         : proj.description}
                     </p>
                   )}
